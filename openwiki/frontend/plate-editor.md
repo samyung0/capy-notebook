@@ -1563,12 +1563,15 @@ item one level up first (Import reads an item's later blocks one level in,
 in line with the item's text), else the item at its own level; a display
 that opens an empty item goes on the marker's next line. Import keeps them
 in the list, and the note stays the same after its first download (Epo
-2026-12-20). A display formula holds indent only: the note kit's
-`ListPropsCleanupPlugin` drops any list props one gets. An agent's note runs
-them in the collaboration service, ported to Rust (Epo 2026-12-11,
-`collaboration-rs/crates/notes/src/markdown.rs`; no V8 since): markdown-rs
-parses (its mdast is remark's, with GFM and math, without MDX; vendored with
-linear-time parsing and fixes,
+2026-12-20). An indented paragraph right after an empty item, and indented
+headings, quotes and pictures, still download at column 0, outside the list;
+text that would read as a list marker is escaped after its number (`1\. n`),
+so Import returns it unchanged. A display formula holds indent only: the
+note kit's `ListPropsCleanupPlugin` drops any list props one gets. An
+agent's note runs them in the collaboration service, ported to Rust (Epo
+2026-12-11, `collaboration-rs/crates/notes/src/markdown.rs`; no V8 since):
+markdown-rs parses (its mdast is remark's, with GFM and math, without MDX;
+vendored with linear-time parsing and fixes,
 `collaboration-rs/vendor/markdown-rs/README.md`), and Plate's deserializer
 rules, these and `convertAgentMarkdown`'s steps are ported. Each conversion
 runs in a child process of the service's binary

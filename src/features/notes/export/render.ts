@@ -59,7 +59,8 @@ const codeHtml = (text: string) =>
 const escapeMd = (value: string) =>
   value
     .replace(/[\\`*_{}[\]<>#|~]/g, '\\$&')
-    .replace(/^(\s*)([-+]|\d+[.)]) /gm, '$1\\$2 ');
+    .replace(/^(\s*)([-+]) /gm, '$1\\$2 ')
+    .replace(/^(\s*\d+)([.)]) /gm, '$1\\$2 ');
 const field = (node: MaterialElement, key: string) =>
   typeof node[key] === 'string' ? (node[key] as string) : '';
 const caption = (node: MaterialElement) =>

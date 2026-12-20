@@ -245,6 +245,17 @@ describe('readable note exports', () => {
     ).rejects.toThrow('protocol');
   });
 
+  it('escapes text that reads as a list marker so Import returns it unchanged', async () => {
+    const texts = ['1. n', '2) m', '- dash', '+ plus'];
+    const { content } = await render(texts.map((text) => paragraph(text)));
+    expect(content).toContain('1\\. n');
+    expect(
+      markdownToDocument(String(content)).value.map((node) =>
+        (node.children as { text: string }[]).map((leaf) => leaf.text).join('')
+      )
+    ).toEqual(texts);
+  });
+
   it('renders static DOCX HTML with void dividers, blue callouts and video previews', async () => {
     const { content } = await render(
       [
