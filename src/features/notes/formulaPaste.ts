@@ -66,7 +66,7 @@ function liftDisplays(editor: SlateEditor, nodes: Descendant[]): Descendant[] {
     const parts: Descendant[] = [];
     let run: Descendant[] = [];
     const flush = () => {
-      // Whitespace alone beside a cut formula leaves no paragraph.
+      // Whitespace alone after a cut formula leaves no paragraph.
       if (parts.length && run.every(blank)) run = [];
       if (!run.length) return;
       const [only] = run;
@@ -93,11 +93,19 @@ function liftDisplays(editor: SlateEditor, nodes: Descendant[]): Descendant[] {
     return parts;
   });
   if (!lifted.some(isDisplay)) return lifted;
-  // No text beside a formula starts or ends with a space, also where Plate
-  // wrapped the text in a paragraph itself (a paste of a paragraph's inside,
-  // a cell's or a heading's).
-  return lifted.map((node, i) => {
-    if (!ElementApi.isElement(node) || node.type !== p) return node;
+  // No text beside a formula starts or ends with a space, and whitespace
+  // alone between two leaves no paragraph (an item's marker line stays), also
+  // where Plate wrapped the text in a paragraph itself (a paste of a
+  // paragraph's inside, a cell's or a heading's).
+  return lifted.flatMap((node, i) => {
+    if (!ElementApi.isElement(node) || node.type !== p) return [node];
+    if (
+      isDisplay(lifted[i - 1]) &&
+      isDisplay(lifted[i + 1]) &&
+      !node.listStyleType &&
+      blank(node)
+    )
+      return [];
     let kept: Descendant = node;
     if (isDisplay(lifted[i - 1])) kept = trimmed(kept, true);
     if (isDisplay(lifted[i + 1])) kept = trimmed(kept, false);

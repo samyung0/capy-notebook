@@ -376,16 +376,21 @@ it('keeps the marker of an item that opens with a formula, numbered on', () => {
 });
 
 it('leaves no paragraph for the space between two formulas', () => {
-  expect(
-    htmlInNote(
-      '<p>So <span data-tex="a" data-display="true"></span> <span data-tex="b" data-display="true"></span> holds</p>'
-    )
-  ).toMatchObject([
+  const two =
+    'So <span data-tex="a" data-display="true"></span> <span data-tex="b" data-display="true"></span> holds';
+  const cut = [
     { children: [{ text: 'So' }], type: 'p' },
     { texExpression: 'a', type: 'equation' },
     { texExpression: 'b', type: 'equation' },
     { children: [{ text: 'holds' }], type: 'p' },
-  ]);
+  ];
+  expect(htmlInNote(`<p>${two}</p>`)).toMatchObject(cut);
+  expect(htmlInNote(two)).toMatchObject(cut);
+  expect(
+    htmlInNote(
+      '<p>So <span data-tex="a" data-display="true"></span> </p><p>next</p>'
+    )
+  ).toMatchObject([cut[0], cut[1], { children: [{ text: 'next' }] }]);
 });
 
 it('starts the text beside a formula without a space outside a paragraph too', () => {
