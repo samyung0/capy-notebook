@@ -185,3 +185,4 @@
 - Sam approved (2026-12-18) using production’s attached ext4 disk for the board asset cache and temporary collaboration sources, keeping PostgreSQL on the faster root disk. deploy/docker-compose.prod.yml openwiki/deployment-runbook.md
 - Sam approved (2026-12-18) eight main database pool connections for the production gateway only. Keep UAT and all other services unchanged. scripts/env/config.py deploy/docker-compose.prod.yml
 - Sam approved (2026-12-18) limiting production's persistent system journal to 1 GiB and clearing unused Docker build cache and obsolete benchmark images while retaining the 12 GiB swap file. openwiki/deployment-runbook.md
+- Developer Epo decided (2026-12-20, mixed-capacity review: the lock timeout left unpicked) migration 0226 drops the workspace vector index without a lock timeout; operators run the drop in a quiet window, as the mixed-capacity handoff's release checklist says. server/migrations/0226_drop_unused_vector_hnsw.sql
