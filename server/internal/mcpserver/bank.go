@@ -694,7 +694,8 @@ func (t *tools) saveBankQuestions(ctx context.Context, c *call, bankID string, a
 // checkBankQuestion is one question of a bank write as the route checks it,
 // before anything is written: its tags (a list of text, cleaned as the route
 // cleans them, store.CleanBankTags) and the browse_bank row's dates taken out,
-// then the question format without the topics a bank drops. A refusal names
+// then the question format (a calculated template included) without the
+// topics a bank drops or a film it cannot hold. A refusal names
 // the question once, as questions.Validate does: by its id, or else by its
 // place in the write (i).
 func checkBankQuestion(item any, i int) (bankQuestion, error) {
@@ -735,7 +736,7 @@ func checkBankQuestion(item any, i int) (bankQuestion, error) {
 	for _, key := range []string{"tags", "created_at", "updated_at", "topicIds"} {
 		delete(q.question, key)
 	}
-	if err := questions.Validate(q.question, questions.Policy{}); err != nil {
+	if err := questions.Validate(q.question, questions.Policy{ItemBank: true}); err != nil {
 		if id == "" {
 			// Validate names a question by its id; this one has none.
 			return bankQuestion{}, errors.New(whose + err.Error())

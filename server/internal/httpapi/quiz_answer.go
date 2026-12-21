@@ -47,7 +47,8 @@ func registerQuestionReads[I any](api huma.API, path, name, tag string, inputs, 
 			return nil, err
 		}
 		// Public links display the canonical first example.
-		if err := questions.ResolveCalculations([]map[string]any{q}, "", 0); err != nil {
+		q, err = questions.ResolveCalculation(q, "", 0)
+		if err != nil {
 			return nil, hErr(err)
 		}
 		questions.HideCodingCases(q)
@@ -87,7 +88,7 @@ func (a *api) quizQuestionRead(practice bool) func(context.Context, *quizQuestio
 		if err != nil {
 			return nil, err
 		}
-		if err := questions.ResolveCalculations([]map[string]any{q}, userID(ctx)+"/"+in.ID, in.Variant); err != nil {
+		if q, err = questions.ResolveCalculation(q, userID(ctx)+"/"+in.ID, in.Variant); err != nil {
 			return nil, hErr(err)
 		}
 		return q, nil

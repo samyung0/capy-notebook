@@ -583,15 +583,14 @@ export function QuestionPane({
           keysPending={keysPending}
           menu={(close) => (
             <>
-              {/* A copy into a bank the editor may add to (Epo 2026-12-03). */}
-              {!question.parts[0]?.calculation && (
-                <AddToBankItem
-                  disabled={keysPending || questionIssues(question).length > 0}
-                  onDone={close}
-                  question={question}
-                  topics={counted}
-                />
-              )}
+              {/* A copy into a bank the editor may add to (Epo 2026-12-03),
+                  a calculated template too (Epo 2026-12-21). */}
+              <AddToBankItem
+                disabled={keysPending || questionIssues(question).length > 0}
+                onDone={close}
+                question={question}
+                topics={counted}
+              />
               <MenuItem
                 disabled={index === 0}
                 icon={<Icon name="arrowUp" />}

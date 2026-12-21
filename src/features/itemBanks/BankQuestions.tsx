@@ -35,6 +35,7 @@ import {
 } from '@/features/files/useFileSelection';
 import { QuestionView } from '@/features/questions/QuestionView';
 import { blankQuestion } from '@/features/questions/types';
+import { firstExample } from '@/features/quizzes/calculation';
 import { m } from '@/i18n';
 import { unexpectedErrorId } from '@/lib/errors';
 import { PREF_KEYS } from '@/lib/localPrefs';
@@ -293,6 +294,7 @@ export function BankQuestions({ bank }: { bank: ItemBank }) {
               )
             }
             open
+            policy="item-bank"
             question={blank}
             tags={{ catalog: tagNames, initial: [] }}
           />
@@ -312,6 +314,7 @@ export function BankQuestions({ bank }: { bank: ItemBank }) {
               }).then(() => undefined)
             }
             open
+            policy="item-bank"
             question={opened.question}
             tags={{ catalog: tagNames, initial: opened.tags }}
           />
@@ -323,7 +326,9 @@ export function BankQuestions({ bank }: { bank: ItemBank }) {
         open={!!opened && !canEdit}
         title={m.editor_export_question()}
       >
-        {opened && <QuestionView question={opened.question} review />}
+        {opened && (
+          <QuestionView question={firstExample(opened.question)} review />
+        )}
       </SimpleDialog>
       <ConfirmDialog
         body={

@@ -3345,6 +3345,13 @@ design, option d), and the nudge's release file on 2026-10-17.
   neither, so it could overwrite or drop a visual it does not know. Source
   stays 52. The deploy request names "client protocol 58 -> 59, material
   58 -> 59".
+  Calculated questions (Epo 2026-12-21, ui-design-lab review "Fix all five")
+  raise both to 60: a quiz part's key may hold `calculation`, its template.
+  An older editor shows the stored example as an ordinary answer and could
+  add a part or switch the answer type around it, which Go then refuses to
+  read; the room's projection also leaves out a calculated question of
+  several parts (`validate_question`). Source stays 52. The deploy request
+  names "client protocol 59 -> 60, material 59 -> 60".
 
 #### When to bump
 

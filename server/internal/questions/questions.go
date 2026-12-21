@@ -38,6 +38,10 @@ type Policy struct {
 	// generated or extracted quiz: materialdoc.CheckWritten) to the caps an
 	// editor stops at: it has no merge to keep.
 	Written bool
+	// ItemBank holds an item bank's question: a quiz's, but with no film
+	// (Epo 2026-12-21; films that travel with bank copies are their own
+	// change).
+	ItemBank bool
 }
 
 // held is a count or text length a live quiz's merges can pass, as the policy
@@ -310,9 +314,9 @@ func validate(q map[string]any, policy Policy) error {
 		}
 		if raw, exists := p["calculation"]; exists {
 			value, _ := raw.(string)
-			spec, _, err := parseCalculation(value)
+			c, err := parseCalculation(value)
 			a, _ := p["answer"].(map[string]any)
-			if err != nil || len(parts) != 1 || policy.Bank || (len(spec.Answers) == 1 && a["type"] != "short") || (len(spec.Answers) > 1 && a["type"] != "mcq") {
+			if err != nil || len(parts) != 1 || policy.Bank || (len(c.spec.Answers) == 1 && a["type"] != "short") || (len(c.spec.Answers) > 1 && a["type"] != "mcq") {
 				return fail("invalid calculated question")
 			}
 		}
@@ -956,7 +960,11 @@ func ValidateBlock(b map[string]any, policy Policy) error {
 			return err
 		}
 	case "film":
-		if policy.Bank || !str(b["fileId"], fieldlimits.QuestionID, true) {
+		// Rust's and the editor's words.
+		if policy.Bank || policy.ItemBank {
+			return fail("bank questions can't hold a film")
+		}
+		if !str(b["fileId"], fieldlimits.QuestionID, true) {
 			return fail("a quiz film needs a fileId")
 		}
 		return keys(b, "type fileId", "")
@@ -1713,17 +1721,40 @@ func LearnerView(q map[string]any) map[string]any {
 // ordering items and shuffled mcq options in an order fixed by seed and the part: an attempt answered on
 // paper reads the same letters on every load as the read call gets.
 func LearnerViewsSeeded(qs []map[string]any, seed string) []map[string]any {
+	return LearnerViewsRun(qs, seed, 0)
+}
+
+// LearnerViewsRun is LearnerViewsSeeded for a practice run (Study again's
+// variant): a calculated part's order also follows the run, so a new run
+// moves its right option as it changes its numbers (Epo 2026-12-21). Run 0
+// keeps the seed's order, and other parts keep it on every run.
+func LearnerViewsRun(qs []map[string]any, seed string, run uint32) []map[string]any {
 	out := make([]map[string]any, len(qs))
 	for i, q := range qs {
+		calculated := map[string]bool{}
+		list, _ := q["parts"].([]any)
+		for _, raw := range list {
+			p, _ := raw.(map[string]any)
+			if id, ok := p["id"].(string); ok && run > 0 && (p["calculationId"] != nil || p["calculation"] != nil) {
+				calculated[id] = true
+			}
+		}
 		out[i] = learnerView(q, func(values []any, partID string) []any {
 			h := fnv.New64a()
 			_, _ = h.Write([]byte(seed + "/" + partID))
+			if calculated[partID] {
+				_, _ = h.Write([]byte("/" + strconv.FormatUint(uint64(run), 10)))
+			}
 			return shuffled(values, rand.New(rand.NewPCG(h.Sum64(), 0)).Shuffle)
 		})
 	}
 	return out
 }
 
+// learnerView reads a part still holding its template as the template's first
+// example, as public, review and Explore grading resolve it (Epo 2026-12-21);
+// the part itself is not written. Stored templates passed validation, so one
+// that no longer parses keeps its stored example.
 func learnerView(q map[string]any, shuffle func(values []any, partID string) []any) map[string]any {
 	out := map[string]any{}
 	for _, key := range []string{"id", "stem", "groups", "layout", "labels", "level"} {
@@ -1735,6 +1766,11 @@ func learnerView(q map[string]any, shuffle func(values []any, partID string) []a
 	list, _ := q["parts"].([]any)
 	for _, raw := range list {
 		p, _ := raw.(map[string]any)
+		if template, ok := p["calculation"].(string); ok {
+			if first, err := resolvedPart(p, template, "", 0); err == nil {
+				p = first
+			}
+		}
 		a, _ := p["answer"].(map[string]any)
 		learner := map[string]any{"type": a["type"]}
 		partID, _ := p["id"].(string)

@@ -159,6 +159,7 @@ function itemResults(part: QuestionPart, value: Answer | undefined): boolean[] {
     });
   return [closedCorrect(part, value)];
 }
+const typedDecimal = /^-?(?:\d+(?:\.\d+)?|\.\d+)$/;
 function closedCorrect(part: QuestionPart, value: Answer | undefined): boolean {
   const answer = part.answer;
   if (value == null) return false;
@@ -173,13 +174,16 @@ function closedCorrect(part: QuestionPart, value: Answer | undefined): boolean {
     case 'boolean':
       return value === answer.correct;
     case 'short':
+      // A calculated answer: a typed decimal (the template's literal form,
+      // as Go takes it) within the tolerance, never closer than half the
+      // shown ninth decimal (Epo 2026-12-21).
       if (answer.tolerance !== undefined) {
         const want = Number(answer.accepted[0]);
         return (
           typeof value === 'string' &&
-          !!value.trim() &&
+          typedDecimal.test(value.trim()) &&
           Math.abs(Number(value) - want) <=
-            answer.tolerance + Math.abs(want) * 1e-15
+            Math.max(answer.tolerance, 0.5e-9) + Math.abs(want) * 1e-15
         );
       }
       return (

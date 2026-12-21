@@ -992,3 +992,27 @@ fn a_figure_description_holds_500_outside_the_bank() {
     graph("d".repeat(max)).unwrap();
     assert!(graph("d".repeat(max + 1)).is_err());
 }
+
+/// A calculated question is one part, as Go reads it (Epo 2026-12-21): a
+/// tab from before calculations could add a part around one.
+#[test]
+fn a_calculated_question_is_one_part() {
+    let template = r#"{"prompt":"Square {x}","solution":"","variables":[{"name":"x","values":[2,3]}],"answers":[["x","2","^"]],"tolerance":0,"percent":false}"#;
+    let part = |id: &str| {
+        json!({
+            "answer": { "accepted": ["4"], "type": "short" },
+            "blocks": [{ "text": "Square 2", "type": "text" }],
+            "calculation": template,
+            "id": id,
+            "marks": 1,
+            "solution": [],
+        })
+    };
+    let question = |parts: Vec<Value>| json!({ "id": "q", "labels": "letters", "layout": "paper", "parts": parts, "stem": [] });
+    questions::validate_question(&question(vec![part("a")]), &Policy::quiz()).unwrap();
+    let mut plain = part("b");
+    plain.as_object_mut().unwrap().remove("calculation");
+    assert!(
+        questions::validate_question(&question(vec![part("a"), plain]), &Policy::quiz()).is_err()
+    );
+}

@@ -1370,6 +1370,9 @@ func normalizeMaterialCommands(kind string, raw []json.RawMessage, insertMarkdow
 					question["id"] = c.QuestionID
 				}
 				node, err := materialdoc.QuizQuestionNode(question)
+				if err == nil {
+					err = questions.CheckCalculatedParts(question)
+				}
 				if err != nil {
 					// The check's own words already say "invalid question".
 					return nil, refusal(agenttools.ErrInvalidInput, "%v", err)
@@ -1411,4 +1414,19 @@ func normalizeTextCommands(raw []json.RawMessage) ([]json.RawMessage, error) {
 		out = append(out, encoded)
 	}
 	return out, nil
+}
+
+// checkAgentCalculations holds an agent's new quiz to questions.CheckCalculatedParts;
+// questions the store's own check refuses are left to it.
+func checkAgentCalculations(raw json.RawMessage) error {
+	var qs []map[string]any
+	if json.Unmarshal(raw, &qs) != nil {
+		return nil
+	}
+	for _, q := range qs {
+		if err := questions.CheckCalculatedParts(q); err != nil {
+			return refusal(agenttools.ErrInvalidInput, "%v", err)
+		}
+	}
+	return nil
 }

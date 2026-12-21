@@ -12,6 +12,10 @@ The question format is in save_questions' description: a question has a stem sha
 
 Text that only some parts share, such as data that parts b(i) and b(ii) both use, goes in a group: the question's `groups` lists `{id, blocks}`, and each of those parts names the group's id in its `group`. A group's parts sit next to each other in `parts`, and a group has at least one part. A group has no answer or marks of its own.
 
+## Calculated questions
+
+A part whose answer key holds `calculation` (a calculated question made in Capy's editor) takes its text, explanation and answer from that template, so each learner's numbers differ; its `blocks` and `solution` are the template's first example. Send them back as fetch shows them. A write that changes that part's blocks or solution, such as adding an image, chart or film there, is refused: put figures and films in the question's stem instead.
+
 ## Ids
 
 Give any id to a new question and its parts: Capy gives them ids of its own (`q_...`, `p_...`), which the result lists in the order sent. A replaced question keeps the part ids you send. Answers are kept by part id, so a part id belongs to one question of the quiz: a question naming another question's part id is refused.

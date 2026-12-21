@@ -1393,6 +1393,8 @@ struct Part {
     shared: bool,
     /// A canvas part's drawn sample answer, one of the question's canvases.
     sample: bool,
+    /// It holds a calculation (its private template).
+    calculated: bool,
 }
 
 /// What `answer` leaves for the part's own checks.
@@ -1719,6 +1721,7 @@ fn part(value: &Value, policy: &Policy) -> Result<Part, String> {
             "markscheme",
         ],
     )?;
+    let calculated = present(map, "calculation").is_some();
     if let Some(raw) = present(map, "calculation") {
         let spec = text(raw, what, 4096)?;
         if spec.len() > 4096
@@ -1805,6 +1808,7 @@ fn part(value: &Value, policy: &Policy) -> Result<Part, String> {
         solution,
         shared,
         sample,
+        calculated,
     })
 }
 
@@ -1981,6 +1985,11 @@ pub fn validate_question(value: &Value, policy: &Policy) -> Result<Question, Str
         None => Vec::new(),
     };
     check_groups(&groups, &parts)?;
+    // A calculated question is one part, as Go reads it: a tab from before
+    // calculations could add one around it (Epo 2026-12-21).
+    if parts.len() > 1 && parts.iter().any(|p| p.calculated) {
+        return fail("A calculated question has one part.");
+    }
 
     let mut ids = HashSet::new();
     for part in &parts {

@@ -646,13 +646,13 @@ func (a *api) insertBankCopies(ctx context.Context, quiz store.Material, copies 
 	return documentHTTPError(err)
 }
 
-// checkBankQuestion validates the question as a quiz holds it, without the
-// topics a bank cannot hold, and returns its tags trimmed, without blanks or
-// repeats (case-insensitive, first spelling kept). A comma would split the
-// Tags filter, so a tag holds none.
+// checkBankQuestion validates the question as a quiz holds it, a calculated
+// template included, without the topics or films a bank cannot hold, and
+// returns its tags trimmed, without blanks or repeats (case-insensitive, first
+// spelling kept). A comma would split the Tags filter, so a tag holds none.
 func checkBankQuestion(req ItemBankQuestionReq) ([]string, error) {
 	delete(req.Question, "topicIds")
-	if err := questions.Validate(req.Question, questions.Policy{}); err != nil {
+	if err := questions.Validate(req.Question, questions.Policy{ItemBank: true}); err != nil {
 		return nil, huma.Error422UnprocessableEntity(err.Error())
 	}
 	raw := make([]string, len(req.Tags))

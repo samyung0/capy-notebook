@@ -4271,6 +4271,7 @@
   "submissions_delete_body": "{name} goes for good. You never submitted it.",
   "drawing_answer_deleted": "Drawing deleted",
   "question_validation_bank_canvas": "Bank questions can't hold a canvas yet.",
+  "question_validation_bank_film": "Bank questions can't hold a film.",
   "drawing_sample_draw": "Draw sample answer",
   "drawing_sample_edit": "Edit sample answer",
   "members_tab_overview": "Overview",

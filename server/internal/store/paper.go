@@ -476,6 +476,11 @@ func (s *Store) handInPaperTx(ctx context.Context, tx pgx.Tx, r attemptRow, auto
 	if err != nil {
 		return err
 	}
+	// The member's own numbers, as finishAttemptTx grades: the paper listing,
+	// the read and the result use them, and the result holds no template.
+	if err := questions.ResolveCalculations(frozen, r.id, 0); err != nil {
+		return err
+	}
 	// No read maps a file's graded quiz to pages (Epo 2026-11-20, no AI).
 	var paperFile bool
 	if err := tx.QueryRow(ctx, `SELECT paper_file FROM assignments WHERE id=$1`, r.assignmentID).Scan(&paperFile); err != nil {

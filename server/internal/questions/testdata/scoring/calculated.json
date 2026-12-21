@@ -1,0 +1,130 @@
+{
+  "cases": [
+    {
+      "name": "a calculated answer within its tolerance",
+      "part": {
+        "answer": {
+          "type": "short",
+          "accepted": ["5"],
+          "tolerance": 0.05
+        },
+        "marks": 1
+      },
+      "answer": "5.04",
+      "awarded": 1,
+      "items": [true]
+    },
+    {
+      "name": "a calculated answer past its tolerance",
+      "part": {
+        "answer": {
+          "type": "short",
+          "accepted": ["5"],
+          "tolerance": 0.05
+        },
+        "marks": 1
+      },
+      "answer": "5.06",
+      "awarded": 0,
+      "items": [false]
+    },
+    {
+      "name": "tolerance 0 takes half the shown ninth decimal",
+      "part": {
+        "answer": {
+          "type": "short",
+          "accepted": ["0.333333333"],
+          "tolerance": 0
+        },
+        "marks": 1
+      },
+      "answer": "0.3333333333",
+      "awarded": 1,
+      "items": [true]
+    },
+    {
+      "name": "tolerance 0 refuses past half the ninth decimal",
+      "part": {
+        "answer": {
+          "type": "short",
+          "accepted": ["0.333333333"],
+          "tolerance": 0
+        },
+        "marks": 1
+      },
+      "answer": "0.333333334",
+      "awarded": 0,
+      "items": [false]
+    },
+    {
+      "name": "a typed decimal may be negative and spaced",
+      "part": {
+        "answer": {
+          "type": "short",
+          "accepted": ["-2.5"],
+          "tolerance": 0
+        },
+        "marks": 1
+      },
+      "answer": " -2.5 ",
+      "awarded": 1,
+      "items": [true]
+    },
+    {
+      "name": "digit separators are not a typed decimal",
+      "part": {
+        "answer": {
+          "type": "short",
+          "accepted": ["1000"],
+          "tolerance": 0
+        },
+        "marks": 1
+      },
+      "answer": "1_000",
+      "awarded": 0,
+      "items": [false]
+    },
+    {
+      "name": "hexadecimal is not a typed decimal",
+      "part": {
+        "answer": {
+          "type": "short",
+          "accepted": ["16"],
+          "tolerance": 0
+        },
+        "marks": 1
+      },
+      "answer": "0x10",
+      "awarded": 0,
+      "items": [false]
+    },
+    {
+      "name": "an exponent is not a typed decimal",
+      "part": {
+        "answer": {
+          "type": "short",
+          "accepted": ["1000"],
+          "tolerance": 0
+        },
+        "marks": 1
+      },
+      "answer": "1e3",
+      "awarded": 0,
+      "items": [false]
+    },
+    {
+      "name": "a blank calculated answer",
+      "part": {
+        "answer": {
+          "type": "short",
+          "accepted": ["0"],
+          "tolerance": 0
+        },
+        "marks": 1
+      },
+      "answer": " ",
+      "awarded": 0,
+      "items": [false]
+    }
+  ]
+}

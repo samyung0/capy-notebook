@@ -2,20 +2,32 @@ package questions
 
 import (
 	"encoding/json"
+	"maps"
+	"os"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 )
 
 const gardenSpec = `{"prompt":"Garden {w} by {h}","solution":"$2({w}+{h})={p}$","variables":[{"name":"w","values":[6,7,8,9,10,11,12]},{"name":"h","values":[3,4,5]},{"name":"p","expr":["2","w","h","+","*"]}],"answers":[["p"],["w","h","*"],["w","h","+"],["2","w","*","h","+"]]}`
 
+func calculatedQuestion(raw string) map[string]any {
+	return map[string]any{"id": "q", "labels": "letters", "layout": "paper", "stem": []any{}, "parts": []any{map[string]any{"id": "p", "marks": 1, "calculation": raw}}}
+}
+
+func onlyPart(q map[string]any) map[string]any {
+	return q["parts"].([]any)[0].(map[string]any)
+}
+
 func TestCalculatedQuestion(t *testing.T) {
-	_, pool, err := parseCalculation(gardenSpec)
-	if err != nil || len(pool) != 20 || pool[0] != 1 {
-		t.Fatal(pool, err)
+	c, err := parseCalculation(gardenSpec)
+	if err != nil || len(c.valid) != 20 || c.valid[0] != 1 {
+		t.Fatal(c, err)
 	}
 	variant := func(version uint32) map[string]any {
-		q := map[string]any{"id": "q", "labels": "letters", "layout": "paper", "stem": []any{}, "parts": []any{map[string]any{"id": "p", "marks": 1, "calculation": gardenSpec}}}
-		if err := ResolveCalculations([]map[string]any{q}, "learner", version); err != nil {
+		q, err := ResolveCalculation(calculatedQuestion(gardenSpec), "learner", version)
+		if err != nil {
 			t.Fatal(err)
 		}
 		return q
@@ -24,7 +36,7 @@ func TestCalculatedQuestion(t *testing.T) {
 	if !reflect.DeepEqual(q, variant(2)) || reflect.DeepEqual(q, variant(3)) {
 		t.Fatal("unstable variant")
 	}
-	p := q["parts"].([]any)[0].(map[string]any)
+	p := onlyPart(q)
 	if p["calculation"] != nil || CalculationID(p) != CalculationID(map[string]any{"calculation": gardenSpec}) {
 		t.Fatal("private key or identity")
 	}
@@ -42,43 +54,88 @@ func TestCalculatedQuestion(t *testing.T) {
 	}
 }
 
-func TestCalculatedNumber(t *testing.T) {
-	raw := `{"prompt":"Length {a}","variables":[{"name":"a","values":[3,4]},{"name":"b","expr":["a","2","^","16","+","sqrt","round"]}],"answers":[["b"]],"tolerance":2,"percent":true}`
-	for i := range 2 {
-		p := map[string]any{"id": "p", "marks": 1, "calculation": raw}
-		q := map[string]any{"parts": []any{p}}
-		if err := ResolveCalculations([]map[string]any{q}, "learner", uint32(i)); err != nil {
+// Go and the editor pick and print the same examples (Epo 2026-12-21): the
+// fixture is the editor's, read by calculation.test.ts too.
+func TestCalculatedExamplesMatchTheEditor(t *testing.T) {
+	raw, err := os.ReadFile("testdata/calculations/examples.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixture struct {
+		Templates []struct {
+			Name, Calculation string
+			Examples          []struct {
+				Prompt, Solution string
+				Options          []any
+				Tolerance        *float64
+			}
+		}
+	}
+	if err := json.Unmarshal(raw, &fixture); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range fixture.Templates {
+		c, err := parseCalculation(tc.Calculation)
+		if err != nil || len(c.valid) != len(tc.Examples) {
+			t.Fatalf("%s: %v valid %v", tc.Name, err, c)
+		}
+		q, err := ResolveCalculation(calculatedQuestion(tc.Calculation), "", 0)
+		if err != nil {
 			t.Fatal(err)
 		}
-		if i == 0 {
-			continue
-		}
-		a := p["answer"].(map[string]any)
-		if x, ok := a["tolerance"].(float64); !ok || x < 0.1 || x > 0.12 {
-			t.Fatal(a)
-		}
-		if score, _ := ScorePart(p, a["accepted"].([]any)[0]); score != 1 {
-			t.Fatal(a)
+		for i, want := range tc.Examples {
+			row := c.example(c.valid[i])
+			if row.prompt != want.Prompt || row.solution != want.Solution || !reflect.DeepEqual(row.options, want.Options) {
+				t.Errorf("%s[%d] = %q %q %v, want %+v", tc.Name, i, row.prompt, row.solution, row.options, want)
+			}
+			if i == 0 && want.Tolerance != nil && onlyPart(q)["answer"].(map[string]any)["tolerance"] != *want.Tolerance {
+				t.Errorf("%s tolerance = %v, want %v", tc.Name, onlyPart(q)["answer"], *want.Tolerance)
+			}
 		}
 	}
 }
 
+func TestCalculatedNumber(t *testing.T) {
+	raw := `{"prompt":"Length {a}","variables":[{"name":"a","values":[3,4]},{"name":"b","expr":["a","2","^","16","+","sqrt","round"]}],"answers":[["b"]],"tolerance":2,"percent":true}`
+	q, err := ResolveCalculation(map[string]any{"parts": []any{map[string]any{"id": "p", "marks": 1, "calculation": raw}}}, "learner", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := onlyPart(q)
+	a := p["answer"].(map[string]any)
+	if x, ok := a["tolerance"].(float64); !ok || x < 0.1 || x > 0.12 {
+		t.Fatal(a)
+	}
+	if score, _ := ScorePart(p, a["accepted"].([]any)[0]); score != 1 {
+		t.Fatal(a)
+	}
+}
+
+// The editor's bounds: 100 tokens an expression, and the evaluator's
+// operators are no variable's name.
 func TestCalculatedLimits(t *testing.T) {
-	for _, expr := range [][]string{{"a", "0", "/"}, {"unknown"}, {"a", "a"}, {"+"}} {
+	long := []string{"a"}
+	for len(long) < 101 {
+		long = append(long, "1", "+")
+	}
+	for _, expr := range [][]string{{"a", "0", "/"}, {"unknown"}, {"a", "a"}, {"+"}, long} {
 		raw, _ := json.Marshal(map[string]any{"prompt": "{a}", "variables": []any{map[string]any{"name": "a", "values": []int{1, 2}}}, "answers": [][]string{expr}})
-		if _, _, err := parseCalculation(string(raw)); err == nil {
+		if _, err := parseCalculation(string(raw)); err == nil {
 			t.Fatal(expr)
 		}
+	}
+	if _, err := parseCalculation(strings.Replace(gardenSpec, `"name":"p"`, `"name":"sqrt"`, 1)); err == nil {
+		t.Fatal("an operator's name")
 	}
 }
 
 func TestCalculatedKeyAndTolerance(t *testing.T) {
 	raw := `{"prompt":"{x} plus one","variables":[{"name":"x","values":[1,2]}],"answers":[["x"],["x","1","+"]],"correct":1}`
-	p := map[string]any{"id": "p", "marks": 1, "calculation": raw}
-	q := map[string]any{"parts": []any{p}}
-	if err := ResolveCalculations([]map[string]any{q}, "", 0); err != nil {
+	q, err := ResolveCalculation(map[string]any{"parts": []any{map[string]any{"id": "p", "marks": 1, "calculation": raw}}}, "", 0)
+	if err != nil {
 		t.Fatal(err)
 	}
+	p := onlyPart(q)
 	if got, _ := ScorePart(p, []any{1.0}); got != 1 {
 		t.Fatal(p)
 	}
@@ -87,5 +144,118 @@ func TestCalculatedKeyAndTolerance(t *testing.T) {
 		if got, _ := ScorePart(p, text); got != want {
 			t.Fatalf("%s got %v", text, got)
 		}
+	}
+}
+
+// A review check resolves a question from the shared study cache: its own
+// copy, never the cached maps (Epo 2026-12-21).
+func TestResolvingLeavesTheQuestionAlone(t *testing.T) {
+	q := calculatedQuestion(gardenSpec)
+	before, _ := json.Marshal(q)
+	resolved, err := ResolveCalculation(q, "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, _ := json.Marshal(q)
+	if string(before) != string(after) || onlyPart(resolved)["calculationId"] == nil {
+		t.Fatalf("%s became %s", before, after)
+	}
+}
+
+// Public, review and Explore reads show the template's first example, as
+// their grading resolves it (Epo 2026-12-21).
+func TestLearnerViewShowsTheFirstExample(t *testing.T) {
+	q := calculatedQuestion(gardenSpec)
+	onlyPart(q)["blocks"] = []any{map[string]any{"type": "text", "text": "Square 5"}}
+	first, err := ResolveCalculation(q, "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view := onlyPart(LearnerView(q))
+	if !reflect.DeepEqual(view["blocks"], onlyPart(first)["blocks"]) || view["answer"].(map[string]any)["options"] == nil {
+		t.Fatal(view)
+	}
+}
+
+// Study again moves a calculated part's right option with its numbers; run 0
+// keeps the user-and-quiz order and other parts keep theirs (Epo 2026-12-21).
+func TestRunMovesACalculatedOrder(t *testing.T) {
+	plain := map[string]any{"id": "m", "parts": []any{map[string]any{"id": "mp", "answer": map[string]any{
+		"type": "mcq", "correct": []any{0.0}, "shuffle": true, "options": []any{"a", "b", "c", "d", "e", "f"}}}}}
+	order := func(q map[string]any, run uint32) []any {
+		views := LearnerViewsRun([]map[string]any{q}, "learner/quiz", run)
+		return onlyPart(views[0])["answer"].(map[string]any)["order"].([]any)
+	}
+	shown := map[string]bool{}
+	for run := range uint32(4) {
+		q, err := ResolveCalculation(calculatedQuestion(gardenSpec), "learner/quiz", run)
+		if err != nil {
+			t.Fatal(err)
+		}
+		shown[fmtOrder(order(q, run))] = true
+		if run == 0 && !reflect.DeepEqual(order(q, 0), onlyPart(LearnerViewsSeeded([]map[string]any{q}, "learner/quiz")[0])["answer"].(map[string]any)["order"]) {
+			t.Fatal("run 0 changed the order")
+		}
+		if !slices.Equal(order(plain, run), order(plain, 0)) {
+			t.Fatal("a plain part's order follows the run")
+		}
+	}
+	if len(shown) < 2 {
+		t.Fatal("the same order on every run", shown)
+	}
+}
+
+func fmtOrder(order []any) string {
+	b, _ := json.Marshal(order)
+	return string(b)
+}
+
+// Review progress follows what the template asks, its prompt and variables
+// (Epo 2026-12-21).
+func TestCalculationIDFollowsWhatItAsks(t *testing.T) {
+	id := func(raw string) string { return CalculationID(map[string]any{"calculation": raw}) }
+	kept := strings.Replace(gardenSpec, `"solution":"$2({w}+{h})={p}$"`, `"solution":"Add the sides","tolerance":0.5`, 1)
+	if id(gardenSpec) != id(kept) || id(gardenSpec) == id(strings.Replace(gardenSpec, "Garden", "Field", 1)) {
+		t.Fatal("hash")
+	}
+}
+
+// An agent's figure, film or text in a calculated part would never show
+// (Epo 2026-12-21): only its template's first example passes.
+func TestAgentCalculatedPartHoldsItsExample(t *testing.T) {
+	first, err := ResolveCalculation(calculatedQuestion(gardenSpec), "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := calculatedQuestion(gardenSpec)
+	part := onlyPart(q)
+	part["blocks"], part["solution"] = onlyPart(first)["blocks"], onlyPart(first)["solution"]
+	if err := CheckCalculatedParts(q); err != nil {
+		t.Fatal(err)
+	}
+	part["blocks"] = append(slices.Clone(part["blocks"].([]any)), map[string]any{"type": "film", "fileId": "f1"})
+	if err := CheckCalculatedParts(q); err == nil || !strings.Contains(err.Error(), "opening text (stem)") {
+		t.Fatal(err)
+	}
+}
+
+// Item banks take calculated templates as a quiz does and refuse films in
+// Rust's words (Epo 2026-12-21).
+func TestItemBankTakesTemplatesAndNoFilms(t *testing.T) {
+	q, err := ResolveCalculation(calculatedQuestion(gardenSpec), "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	part := maps.Clone(onlyPart(q))
+	delete(part, "calculationId")
+	part["calculation"] = gardenSpec
+	delete(part["answer"].(map[string]any), "shuffle")
+	q["parts"] = []any{part}
+	if err := Validate(q, Policy{ItemBank: true}); err != nil {
+		t.Fatal(err)
+	}
+	q["stem"] = []any{map[string]any{"type": "film", "fileId": "f1"}}
+	if err := Validate(q, Policy{ItemBank: true}); err == nil || !strings.Contains(err.Error(), "bank questions can't hold a film") {
+		t.Fatal(err)
 	}
 }

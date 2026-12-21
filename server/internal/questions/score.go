@@ -128,11 +128,15 @@ func closedCorrect(a map[string]any, value any) bool {
 		}
 		accepted, _ := a["accepted"].([]any)
 		unit, _ := a["unit"].(string)
+		// A calculated answer: a typed decimal (the template's literal form,
+		// as the app's grade.ts takes it) within the tolerance, never closer
+		// than half the shown ninth decimal (Epo 2026-12-21).
 		if tol, ok := num(a["tolerance"]); ok && len(accepted) == 1 {
 			want, _ := accepted[0].(string)
-			x, e := strconv.ParseFloat(strings.TrimSpace(text), 64)
+			typed := strings.TrimSpace(text)
+			x, e := strconv.ParseFloat(typed, 64)
 			y, f := strconv.ParseFloat(want, 64)
-			return e == nil && f == nil && math.Abs(x-y) <= tol+math.Abs(y)*1e-15
+			return literal.MatchString(typed) && e == nil && f == nil && math.Abs(x-y) <= max(tol, 0.5e-9)+math.Abs(y)*1e-15
 		}
 		return shortCorrect(accepted, text, unit)
 	case "ordering":

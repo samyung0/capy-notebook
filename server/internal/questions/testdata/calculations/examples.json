@@ -1,0 +1,209 @@
+{
+  "_comment": "Every valid example of each template, in pool order, as the editor (src/features/quizzes/calculation.ts) and Go (calculation.go) compute them; both tests read this file so the two print and pick the same.",
+  "templates": [
+    {
+      "name": "garden",
+      "calculation": "{\"prompt\":\"Garden {w} by {h}\",\"solution\":\"$2({w}+{h})={p}$\",\"variables\":[{\"name\":\"w\",\"values\":[6,7,8,9,10,11,12]},{\"name\":\"h\",\"values\":[3,4,5]},{\"name\":\"p\",\"expr\":[\"2\",\"w\",\"h\",\"+\",\"*\"]}],\"answers\":[[\"p\"],[\"w\",\"h\",\"*\"],[\"w\",\"h\",\"+\"],[\"2\",\"w\",\"*\",\"h\",\"+\"]]}",
+      "examples": [
+        {
+          "prompt": "Garden 7 by 3",
+          "solution": "$2(7+3)=20$",
+          "options": ["20", "21", "10", "17"]
+        },
+        {
+          "prompt": "Garden 8 by 3",
+          "solution": "$2(8+3)=22$",
+          "options": ["22", "24", "11", "19"]
+        },
+        {
+          "prompt": "Garden 9 by 3",
+          "solution": "$2(9+3)=24$",
+          "options": ["24", "27", "12", "21"]
+        },
+        {
+          "prompt": "Garden 10 by 3",
+          "solution": "$2(10+3)=26$",
+          "options": ["26", "30", "13", "23"]
+        },
+        {
+          "prompt": "Garden 11 by 3",
+          "solution": "$2(11+3)=28$",
+          "options": ["28", "33", "14", "25"]
+        },
+        {
+          "prompt": "Garden 12 by 3",
+          "solution": "$2(12+3)=30$",
+          "options": ["30", "36", "15", "27"]
+        },
+        {
+          "prompt": "Garden 6 by 4",
+          "solution": "$2(6+4)=20$",
+          "options": ["20", "24", "10", "16"]
+        },
+        {
+          "prompt": "Garden 7 by 4",
+          "solution": "$2(7+4)=22$",
+          "options": ["22", "28", "11", "18"]
+        },
+        {
+          "prompt": "Garden 8 by 4",
+          "solution": "$2(8+4)=24$",
+          "options": ["24", "32", "12", "20"]
+        },
+        {
+          "prompt": "Garden 9 by 4",
+          "solution": "$2(9+4)=26$",
+          "options": ["26", "36", "13", "22"]
+        },
+        {
+          "prompt": "Garden 10 by 4",
+          "solution": "$2(10+4)=28$",
+          "options": ["28", "40", "14", "24"]
+        },
+        {
+          "prompt": "Garden 11 by 4",
+          "solution": "$2(11+4)=30$",
+          "options": ["30", "44", "15", "26"]
+        },
+        {
+          "prompt": "Garden 12 by 4",
+          "solution": "$2(12+4)=32$",
+          "options": ["32", "48", "16", "28"]
+        },
+        {
+          "prompt": "Garden 6 by 5",
+          "solution": "$2(6+5)=22$",
+          "options": ["22", "30", "11", "17"]
+        },
+        {
+          "prompt": "Garden 7 by 5",
+          "solution": "$2(7+5)=24$",
+          "options": ["24", "35", "12", "19"]
+        },
+        {
+          "prompt": "Garden 8 by 5",
+          "solution": "$2(8+5)=26$",
+          "options": ["26", "40", "13", "21"]
+        },
+        {
+          "prompt": "Garden 9 by 5",
+          "solution": "$2(9+5)=28$",
+          "options": ["28", "45", "14", "23"]
+        },
+        {
+          "prompt": "Garden 10 by 5",
+          "solution": "$2(10+5)=30$",
+          "options": ["30", "50", "15", "25"]
+        },
+        {
+          "prompt": "Garden 11 by 5",
+          "solution": "$2(11+5)=32$",
+          "options": ["32", "55", "16", "27"]
+        },
+        {
+          "prompt": "Garden 12 by 5",
+          "solution": "$2(12+5)=34$",
+          "options": ["34", "60", "17", "29"]
+        }
+      ]
+    },
+    {
+      "name": "ties",
+      "calculation": "{\"prompt\":\"Share {x} of 1024\",\"solution\":\"\",\"variables\":[{\"name\":\"x\",\"values\":[1,3,-5,2]}],\"answers\":[[\"x\",\"1024\",\"/\"]],\"tolerance\":0,\"percent\":false}",
+      "examples": [
+        {
+          "prompt": "Share 1 of 1024",
+          "solution": "",
+          "options": ["0.000976563"],
+          "tolerance": 0
+        },
+        {
+          "prompt": "Share 3 of 1024",
+          "solution": "",
+          "options": ["0.002929688"],
+          "tolerance": 0
+        },
+        {
+          "prompt": "Share -5 of 1024",
+          "solution": "",
+          "options": ["-0.004882813"],
+          "tolerance": 0
+        },
+        {
+          "prompt": "Share 2 of 1024",
+          "solution": "",
+          "options": ["0.001953125"],
+          "tolerance": 0
+        }
+      ]
+    },
+    {
+      "name": "roots",
+      "calculation": "{\"prompt\":\"Triangle {x} by {y}\",\"solution\":\"{x} and {y} yield {z}\",\"variables\":[{\"name\":\"x\",\"values\":[3,3.5,4]},{\"name\":\"y\",\"values\":[4,6]},{\"name\":\"z\",\"expr\":[\"x\",\"2\",\"^\",\"y\",\"2\",\"^\",\"+\",\"sqrt\"]}],\"answers\":[[\"z\",\"100\",\"*\",\"round\",\"100\",\"/\"]],\"tolerance\":2,\"percent\":true}",
+      "examples": [
+        {
+          "prompt": "Triangle 3 by 4",
+          "solution": "3 and 4 yield 5",
+          "options": ["5"],
+          "tolerance": 0.1
+        },
+        {
+          "prompt": "Triangle 3.5 by 4",
+          "solution": "3.5 and 4 yield 5.315072906",
+          "options": ["5.32"],
+          "tolerance": 0.10640000000000001
+        },
+        {
+          "prompt": "Triangle 4 by 4",
+          "solution": "4 and 4 yield 5.656854249",
+          "options": ["5.66"],
+          "tolerance": 0.11320000000000001
+        },
+        {
+          "prompt": "Triangle 3 by 6",
+          "solution": "3 and 6 yield 6.708203932",
+          "options": ["6.71"],
+          "tolerance": 0.13419999999999999
+        },
+        {
+          "prompt": "Triangle 3.5 by 6",
+          "solution": "3.5 and 6 yield 6.946221995",
+          "options": ["6.95"],
+          "tolerance": 0.139
+        },
+        {
+          "prompt": "Triangle 4 by 6",
+          "solution": "4 and 6 yield 7.211102551",
+          "options": ["7.21"],
+          "tolerance": 0.1442
+        }
+      ]
+    },
+    {
+      "name": "thirds",
+      "calculation": "{\"prompt\":\"{a} over {b}\",\"solution\":\"{a}/{b}\",\"variables\":[{\"name\":\"a\",\"values\":[1,2]},{\"name\":\"b\",\"values\":[3,7]},{\"name\":\"c\",\"expr\":[\"a\",\"neg\",\"abs\"]}],\"answers\":[[\"a\",\"b\",\"/\"],[\"b\",\"a\",\"/\"],[\"c\",\"b\",\"/\",\"neg\"]],\"correct\":0}",
+      "examples": [
+        {
+          "prompt": "1 over 3",
+          "solution": "1/3",
+          "options": ["0.333333333", "3", "-0.333333333"]
+        },
+        {
+          "prompt": "2 over 3",
+          "solution": "2/3",
+          "options": ["0.666666667", "1.5", "-0.666666667"]
+        },
+        {
+          "prompt": "1 over 7",
+          "solution": "1/7",
+          "options": ["0.142857143", "7", "-0.142857143"]
+        },
+        {
+          "prompt": "2 over 7",
+          "solution": "2/7",
+          "options": ["0.285714286", "3.5", "-0.285714286"]
+        }
+      ]
+    }
+  ]
+}

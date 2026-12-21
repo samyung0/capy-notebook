@@ -3683,6 +3683,11 @@ func (s *Store) GetAssignmentReport(ctx context.Context, userID, id string, now 
 	if err != nil {
 		return out, err
 	}
+	// Staff see a calculated question's first example, not its template
+	// (Epo 2026-12-21); each member's numbers are on their own attempt.
+	if err := questions.ResolveCalculations(frozen, "", 0); err != nil {
+		return out, err
+	}
 	members, err := s.reportMembers(ctx, id, kind, due, now)
 	if err != nil {
 		return out, err

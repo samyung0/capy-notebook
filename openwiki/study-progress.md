@@ -125,7 +125,11 @@ Each item has a hash, stored as `item_hash` when it is rated:
   order (`QuestionHash`). Answer keys, choices, marking schemes, solutions,
   marks, images, graphs, layout and styling are left out, so editing them keeps
   the learner's state. A group with no text adds nothing, so grouping parts alone
-  keeps it too, and a question with no group hashes as it always did.
+  keeps it too, and a question with no group hashes as it always did. A
+  calculated part counts as its template's prompt and variables
+  (`CalculationID`), the same for the template and every resolved example, so
+  each run's numbers share one item and editing its answer formulas, tolerance
+  or explanation keeps the learner's state (Epo 2026-12-21).
 
 A mismatch resets that one item. At read time the item is skipped (not in
 review, Quick review or the reviewable count) until it is rated again; at

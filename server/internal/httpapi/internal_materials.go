@@ -429,6 +429,9 @@ func (a *api) createAgentMaterial(w http.ResponseWriter, r *http.Request, req in
 	} else if err := a.checkAgentFilms(ctx, req.UserID, req.WorkspaceID, cards, nil, req.Questions); err != nil {
 		a.failDocument(w, err)
 		return
+	} else if err := checkAgentCalculations(req.Questions); err != nil {
+		a.failDocument(w, err)
+		return
 	}
 	op, created, err := a.s.CreateMaterialOperation(ctx, store.MaterialDraft{
 		ID: store.ChatMaterialID(actor.messageID, actor.callID), ActorUserID: req.UserID,

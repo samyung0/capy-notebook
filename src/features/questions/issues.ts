@@ -427,6 +427,7 @@ const OWN_WORDS = new Set<RuleIssue['rule']>([
   'images',
   'canvases',
   'bank-canvas',
+  'film-place',
   'canvas-place',
   'canvas-count',
   'canvas-part',

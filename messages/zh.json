@@ -4109,6 +4109,7 @@
   "submissions_delete_body": "{name} 将被永久删除。你没有提交这个文件。",
   "drawing_answer_deleted": "绘图已删除",
   "question_validation_bank_canvas": "题库题目暂不支持画布。",
+  "question_validation_bank_film": "题库题目不能包含影片。",
   "drawing_sample_draw": "绘制参考答案",
   "drawing_sample_edit": "编辑参考答案",
   "members_tab_overview": "概览",

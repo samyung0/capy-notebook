@@ -519,7 +519,8 @@ func (a *api) checkReviewItem(ctx context.Context, in *reviewCheckInput) (*grade
 		return nil, storedContentError(ctx, in.Body.MaterialID, err)
 	}
 	// A review item shows the template's first example.
-	if err := questions.ResolveCalculations([]map[string]any{q}, "", 0); err != nil {
+	// q is the study cache's: the resolved copy is this check's own.
+	if q, err = questions.ResolveCalculation(q, "", 0); err != nil {
 		return nil, hErr(err)
 	}
 	plan, err := planGrading([]map[string]any{q}, in.Body.Answers, sampleOwner{materialID: in.Body.MaterialID})

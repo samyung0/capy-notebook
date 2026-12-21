@@ -32,7 +32,9 @@ export interface QuestionDialogProps {
    * dialog has them. */
   onSave?: (question: Question, tags: string[]) => void | Promise<void>;
   open: boolean;
-  policy?: 'quiz' | 'bank';
+  /** The shared bank's rules, an item bank's (a quiz's with no film, Epo
+   * 2026-12-21) or a quiz's. */
+  policy?: 'quiz' | 'bank' | 'item-bank';
   question: Question;
   questionNumber?: number;
   /** An item bank's question (Epo 2026-11-15): its Tags under the card,
@@ -103,6 +105,7 @@ function QuestionDialogSession({
   const [session, setSession] = useState(0);
   const pending = isSubmitting || reloading;
   const bank = policy === 'bank';
+  const rules = { bank, bankAssetsUrl, itemBank: policy === 'item-bank' };
   const [uploadSample] = useState(() =>
     bankId ? bankSampleUpload(bankId) : undefined
   );
@@ -121,7 +124,7 @@ function QuestionDialogSession({
       };
       let saved: Question;
       try {
-        saved = validateQuestion(value, { bank, bankAssetsUrl });
+        saved = validateQuestion(value, rules);
       } catch (failure) {
         // validateQuestion's own checks carry copy; a schema failure does not.
         fail(errorCopy(failure, m.question_ui_could_not_save_question()));
@@ -220,11 +223,11 @@ function QuestionDialogSession({
       )}
       <QuestionCard
         addPartInFooter
-        issues={issueMessages(questionIssues(draft, { bank, bankAssetsUrl }))}
+        issues={issueMessages(questionIssues(draft, rules))}
         key={session}
         // The dialog has no closed card to keep in place: its first part opens.
         openPart={draft.parts[0]?.id}
-        policy={policy}
+        policy={bank ? 'bank' : 'quiz'}
         question={draft}
         uploadAsset={uploadAsset}
         uploadSample={uploadSample}

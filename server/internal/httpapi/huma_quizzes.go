@@ -84,11 +84,12 @@ func (a *api) getQuiz(ctx context.Context, in *quizStudyInput) (*quizOutput, err
 		return nil, err
 	}
 	// Seeded per viewer and quiz, so a reload keeps each shuffled part's
-	// order; the live room's reads keep the order shown.
+	// order; the live room's reads keep the order shown. A calculated part's
+	// order also follows the run (Study again).
 	if err := questions.ResolveCalculations(out.Body.Questions, userID(ctx)+"/"+in.ID, in.Variant); err != nil {
 		return nil, hErr(err)
 	}
-	out.Body.Questions = questions.LearnerViewsSeeded(out.Body.Questions, userID(ctx)+"/"+in.ID)
+	out.Body.Questions = questions.LearnerViewsRun(out.Body.Questions, userID(ctx)+"/"+in.ID, in.Variant)
 	author, err := a.s.MaterialAuthorOf(ctx, in.ID)
 	if err != nil {
 		return nil, hErr(err)
@@ -253,7 +254,7 @@ func (a *api) checkQuizQuestion(ctx context.Context, in *checkQuizQuestionInput)
 	if q == nil {
 		return nil, noAnswersConfiguredError()
 	}
-	if err := questions.ResolveCalculations([]map[string]any{q}, userID(ctx)+"/"+in.ID, in.Variant); err != nil {
+	if q, err = questions.ResolveCalculation(q, userID(ctx)+"/"+in.ID, in.Variant); err != nil {
 		return nil, hErr(err)
 	}
 	// A repeated check (a lost response, a second tab) is refused before it

@@ -21,6 +21,7 @@ import {
   type Question,
   questionMarks,
 } from '@/features/questions/types';
+import { firstExample } from '@/features/quizzes/calculation';
 import { questionSummary } from '@/features/quizzes/QuizSplit';
 import { dayMonth } from '@/features/study/assignments/assignmentText';
 import { m } from '@/i18n';
@@ -163,7 +164,7 @@ export const PickerQuestionCard = memo(function PickerQuestionCard({
   item,
   selected,
 }: Pick<ItemProps, 'item' | 'selected'>) {
-  const { question } = item;
+  const question = firstExample(item.question);
   const title = questionSummary(question);
   const info = [
     item.tags.join(', '),
@@ -222,18 +223,19 @@ export const BankQuestionCard = memo(function BankQuestionCard({
   onOpen,
   selected,
 }: ItemProps) {
+  const question = firstExample(item.question);
   return (
     <ItemCard
       actions={
         onDelete && <ItemMenu item={item} onDelete={onDelete} onOpen={onOpen} />
       }
-      icon={<TypeIcon question={item.question} />}
-      meta={markCount(questionMarks(item.question))}
+      icon={<TypeIcon question={question} />}
+      meta={markCount(questionMarks(question))}
       onOpen={() => onOpen(item)}
       pickKey={item.id}
-      preview={<QuestionPreview question={item.question} />}
+      preview={<QuestionPreview question={question} />}
       selected={selected}
-      title={questionSummary(item.question)}
+      title={questionSummary(question)}
       twoLineTitle
       view="grid"
       workspace={item.tags.join(', ') || undefined}
@@ -295,7 +297,9 @@ export const BankQuestionRow = memo(function BankQuestionRow({
       ref={ref}
     >
       <PickOverlay
-        label={m.files_select_item({ name: questionSummary(item.question) })}
+        label={m.files_select_item({
+          name: questionSummary(firstExample(item.question)),
+        })}
         onOpen={() => onOpen(item)}
         pickKey={item.id}
         selected={selected}
@@ -357,7 +361,7 @@ function CappedQuestion({ item }: { item: ItemBankQuestion }) {
         )}
         ref={ref}
       >
-        <FullPrompt question={item.question} />
+        <FullPrompt question={firstExample(item.question)} />
       </div>
       {(over || open) && (
         <Button

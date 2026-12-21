@@ -3025,3 +3025,23 @@ fn group_values_past_their_caps_are_refused() {
         "{result:?}"
     );
 }
+
+/// The room's projection leaves out a calculated question of several parts,
+/// which Go refuses to read (Epo 2026-12-21), as it leaves out any question
+/// its checks refuse; the one-part question projects.
+#[test]
+fn a_calculated_question_of_several_parts_is_not_projected() {
+    let template = r#"{"prompt":"Square {x}","solution":"","variables":[{"name":"x","values":[2,3]}],"answers":[["x","2","^"]],"tolerance":0,"percent":false}"#;
+    let part = |id: &str| {
+        json!({
+            "id": id, "blocks": [{ "type": "text", "text": "Square 2" }], "solution": [], "marks": 1,
+            "answer": { "type": "short", "accepted": ["4"] }, "calculation": template,
+        })
+    };
+    let question = |id: &str, parts: Vec<Value>| json!({ "id": id, "stem": [], "layout": "paper", "labels": "letters", "parts": parts });
+    let lone = question("q1", vec![part("q1-a")]);
+    let mut plain = part("q2-b");
+    plain.as_object_mut().unwrap().remove("calculation");
+    let (content, keys, _, _) = rooms(&[lone.clone(), question("q2", vec![part("q2-a"), plain])]);
+    assert_eq!(projected(&content, &keys), vec![lone]);
+}
