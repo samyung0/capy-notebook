@@ -1060,3 +1060,53 @@ fn a_calculated_part_answers_as_its_template_does() {
         "invalid calculation"
     );
 }
+
+/// A template is at most 4096 bytes, as Go and the editor cap it, and its keys
+/// are read with their exact letter case, as Go reads them (Epo 2026-12-21).
+#[test]
+fn a_template_is_read_as_go_reads_it() {
+    let question = |calculation: String, answer: Value| {
+        json!({
+            "id": "q", "labels": "letters", "layout": "paper", "stem": [],
+            "parts": [{
+                "answer": answer, "blocks": [{ "text": "Square 2", "type": "text" }],
+                "calculation": calculation, "id": "a", "marks": 1, "solution": [],
+            }],
+        })
+    };
+    let check = |calculation: String, answer: &Value| {
+        questions::validate_question(&question(calculation, answer.clone()), &Policy::quiz())
+    };
+    let short = json!({ "accepted": ["4"], "type": "short" });
+    let mcq = json!({ "correct": [0], "options": ["4", "6"], "type": "mcq" });
+    let template = |prompt: &str, answers: &str| {
+        format!(
+            r#"{{"prompt":"{prompt}","solution":"","variables":[{{"name":"x","values":[2,3]}}],{answers},"tolerance":0,"percent":false}}"#
+        )
+    };
+    let one = r#""answers":[["x","2","^"]]"#;
+    // 1,400 CJK characters: 4,200 bytes, though 1,400 code points.
+    let wide = template(&format!("Square {{x}} {}", "平".repeat(1400)), one);
+    assert!(wide.chars().count() < 4096 && wide.len() > 4096);
+    assert_eq!(check(wide, &short).err().unwrap(), "invalid calculation");
+    check(template("Square {x}", one), &short).unwrap();
+    assert_eq!(
+        check(
+            template("Square {x}", r#""Answers":[["x","2","^"]]"#),
+            &short
+        )
+        .err()
+        .unwrap(),
+        "invalid calculation"
+    );
+    // Two answers read, the differently cased key left alone: an mcq.
+    let cased = template(
+        "Square {x}",
+        r#""answers":[["x","2","^"],["x","3","*"]],"Answers":[["x"]]"#,
+    );
+    check(cased.clone(), &mcq).unwrap();
+    assert_eq!(
+        check(cased, &short).err().unwrap(),
+        "invalid calculated question"
+    );
+}

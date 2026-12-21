@@ -1727,6 +1727,11 @@ fn part(value: &Value, policy: &Policy) -> Result<Part, String> {
     let mut formulas = None;
     if let Some(raw) = present(map, "calculation") {
         let spec = text(raw, what, 4096)?;
+        // At most 4096 bytes, as Go and the editor cap it (`text` counts code
+        // points). Its keys are read with their exact case, as Go reads them.
+        if raw.as_str().map_or(0, str::len) > 4096 {
+            return fail("invalid calculation".to_string());
+        }
         let Ok(Value::Object(spec)) = serde_json::from_str::<Value>(&spec) else {
             return fail("invalid calculation".to_string());
         };

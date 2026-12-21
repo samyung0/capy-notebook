@@ -325,3 +325,25 @@ func TestLearnerViewRefusesATemplateItCannotCompute(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A template's keys are read with their exact letter case, as the editor and
+// Rust read them (Epo 2026-12-21): "Answers" and "Name" are no keys of a
+// template, and a repeated key's last value counts.
+func TestTemplateKeysKeepTheirCase(t *testing.T) {
+	for _, raw := range []string{
+		strings.Replace(gardenSpec, `"answers"`, `"Answers"`, 1),
+		strings.Replace(gardenSpec, `"name":"h"`, `"Name":"h"`, 1),
+	} {
+		if _, err := parseCalculation(raw); err == nil {
+			t.Fatalf("took %s", raw)
+		}
+	}
+	two := strings.Replace(gardenSpec, `"answers":[["p"],["w","h","*"],["w","h","+"],["2","w","*","h","+"]]`,
+		`"answers":[["p"],["w","h","*"]],"Answers":[["p"]]`, 1)
+	if c, err := parseCalculation(two); err != nil || len(c.spec.Answers) != 2 {
+		t.Fatal(c, err)
+	}
+	if c, err := parseCalculation(strings.Replace(gardenSpec, `"answers"`, `"answers":[["p"]],"answers"`, 1)); err != nil || len(c.spec.Answers) != 4 {
+		t.Fatal(c, err)
+	}
+}

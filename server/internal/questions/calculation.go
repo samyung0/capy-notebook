@@ -23,15 +23,47 @@ import (
 type calculation struct {
 	Prompt    string
 	Solution  string
-	Variables []struct {
-		Name   string
-		Values []float64
-		Expr   []string
-	}
+	Variables []calculationVariable
 	Answers   [][]string
 	Correct   int
 	Tolerance float64
 	Percent   bool
+}
+
+type calculationVariable struct {
+	Name   string
+	Values []float64
+	Expr   []string
+}
+
+func (c *calculation) UnmarshalJSON(raw []byte) error {
+	return exactKeys(raw, map[string]any{
+		"prompt": &c.Prompt, "solution": &c.Solution, "variables": &c.Variables, "answers": &c.Answers,
+		"correct": &c.Correct, "tolerance": &c.Tolerance, "percent": &c.Percent,
+	})
+}
+
+func (v *calculationVariable) UnmarshalJSON(raw []byte) error {
+	return exactKeys(raw, map[string]any{"name": &v.Name, "values": &v.Values, "expr": &v.Expr})
+}
+
+// exactKeys decodes a template object's keys with their exact letter case, as
+// the editor and Rust read them: encoding/json would match "Answers" to
+// answers, which they leave alone (Epo 2026-12-21). Other keys are ignored,
+// and a repeated key's last value counts, as in the editor's JSON.parse.
+func exactKeys(raw []byte, fields map[string]any) error {
+	var keys map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &keys); err != nil {
+		return err
+	}
+	for key, value := range keys {
+		if field, ok := fields[key]; ok {
+			if err := json.Unmarshal(value, field); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // expressionTokens is the most an expression holds, as the editor's compile
