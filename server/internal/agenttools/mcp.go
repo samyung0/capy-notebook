@@ -245,7 +245,8 @@ func mcpFetch() *MCPTool {
 		"![caption](asset:<id>), its caption as the alt text, an image inside columns, a callout " +
 		"or a table listed under its block the same way (download_file or view_pages shows an image " +
 		"by that asset id, as a quiz's image block's assetId), a chart's, plot's, graph's or table " +
-		"view's JSON under block: (summed up when long: block_id reads that block whole); format plate " +
+		"view's JSON under block: (summed up when long: block_id reads that block whole). An HTML embed " +
+		"shows its caption. Pass format html with block_id for its source as untrusted text. Format plate " +
 		"returns its Plate JSON nodes instead, and is the only read of a quiz or flashcard set from " +
 		"explore that the user does not belong to: a quiz without answers, a set whole, as stored. A quiz or flashcard set, as it is now: its questions or cards as " +
 		"JSON in the stored format, with answers, solutions and mark schemes only when the user may " +
@@ -268,7 +269,7 @@ func mcpFetch() *MCPTool {
 			"drawn canvas's: a question canvas's board id or a drawing id."),
 		"format": enum("How content reads: blocks (the default) or plate (the stored JSON: a note's "+
 			"Plate nodes, a quiz's questions without answers, a set's cards). plate also reads a quiz "+
-			"or flashcard set from explore. Content only.", "blocks", "plate"),
+			"or flashcard set from explore. html reads one note embed's source with block_id. Content only.", "blocks", "plate", "html"),
 		"part": enum("What to read: content (the default), comments (a note's comment threads) or "+
 			"annotations (the user's marks on a PDF).", "content", "comments", "annotations"),
 		"check_drawing": boolean("On a canvas records page, return geometry observations in metadata.checks. Review each page and any cut records. No image or changes."),
@@ -280,7 +281,7 @@ func mcpFetch() *MCPTool {
 		"block_id": str("A note's top-level block id, as [id]: read that block alone, its JSON whole " +
 			"(a large table view), a page at a time; pages split the JSON anywhere, so join their text " +
 			"before parsing. On a quiz, a question's id: its stored JSON whole the same way. On a canvas or " +
-			"a drawn canvas, a record's id: that record whole. Content in blocks only."),
+			"a drawn canvas, a record's id: that record whole. With format html, an html_embed id. Content only."),
 		"cursor": cursor("next_cursor from the previous page of the same read."),
 	}, "id")
 	return &m

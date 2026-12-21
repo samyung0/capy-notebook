@@ -2,12 +2,18 @@ package mcpserver
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
+	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/samyung0/capy-notebook/server/internal/agenttools"
 	"github.com/samyung0/capy-notebook/server/internal/httpapi/apimodel"
+	"github.com/samyung0/capy-notebook/server/internal/materialdoc"
 	"github.com/samyung0/capy-notebook/server/internal/store"
 )
 
@@ -31,7 +37,7 @@ type fetchOut struct {
 const pageRoom = 36_000
 
 // fetch reads one item (§5 row 4): its content in the retrieval service, or
-// through the app's own routes its Plate JSON (format plate, GET
+// through the app's own routes its Plate JSON or an HTML block's source (GET
 // /api/materials/{id}), a note's comment threads (part comments, …/discussions,
 // which lists them to the note's owner and editors, D9), the user's own marks
 // on a PDF (part annotations, GET /api/files/{id}/annotations), a canvas's
@@ -44,11 +50,14 @@ func (t *tools) fetch(entry agenttools.MCPEntry) handler[map[string]any, any] {
 		part, _ := args["part"].(string)
 		cursor, _ := args["cursor"].(string)
 		block, _ := args["block_id"].(string)
+		if format == "html" && block == "" {
+			return nil, refusal("format html needs the block_id of an html_embed in a note")
+		}
 		if format == "plate" && part != "" && part != "content" {
 			return nil, refusal("format plate goes with part content only")
 		}
 		if block != "" && (format == "plate" || part != "" && part != "content") {
-			return nil, refusal("block_id reads a note's content in blocks only")
+			return nil, refusal("block_id needs part content and format blocks or html")
 		}
 		if err := t.heldBack(ctx, c, id); err != nil {
 			return nil, err
@@ -79,8 +88,8 @@ func (t *tools) fetch(entry agenttools.MCPEntry) handler[map[string]any, any] {
 			return t.fetchComments(ctx, c, id, cursor)
 		case part == "annotations":
 			return t.fetchAnnotations(ctx, c, id, cursor)
-		case format == "plate":
-			return t.fetchPlate(ctx, c, id, cursor)
+		case format == "plate" || format == "html":
+			return t.fetchMaterialSource(ctx, c, id, block, cursor)
 		}
 		// A drawn canvas, a question canvas's board or a member's drawing,
 		// reads as its records with its picture (drawn.go).
@@ -124,10 +133,41 @@ func (t *tools) material(ctx context.Context, c *call, id string) (apimodel.Mate
 	return m, nil
 }
 
-func (t *tools) fetchPlate(ctx context.Context, c *call, id, cursor string) (any, error) {
+// A Plate read and a single HTML source read use the app's normal material
+// permissions, live projection and activity log.
+func (t *tools) fetchMaterialSource(ctx context.Context, c *call, id, block, cursor string) (any, error) {
 	m, err := t.material(ctx, c, id)
 	if err != nil {
 		return nil, err
+	}
+	out, err := materialSourcePage(m, block, cursor)
+	if err != nil {
+		return nil, err
+	}
+	out.ID, out.Title, out.Kind, out.URL = m.ID, m.Title, string(m.Kind), t.itemURL("materials", m.ID)
+	out.Metadata["workspace_id"], out.Metadata["workspace_name"] = m.WorkspaceID, m.WorkspaceName
+	if err := t.authored(ctx, c, agenttools.KindMaterial, m.ID, out.Metadata); err != nil {
+		return nil, err
+	}
+	c.touch(m.WorkspaceID, store.MCPItem{Kind: store.MCPItemMaterial, ID: m.ID})
+	return out, nil
+}
+
+func materialSourcePage(m apimodel.Material, block, cursor string) (fetchOut, error) {
+	if block != "" {
+		for _, node := range m.Content.Value {
+			if m.Kind != "note" || node["id"] != block || node["type"] != materialdoc.HTMLEmbedType {
+				continue
+			}
+			source, _ := node["html"].(string)
+			out, err := textPage(source, "embed", cursor)
+			if err != nil {
+				return fetchOut{}, err
+			}
+			out.Metadata = map[string]any{"format": "html", "block_id": block}
+			return out, nil
+		}
+		return fetchOut{}, refusal("Use format html with a note and the block_id of one of its HTML embeds.")
 	}
 	fitted := make([]map[string]any, len(m.Content.Value))
 	for i, node := range m.Content.Value {
@@ -135,20 +175,54 @@ func (t *tools) fetchPlate(ctx context.Context, c *call, id, cursor string) (any
 	}
 	nodes, next, err := pageRows(fitted, cursor, pageRoom, textSize)
 	if err != nil {
-		return nil, err
+		return fetchOut{}, err
 	}
-	metadata := map[string]any{
+	return fetchOut{Text: compact(nodes), NextCursor: next, Metadata: map[string]any{
 		"format": "plate", "schema_version": m.Content.SchemaVersion, "nodes": len(m.Content.Value),
-		"workspace_id": m.WorkspaceID, "workspace_name": m.WorkspaceName,
+	}}, nil
+}
+
+// Split one oversized record or HTML snippet without cutting a UTF-8
+// character or joining parts of two versions.
+func textPage(text, what, cursor string) (fetchOut, error) {
+	mark := textMark(text)
+	start := 0
+	if cursor != "" {
+		at, given, _ := strings.Cut(cursor, ".")
+		n, err := strconv.Atoi(at)
+		if err != nil || n < 0 || strconv.Itoa(n) != at || given == "" {
+			return fetchOut{}, refusal("The cursor is not one this read gave.")
+		}
+		if given != mark {
+			return fetchOut{}, refusal("The " + what + " changed since the last page: read it again without a cursor.")
+		}
+		if n >= len(text) || !utf8.RuneStart(text[n]) {
+			return fetchOut{}, refusal("The cursor is past the " + what + "'s end.")
+		}
+		start = n
 	}
-	if err := t.authored(ctx, c, agenttools.KindMaterial, m.ID, metadata); err != nil {
-		return nil, err
+	page := text[start:]
+	for n := escapedSize(page); n > pageRoom; n = escapedSize(page) {
+		page = cut(page, len(page)*pageRoom/n*9/10)
 	}
-	c.touch(m.WorkspaceID, store.MCPItem{Kind: store.MCPItemMaterial, ID: m.ID})
-	return fetchOut{
-		ID: m.ID, Title: m.Title, URL: t.itemURL("materials", m.ID), Kind: string(m.Kind), Text: compact(nodes),
-		Metadata: metadata, NextCursor: next,
-	}, nil
+	out := fetchOut{Text: page}
+	if end := start + len(page); end < len(text) {
+		out.NextCursor = fmt.Sprintf("%d.%s", end, mark)
+	}
+	return out, nil
+}
+
+// textMark is a short hash of the content, so a later page knows it is
+// the same (the retrieval service's _mark).
+func textMark(text string) string {
+	sum := sha256.Sum256([]byte(text))
+	return hex.EncodeToString(sum[:])[:12]
+}
+
+// escapedSize is the length of s inside a result's JSON, as a string.
+func escapedSize(s string) int {
+	raw, _ := json.Marshal(s)
+	return len(raw) - 2
 }
 
 // authored adds who wrote or uploaded an item, and whether that is the

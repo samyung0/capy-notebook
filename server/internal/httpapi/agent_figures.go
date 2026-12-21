@@ -87,14 +87,9 @@ func (f *agentFigures) resolve(content string) (string, error) {
 	return materialdoc.ResolveFigureRefs(content, f.assets)
 }
 
-// placeAssetImages points a converted note's `asset:<id>` images at the
-// note's own uploaded images and audio clips for an MCP write (Epo
-// 2026-12-02, "images only and leave html-embed out"; audio, Epo 2026-12-05, "Place it in notes"): each a ready image of materialID, one a save
-// trashed restored ("" for a note not made yet, which has none), else the
-// write is refused naming it; an html-embed block is refused, and so is a
-// ```table-view fence the converter kept as code, saying why (Epo
-// 2026-12-05). A chat write keeps what the converter made of such an image
-// before (materialdoc.LinkAssetRefs, D17).
+// placeAssetImages resolves a note's own uploaded images and audio for MCP.
+// A table-view fence left as code gets a specific refusal. Chat writes
+// keep their existing treatment of asset references as links.
 func (a *api) placeAssetImages(ctx context.Context, actor writeActor, materialID, content string) (string, error) {
 	if actor.mcp {
 		doc, err := materialdoc.Parse(content)
@@ -102,10 +97,6 @@ func (a *api) placeAssetImages(ctx context.Context, actor writeActor, materialID
 			return "", err
 		}
 		for _, node := range materialdoc.Nodes(doc.Value) {
-			if node["type"] == materialdoc.HTMLEmbedType {
-				return "", refusal(agenttools.ErrInvalidInput, "html-embed fences are not offered over MCP: write "+
-					"the content as markdown")
-			}
 			if problem, kept := materialdoc.KeptTableViewFence(node); kept {
 				return "", refusal(agenttools.ErrInvalidInput, "the ```table-view fence is not a table view: %s", problem)
 			}

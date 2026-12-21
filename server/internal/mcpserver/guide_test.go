@@ -17,7 +17,7 @@ func TestGuidesAnswerEachTopic(t *testing.T) {
 	session := connect(t, srv.URL+"/mcp", k.mcpToken(t, map[string]any{"scope": "capy:read"}))
 
 	for topic, holds := range map[string][]string{
-		"notes":      {"at most 20 table views", "whole pixels, 120 to 1200", "up to 100, each with an id"},
+		"notes":      {"html-embed", "at most 10 HTML embeds", "64 KB", `"format":"html"`, "at most 20 table views", "whole pixels, 120 to 1200", "up to 100, each with an id"},
 		"quizzes":    {"at most 150 parts in all"},
 		"flashcards": {"at most 200 characters, a back 1000"},
 		"uploads":    {"at most 5 million pixels"},
@@ -46,9 +46,8 @@ func TestGuidesAnswerEachTopic(t *testing.T) {
 	}
 }
 
-// fetch's block_id reads one note block in blocks (Epo 2026-12-05): beside
-// format plate or another part it is refused before any read.
-func TestFetchBlockIDGoesWithBlocksOnly(t *testing.T) {
+// block_id selects content in blocks or HTML format.
+func TestFetchBlockIDNeedsBlocksOrHTMLContent(t *testing.T) {
 	st := &fakeStore{accounts: map[string]string{"user_mcp": ""}}
 	k := newTestKeys(t)
 	srv := httptest.NewServer(New(Options{Background: inline, Config: testConfig, Store: st, App: testApp(), fetch: k.fetch}))
@@ -57,9 +56,10 @@ func TestFetchBlockIDGoesWithBlocksOnly(t *testing.T) {
 	for _, args := range []map[string]any{
 		{"id": "m_1", "block_id": "b1", "format": "plate"},
 		{"id": "m_1", "block_id": "b1", "part": "comments"},
+		{"id": "m_1", "block_id": "b1", "format": "html", "part": "comments"},
 	} {
 		res := callTool(t, session, "fetch", args)
-		if !res.IsError || !strings.Contains(resultText(res), "block_id reads a note's content in blocks only") {
+		if !res.IsError || !strings.Contains(resultText(res), "block_id needs part content and format blocks or html") {
 			t.Errorf("%v: %+v", args, res.Content)
 		}
 	}

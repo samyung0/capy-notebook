@@ -33,6 +33,9 @@ var guideFiles embed.FS
 var guides = func() map[string]string {
 	data := map[string]any{
 		"EditCommands":  agenttools.MCPEditCommandsMax,
+		"HTMLRules":     embeds.RulesOf("html_embed"),
+		"HTMLCount":     embeds.HTMLEmbedMaxCount,
+		"HTMLCaption":   embeds.BlockCaptionMax,
 		"ImageSide":     imagecheck.MaxSide,
 		"SourcePixels":  fmt.Sprintf("%d million", imagecheck.SourceMaxPixels/1_000_000),
 		"QuizParts":     fieldlimits.QuizParts,

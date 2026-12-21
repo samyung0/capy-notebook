@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -350,7 +351,7 @@ func mcpConvert(markdown string) map[string]any {
 			node = map[string]any{"type": "img", "id": id, "assetId": "asset:" + strings.TrimSuffix(ref, ")"),
 				"caption": []any{map[string]any{"text": caption}}, "children": []any{map[string]any{"text": ""}}}
 		} else if html, ok := strings.CutPrefix(block, "```html-embed\n"); ok {
-			node = map[string]any{"type": "html_embed", "id": id, "html": strings.TrimSuffix(html, "\n```"),
+			node = map[string]any{"type": "html_embed", "id": id, "html": strings.TrimPrefix(strings.TrimSuffix(html, "\n```"), "html: |-\n  "),
 				"children": []any{map[string]any{"text": ""}}}
 		} else if body, ok := strings.CutPrefix(block, "```table-view\n"); ok {
 			line := map[string]any{"type": "code_line", "id": id + "_line",
@@ -362,11 +363,10 @@ func mcpConvert(markdown string) map[string]any {
 	return map[string]any{"document": map[string]any{"schemaVersion": 1, "value": value}, "embedded": []any{}}
 }
 
-// Epo 2026-12-02 ("images only and leave html-embed out"): an MCP edit
-// places an image already uploaded to the note by `asset:<id>`, which
+// An MCP edit places an image already uploaded to the note by `asset:<id>`, which
 // reaches the authority as the note's image with its name, type and size; an
 // image of another note, a purged one or one not uploaded is refused naming
-// it, as is an html-embed fence and a table-view fence that is no table view
+// it, as is a table-view fence that is no table view
 // (saying why, Epo 2026-12-05), and a new note has no images to place. One
 // a save trashed for going unused (an agent that uploads, then waits) is
 // restored as it is placed, as the editor's save restores it.
@@ -420,22 +420,7 @@ func TestMCPNoteImagesByAssetID(t *testing.T) {
 	if !trashed("ea_mcp_waited") || trashed("ea_mcp_cell") {
 		t.Fatal("the save left the waiting image untrashed, or trashed the new one")
 	}
-	connection, _, err := f.st.AdmitMCPConnection(ctx, f.editor, mcpTestClient, []string{"capy:read", "capy:write"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	n := 0
-	post := func(path, tool string, body map[string]any) (int, map[string]any) {
-		t.Helper()
-		n++
-		body["scope"], body["userId"] = "account", f.editor
-		body["mcp"] = mcpActor(f.editor, connection, fmt.Sprintf("mcall_%024x", 0xa000+n), tool)
-		raw, _ := json.Marshal(body)
-		rec := f.send("api.example.test", http.MethodPost, path, "", string(raw), map[string]string{"X-Pipeline-Secret": mcpPipeSecret})
-		var out map[string]any
-		_ = json.Unmarshal(rec.Body.Bytes(), &out)
-		return rec.Code, out
-	}
+	post := mcpNoteWriter(t, f)
 	edit := func(markdown string) (int, map[string]any) {
 		return post("/api/internal/documents/edit", "edit_document", map[string]any{
 			"target":   map[string]string{"kind": "material", "id": f.note.ID},
@@ -480,10 +465,9 @@ func TestMCPNoteImagesByAssetID(t *testing.T) {
 		t.Fatal(err)
 	}
 	for markdown, want := range map[string]string{
-		"![x](asset:ea_mcp_other)":      "ea_mcp_other: not an image or audio clip uploaded to this note",
-		"![x](asset:ea_mcp_waited)":     "ea_mcp_waited: not an image or audio clip uploaded to this note",
-		"![x](asset:ea_none)":           "ea_none: not an image or audio clip uploaded to this note",
-		"```html-embed\n<b>hi</b>\n```": "html-embed fences are not offered over MCP",
+		"![x](asset:ea_mcp_other)":  "ea_mcp_other: not an image or audio clip uploaded to this note",
+		"![x](asset:ea_mcp_waited)": "ea_mcp_waited: not an image or audio clip uploaded to this note",
+		"![x](asset:ea_none)":       "ea_none: not an image or audio clip uploaded to this note",
 		"```table-view\n" + `{"title": "T", "columns": [{"id": "a", "name": "A", "kind": "text"}], "rows": [], "views": []}` +
 			"\n```": "the ```table-view fence is not a table view: table view needs exactly one title column",
 	} {
@@ -500,5 +484,96 @@ func TestMCPNoteImagesByAssetID(t *testing.T) {
 	}
 	if len(authority.edits) != 3 {
 		t.Fatalf("refused edits reached the authority: %d", len(authority.edits))
+	}
+}
+
+func mcpNoteWriter(t *testing.T, f *mcpFixture) func(string, string, map[string]any) (int, map[string]any) {
+	t.Helper()
+	ctx := t.Context()
+	connection, _, err := f.st.AdmitMCPConnection(ctx, f.editor, mcpTestClient, []string{"capy:read", "capy:write"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return func(path, tool string, body map[string]any) (int, map[string]any) {
+		t.Helper()
+		var call [12]byte
+		rand.Read(call[:])
+		body["scope"], body["userId"] = "account", f.editor
+		body["mcp"] = mcpActor(f.editor, connection, fmt.Sprintf("mcall_%x", call), tool)
+		raw, _ := json.Marshal(body)
+		rec := f.send("api.example.test", http.MethodPost, path, "", string(raw), map[string]string{"X-Pipeline-Secret": mcpPipeSecret})
+		var out map[string]any
+		_ = json.Unmarshal(rec.Body.Bytes(), &out)
+		return rec.Code, out
+	}
+}
+
+func TestMCPHTMLEmbed(t *testing.T) {
+	f, _ := newMCPPipelineFixture(t, nil)
+	authority := &editAuthority{st: f.st}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/internal/markdown/convert", mcpMarkdown)
+	mux.Handle("/", authority)
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	f.st.ConfigureMarkdownConverter(server.URL, "collab-test-secret")
+	post := mcpNoteWriter(t, f)
+	source := "<p>" + strings.Repeat("学&", 6000) + "</p>"
+	fence := func(html string) string { return "```html-embed\nhtml: |-\n  " + html + "\n```" }
+	status, result := post("/api/internal/materials", "create_note", map[string]any{
+		"kind": "note", "workspaceId": f.ws.ID, "topicId": "", "title": "Interactive", "sources": []string{}, "content": fence(source),
+	})
+	if status != http.StatusOK {
+		t.Fatalf("create_note = %d %v", status, result)
+	}
+	effect := result["effect"].(map[string]any)
+	id := effect["resource"].(map[string]any)["id"].(string)
+	block := effect["blockIds"].([]any)[0].(string)
+	args := map[string]any{"id": id, "block_id": block, "format": "html"}
+	if text, failed := callMCPTool(t, f.session(t, f.stranger), "fetch", args, nil); !failed || text != "not found or not allowed" {
+		t.Fatalf("stranger fetch = %.150s", text)
+	}
+	viewer := f.session(t, f.viewer)
+	var joined strings.Builder
+	for {
+		var page struct {
+			Text     string         `json:"text"`
+			Next     string         `json:"next_cursor"`
+			Metadata map[string]any `json:"metadata"`
+		}
+		if text, failed := callMCPTool(t, viewer, "fetch", args, &page); failed || page.Metadata["format"] != "html" ||
+			page.Metadata["block_id"] != block || page.Metadata["by_you"] != false || page.Text == "" {
+			t.Fatalf("fetch html = %.200s", text)
+		}
+		joined.WriteString(page.Text)
+		if joined.Len() > len(source) {
+			t.Fatal("HTML read exceeded the source length")
+		}
+		if page.Next == "" {
+			break
+		}
+		args["cursor"] = page.Next
+	}
+	if args["cursor"] == nil || joined.String() != source {
+		t.Fatalf("read %d bytes of HTML, want %d over multiple pages", joined.Len(), len(source))
+	}
+
+	f.st.ConfigureCollaboration(server.URL, "collab-test-secret")
+	const replacement = "<button>Check</button>"
+	for i, command := range []map[string]any{
+		{"type": "insert_markdown", "after_block_id": nil, "markdown": fence(replacement)},
+		{"type": "replace_block", "block_id": block, "expected_text": "", "markdown": fence(replacement)},
+	} {
+		status, out := post("/api/internal/documents/edit", "edit_document", map[string]any{
+			"target": map[string]string{"kind": "material", "id": id}, "commands": []any{command},
+		})
+		if status != http.StatusOK {
+			t.Fatalf("%s = %d %v", command["type"], status, out)
+		}
+		blocks := authority.edits[i].Commands[0]["blocks"].([]any)
+		got := blocks[0].(map[string]any)
+		if got["type"] != "html_embed" || got["html"] != replacement {
+			t.Fatalf("authority got %v", got)
+		}
 	}
 }

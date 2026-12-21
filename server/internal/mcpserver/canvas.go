@@ -2,8 +2,6 @@ package mcpserver
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,7 +9,6 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/samyung0/capy-notebook/server/internal/agenttools"
 	"github.com/samyung0/capy-notebook/server/internal/store"
@@ -194,45 +191,12 @@ func (t *tools) canvasRecord(ctx context.Context, c *call, id, record, cursor st
 
 // recordPage is a page of one record's JSON from cursor (canvasRecord).
 func recordPage(whole json.RawMessage, record, version, cursor string) (fetchOut, error) {
-	text := compact(whole)
-	mark := textMark(text)
-	start := 0
-	if cursor != "" {
-		at, given, _ := strings.Cut(cursor, ".")
-		n, err := strconv.Atoi(at)
-		if err != nil || n < 0 || strconv.Itoa(n) != at || given == "" {
-			return fetchOut{}, refusal("The cursor is not one this read gave.")
-		}
-		if given != mark {
-			return fetchOut{}, refusal("The record changed since the last page: read it again without a cursor.")
-		}
-		if n >= len(text) || !utf8.RuneStart(text[n]) {
-			return fetchOut{}, refusal("The cursor is past the record's end.")
-		}
-		start = n
+	out, err := textPage(compact(whole), "record", cursor)
+	if err != nil {
+		return fetchOut{}, err
 	}
-	page := text[start:]
-	for n := escapedSize(page); n > pageRoom; n = escapedSize(page) {
-		page = cut(page, len(page)*pageRoom/n*9/10)
-	}
-	out := fetchOut{Text: page, Metadata: map[string]any{"format": "records", "block_id": record, "version": version}}
-	if end := start + len(page); end < len(text) {
-		out.NextCursor = fmt.Sprintf("%d.%s", end, mark)
-	}
+	out.Metadata = map[string]any{"format": "records", "block_id": record, "version": version}
 	return out, nil
-}
-
-// textMark is a short hash of a record's JSON, so a later page knows it is
-// the same (the retrieval service's _mark).
-func textMark(text string) string {
-	sum := sha256.Sum256([]byte(text))
-	return hex.EncodeToString(sum[:])[:12]
-}
-
-// escapedSize is the length of s inside a result's JSON, as a string.
-func escapedSize(s string) int {
-	raw, _ := json.Marshal(s)
-	return len(raw) - 2
 }
 
 type editCanvasIn struct {

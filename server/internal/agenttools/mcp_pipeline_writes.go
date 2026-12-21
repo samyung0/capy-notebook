@@ -27,7 +27,7 @@ func pipelineWrite(title string, destructive bool) MCPTool {
 // noteMarkdown is the markdown a note is written in on MCP: the editor's
 // import, with quiz fences in the stored question format, graphs and table
 // views (their JSON in get_guide's notes topic, Epo 2026-12-05), and the note's own
-// uploaded images and audio by asset id, with no html-embed (Epo 2026-12-02).
+// uploaded images and audio by asset id.
 var noteMarkdown = "Markdown, with $math$ and ```mermaid fences for diagrams. A note may also hold " +
 	noteFigureFences + "```graph fences (a coordinate plane of formula rows, points and what is built on " +
 	"them; get_guide's notes topic gives their JSON), ```table-view fences (records shown as a table or " +
@@ -36,7 +36,7 @@ var noteMarkdown = "Markdown, with $math$ and ```mermaid fences for diagrams. A 
 	"each becoming a quiz or flashcard set embedded in the note. An image or audio clip uploaded to " +
 	"the note (create_upload_link with its material_id) is placed with ![caption](asset:<asset id>), " +
 	`the id its PUT answered (title "small" for an image at half width); any other image becomes a ` +
-	"link. No html-embed fences."
+	"link. For interactive HTML use a ```html-embed fence with YAML caption and html. Read get_guide notes for the sandbox rules and example."
 
 // creating is the create arguments of save_questions and save_flashcards: the
 // retrieval service needs workspace_id and title to create, and refuses them
@@ -106,7 +106,7 @@ func mcpEditCommands() map[string]any {
 		}, "target_id", "expected_text", "text"),
 		variant("replace_block", "A note: rewrite one block from markdown as a new block (formatting fetch "+
 			"does not show is lost); a chart, plot, graph or table view changes in place with update_block. "+
-			"A mind map or diagram: its one block, as one ```mermaid fence.", map[string]any{
+			"A mind map or diagram takes one ```mermaid fence. For an HTML embed use one ```html-embed fence and empty expected_text.", map[string]any{
 			"block_id":      block,
 			"expected_text": expected("The block's whole text as fetch shows it."),
 			"markdown":      markdown,
