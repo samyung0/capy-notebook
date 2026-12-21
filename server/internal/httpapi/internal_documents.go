@@ -372,7 +372,19 @@ func (a *api) internalInspectDocument(w http.ResponseWriter, r *http.Request) {
 			}
 			if err != nil {
 				for i := range blocks {
-					if blocks[i].Children, err = learnerInspectedQuestions(blocks[i].Children, req.UserID+"/"+req.Target.ID); err != nil {
+					blocks[i].Children, err = learnerInspectedQuestions(blocks[i].Children, req.UserID+"/"+req.Target.ID)
+					if errors.Is(err, materialdoc.ErrInvalid) {
+						// A question the room holds that Go cannot show a
+						// reader: unreadable, as material reads answer it
+						// (Epo 2026-12-21, "MCP quiz read 422").
+						obs.Log(ctx).Warn("material content unreadable", "material_id", req.Target.ID, "error", err)
+						obs.ResponseError(w, err)
+						writeJSON(w, http.StatusUnprocessableEntity, map[string]string{
+							"code": "material_content_unreadable", "message": "material content could not be decoded",
+						})
+						return
+					}
+					if err != nil {
 						a.fail(w, err)
 						return
 					}

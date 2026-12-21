@@ -177,6 +177,37 @@ func TestAgentInspectionHidesQuizKeysFromReaders(t *testing.T) {
 	}
 }
 
+// A reader's agent reading a quiz whose room holds a template Go cannot
+// compute gets 422 material_content_unreadable, as a material read does; an
+// editor reads it with its keys (Epo 2026-12-21, "MCP quiz read 422").
+func TestAgentInspectionOfAnUncomputableTemplate(t *testing.T) {
+	h, st := openInternalHTTP(t)
+	question, _ := json.Marshal(map[string]any{"id": "q_priv_1", "stem": []any{}, "layout": "paper", "labels": "letters", "parts": []any{
+		map[string]any{"id": "q_priv_1:part:1", "blocks": []any{map[string]any{"type": "text", "text": "Add 1"}},
+			"answer": map[string]any{"type": "short", "accepted": []any{"1"}}, "marks": 1, "solution": []any{},
+			"calculation": `{"prompt":"Add {a}","variables":[{"name":"a","values":[1,2]}],"tolerance":0}`},
+	}})
+	inspection, _ := json.Marshal(map[string]any{"roomSchema": 1, "blocks": []any{map[string]any{
+		"id": "qz_e2e_private:quiz", "type": "quiz", "text": "",
+		"children": []any{map[string]any{"id": "q_priv_1", "type": "quiz_question", "text": string(question)}},
+	}}})
+	authority := httptest.NewServer(withConverter(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(inspection)
+	})))
+	t.Cleanup(authority.Close)
+	st.ConfigureCollaboration(authority.URL, "collab-test-secret")
+	for user, want := range map[string]int{"u_viewer": http.StatusUnprocessableEntity, "u_editor": http.StatusOK} {
+		rec := doInternal(t, h, http.MethodPost, "/api/internal/documents/inspect", pipeSecret, map[string]any{
+			"workspaceId": "ws_e2e_private", "userId": user,
+			"target": map[string]any{"kind": "material", "id": "qz_e2e_private"},
+		})
+		if rec.Code != want || (want != http.StatusOK && !strings.Contains(rec.Body.String(), "material_content_unreadable")) {
+			t.Fatalf("inspect as %s → %d %s", user, rec.Code, rec.Body.String())
+		}
+	}
+}
+
 // A live quiz shows learners every question as typed, but only complete ones
 // are projected (D4, Epo 2026-10-10): an answer to a part the projection
 // lacks comes back not marked instead of refusing the attempt.

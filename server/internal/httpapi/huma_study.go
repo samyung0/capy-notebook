@@ -11,6 +11,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/samyung0/capy-notebook/server/internal/httpapi/apimodel"
 	"github.com/samyung0/capy-notebook/server/internal/materialdoc"
+	"github.com/samyung0/capy-notebook/server/internal/obs"
 	"github.com/samyung0/capy-notebook/server/internal/questions"
 	"github.com/samyung0/capy-notebook/server/internal/review"
 	"github.com/samyung0/capy-notebook/server/internal/store"
@@ -152,13 +153,7 @@ func (a *api) getWorkspaceStudy(ctx context.Context, in *workspaceIDInput) (*stu
 		return nil, storedContentError(ctx, "", err)
 	}
 	// Quick review questions are checked on the server, like a session's.
-	for i, it := range res.QuickReview {
-		if it.Question != nil {
-			if res.QuickReview[i].Question, err = questions.LearnerView(it.Question); err != nil {
-				return nil, storedContentError(ctx, "", unreadableQuestion(err))
-			}
-		}
-	}
+	res.QuickReview = learnerItems(ctx, res.QuickReview, reviewQuestion)
 	return &studyOutput{Body: res}, nil
 }
 
@@ -241,7 +236,7 @@ func (a *api) getWorkspaceReview(ctx context.Context, in *workspaceReviewInput) 
 	return a.reviewOutput(ctx, res)
 }
 
-// reviewOutput is a session to study: answer keys hidden (learnerSession) and
+// reviewOutput is a session to study: answer keys hidden (learnerItems) and
 // the images of the items still to answer (on either face of a card) that no
 // longer exist named: deleted by their uploader, or with the uploader's
 // account (M16). Answered items are graded copies, whose missing images keep
@@ -262,26 +257,34 @@ func (a *api) reviewOutput(ctx context.Context, res store.ReviewSession) (*revie
 	if res.RemovedAssetIDs, err = a.s.MissingEditorAssetIDs(ctx, ids); err != nil {
 		return nil, hErr(err)
 	}
-	if err := learnerSession(res); err != nil {
-		return nil, storedContentError(ctx, "", unreadableQuestion(err))
-	}
+	// A review session is studying, and its questions are graded by
+	// checkReviewItem.
+	res.Items = learnerItems(ctx, res.Items, reviewQuestion)
 	return &reviewOutput{Body: res}, nil
 }
 
-// learnerSession hides answer keys: a review session is studying, and its
-// questions are graded by checkReviewItem.
-func learnerSession(res store.ReviewSession) error {
-	for i, it := range res.Items {
-		if it.Question != nil {
-			view, err := questions.LearnerView(it.Question)
+// learnerItems hides Study's answer keys. A question its learner view refuses
+// is logged and left out, and the rest shows, as Study leaves out a quiz the
+// rules refuse (Epo 2026-10-20, store's refused; Epo 2026-12-21, "Study
+// leaves it out"). Unreached today: Study's items come from validated quizzes,
+// whose templates compute.
+func learnerItems[T any](ctx context.Context, items []T, question func(*T) *map[string]any) []T {
+	out := items[:0]
+	for _, it := range items {
+		if q := question(&it); *q != nil {
+			view, err := questions.LearnerView(*q)
 			if err != nil {
-				return err
+				obs.Log(ctx).Warn("study question left out", "error", err)
+				continue
 			}
-			res.Items[i].Question = view
+			*q = view
 		}
+		out = append(out, it)
 	}
-	return nil
+	return out
 }
+
+func reviewQuestion(it *store.ReviewItem) *map[string]any { return &it.Question }
 
 func (a *api) resumeReviewSession(ctx context.Context, in *reviewSessionIDInput) (*reviewOutput, error) {
 	wsID, err := a.s.ReviewSessionWorkspace(ctx, userID(ctx), in.ID)
@@ -468,13 +471,7 @@ func (a *api) getWorkspaceStudyQuestions(ctx context.Context, in *studyQuestions
 	if err != nil {
 		return nil, storedContentError(ctx, "", err)
 	}
-	for i, q := range list {
-		if q.Question != nil {
-			if list[i].Question, err = questions.LearnerView(q.Question); err != nil {
-				return nil, storedContentError(ctx, "", unreadableQuestion(err))
-			}
-		}
-	}
+	list = learnerItems(ctx, list, func(q *store.StudyQuestion) *map[string]any { return &q.Question })
 	out := &studyQuestionsOutput{}
 	out.Body.Questions = list
 	return out, nil

@@ -191,6 +191,30 @@ func TestExploreListsAndSorts(t *testing.T) {
 	}
 }
 
+// A public bank question this build cannot compute (here a variable named
+// abs, which an earlier rule set took) leaves its card with no sample
+// question, and the rest of Explore shows (Epo 2026-12-21, "Leave that
+// question out").
+func TestExploreLeavesOutABankQuestionItCannotCompute(t *testing.T) {
+	s := openAccessTestStore(t)
+	f := newExploreFixture(t, s, "u_explore_bad_bank")
+	bad := `{"id":"q1","stem":[],"layout":"paper","labels":"letters","parts":[{"id":"p1",` +
+		`"blocks":[{"type":"text","text":"Add 1"}],"marks":1,"solution":[],"answer":{"type":"short","accepted":["1"]},` +
+		`"calculation":"{\"prompt\":\"Add {abs}\",\"variables\":[{\"name\":\"abs\",\"values\":[1,2]}],\"answers\":[[\"abs\"]]}"}]}`
+	if _, err := s.pool.Exec(context.Background(), `UPDATE item_bank_questions SET question=$2::jsonb WHERE bank_id=$1`, f.bank, bad); err != nil {
+		t.Fatal(err)
+	}
+	items := explored(t, s, ExploreFilter{Kind: "all", Author: f.author})
+	if got := exploreIDs(items); !slices.Equal(got, []string{f.set, f.inWorkspace, f.quiz, f.bank, f.ws}) {
+		t.Fatalf("all = %v", got)
+	}
+	for _, item := range items {
+		if item.ID == f.bank && (item.Question != nil || item.QuestionCount == nil || *item.QuestionCount != 1) {
+			t.Fatalf("bank = %+v", item)
+		}
+	}
+}
+
 // A search tolerates typos as the account search does, on a workspace's name
 // or tags, a bank's name and a quiz's or set's title, and counts every
 // kind's hits whatever kind is asked. match ranks the query as typed first,

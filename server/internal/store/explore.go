@@ -12,6 +12,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/samyung0/capy-notebook/server/internal/cover"
+	"github.com/samyung0/capy-notebook/server/internal/obs"
 	"github.com/samyung0/capy-notebook/server/internal/questions"
 )
 
@@ -329,11 +330,17 @@ func (s *Store) Explore(ctx context.Context, f ExploreFilter) (ExplorePage, erro
 			item.Preview = nil
 		}
 		if item.Question != nil {
+			// Bank rows are not checked again on read: a question this build
+			// cannot compute is logged and left off its card, which shows no
+			// sample question as an empty bank's does, and the rest of the
+			// page shows (Epo 2026-12-21, "Leave that question out").
 			views, err := questions.LearnerViewsSeeded([]map[string]any{item.Question}, item.ID)
 			if err != nil {
-				return ExplorePage{}, err
+				obs.Log(ctx).Warn("explore bank question left out", "bank_id", item.ID, "error", err)
+				item.Question = nil
+			} else {
+				item.Question = views[0]
 			}
-			item.Question = views[0]
 		}
 		page.Items = append(page.Items, item)
 	}
