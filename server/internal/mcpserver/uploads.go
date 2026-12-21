@@ -81,9 +81,10 @@ type uploadLink struct {
 // uploadDest is an upload's destination and the claim its bytes must match.
 type uploadDest struct {
 	// workspaceID is "" for the user's files outside workspaces; materialID
-	// names the note or quiz an asset goes in.
+	// names the note, quiz, set or canvas an asset goes in.
 	workspaceID, topicID, materialID, bankID string
 	artwork                                  string
+	model3d                                  bool
 	name, contentType                        string
 	size                                     int64
 	// duration is an audio file's length in seconds, which the agent
@@ -159,7 +160,11 @@ func (d uploadDest) metadata(batch string) map[string]any {
 		} else if strings.HasPrefix(d.contentType, "audio/") {
 			purpose = "audio"
 		}
-		return map[string]any{"name": d.name, "purpose": purpose, "sizeBytes": d.size, "contentType": d.contentType}
+		meta := map[string]any{"name": d.name, "purpose": purpose, "sizeBytes": d.size, "contentType": d.contentType}
+		if d.model3d {
+			meta["model3d"] = true
+		}
+		return meta
 	}
 	meta := map[string]any{"name": d.name, "sizeBytes": d.size, "contentType": d.contentType,
 		"batchId": batch, "batchTotal": 1}
@@ -250,6 +255,7 @@ func (u *uploadLinks) release(link *uploadLink, spent bool) {
 type uploadIn struct {
 	BankID      string        `json:"bank_id,omitempty"`
 	Artwork     string        `json:"artwork,omitempty"`
+	Model3D     bool          `json:"model3d,omitempty"`
 	WorkspaceID string        `json:"workspace_id,omitempty"`
 	TopicID     string        `json:"topic_id,omitempty"`
 	MaterialID  string        `json:"material_id,omitempty"`
@@ -363,9 +369,11 @@ func (t *tools) createUploadLink(ctx context.Context, c *call, in uploadIn) (upl
 
 // uploadDest checks the arguments' shape; the app's routes check the rest.
 func (t *tools) uploadDest(ctx context.Context, c *call, in uploadIn) (uploadDest, error) {
-	dest := uploadDest{artwork: in.Artwork, bankID: in.BankID, materialID: in.MaterialID, topicID: in.TopicID, name: in.Name, size: in.SizeBytes,
+	dest := uploadDest{artwork: in.Artwork, model3d: in.Model3D, bankID: in.BankID, materialID: in.MaterialID, topicID: in.TopicID, name: in.Name, size: in.SizeBytes,
 		contentType: in.ContentType}
 	switch {
+	case in.Model3D && (in.MaterialID == "" || in.Artwork != ""):
+		return dest, refusal("model3d requires a material_id and a model picture without artwork")
 	case in.Artwork == "icon" && in.WorkspaceID == "":
 		return dest, refusal("an icon requires workspace_id")
 	case in.Artwork != "" && ((in.Artwork != "cover" && in.Artwork != "icon") || in.WorkspaceID == "none" || in.TopicID != "" || in.Duration != 0):

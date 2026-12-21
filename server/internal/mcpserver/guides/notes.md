@@ -125,6 +125,8 @@ fetch shows a graph as `(graph)` with its JSON under `block:`. Change one with u
 
 ## Images and audio
 
+For an interactive molecule, upload a picture with `model3d: true` and place its asset ID like an image. See get_guide uploads for the Open 3D format.
+
 1. A new note can name no uploads: create it first.
 2. create_upload_link with the note's id as material_id, then run its curl line. The PUT answers the asset's id. An image is PNG, JPEG, GIF or WebP, at most 2 MiB and {{.ImageSide}} px on each side; an audio clip is MP3, WAV, OGG, FLAC, M4A or AAC, as large as the user's plan allows one file. The uploads topic has the rest.
 3. Place it with insert_markdown or replace_block: `![caption](asset:<id>)`. An image's `![caption](asset:<id> "small")` shows it at half width, and fetch shows a half-width image that way; a width set by hand in the app is not kept by a rewrite. An audio clip becomes a player.

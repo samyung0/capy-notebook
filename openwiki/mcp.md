@@ -1662,6 +1662,14 @@ segment (`obs.LogPath`, `tokenPathPattern`).
 
 ## Upload links
 
+For an interactive molecule on a note, quiz, flashcard face or canvas, the
+agent [packs the preview, normalized structure and camera locally](../server/internal/mcpserver/guides/uploads.md#interactive-molecules-open-3d).
+`create_upload_link` with `material_id` and `model3d: true` sends the same
+flag on the editor image check and reservation for a PUT or attached file.
+The app validates and splits the combined upload, counts all bytes and
+serves the preview and model separately under the image's read permissions.
+Place the returned asset as an image. The MCP server runs no chemistry renderer.
+
 Artwork uses `create_upload_link` with `artwork: "cover"` and one real
 `workspace_id`, `bank_id` or `material_id` (note, quiz, set). A workspace
 also accepts `artwork: "icon"`. Send the final image up to 1 MiB. The PUT
@@ -1684,7 +1692,7 @@ in the ordinary unattached artwork sweep. Sharing and privacy are unchanged.
 
 `create_upload_link` (§5 row 19, D19) takes `workspace_id` (with `topic_id`,
 or `"none"` for the user's files outside workspaces) or `material_id` (an
-image or audio clip of a note or quiz), `name`, `size_bytes` and
+image of a note, quiz, set or canvas, or a note audio clip), `name`, `size_bytes` and
 `content_type`. It runs the app's upload create with `?check=1`
 (`/api/workspaces/{id}/sources/uploads`, `/api/sources/uploads` or
 `/api/materials/{id}/editor-assets/uploads`), which makes the create's checks

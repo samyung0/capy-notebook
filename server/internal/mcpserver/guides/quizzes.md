@@ -18,6 +18,8 @@ Give any id to a new question and its parts: Capy gives them ids of its own (`q_
 
 ## Images and figures
 
+For an interactive molecule, upload a picture with `model3d: true` and place its asset ID like an image. See get_guide uploads for the Open 3D format.
+
 An image block names an image uploaded to this quiz: `{type: "image", image: {assetId}, width, height, description}`. A new quiz has no images yet: create it, upload each image with create_upload_link and the quiz's id as material_id, then add or replace the questions naming the asset ids. An image the quiz does not use is set aside by its next save once it is a minute old, and deleted a day later; naming it before then brings it back. view_pages with asset_ids shows an image; download_file with asset_id gets the original.
 
 Charts, plots and graphs are blocks too, each the JSON a note's fence holds: a chart or plot as create_note's description gives it, a graph as the notes topic's Graphs section does.

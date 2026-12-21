@@ -66,6 +66,8 @@ Freehand strokes (brush and highlighter) and KLIPY GIFs and stickers (a picture 
 
 ## Images
 
+For an interactive molecule, upload a picture with `model3d: true` and place its asset ID like an image. See get_guide uploads for the Open 3D format.
+
 An image is uploaded to the canvas first: create_upload_link with the canvas's id as material_id (PNG, JPEG, GIF or WebP, at most 2 MiB and {{.ImageSide}} px on each side), then its curl line. Its PUT answers the asset's id, which an image record or a note's image block names (canvas-cards).
 
 ## Limits

@@ -211,7 +211,8 @@ func mcpWriteDefinitions() []Definition {
 				"canvas, or an audio clip into a note. With artwork=cover the upload immediately replaces the banner on one workspace_id, material_id (note, quiz or set) or bank_id. With artwork=icon it replaces a workspace icon. Supply an image up to 1 MiB. " +
 				"Give workspace_id (a workspace the user edits, with topic_id to file it in a topic, or " +
 				"\"none\" for the user's files outside workspaces) for a file Capy then processes for search, " +
-				"or material_id for an image or audio clip of one (a quiz, set or canvas holds no audio). An audio file uploaded as a " +
+				"or material_id for an image or audio clip of one (a quiz, set or canvas holds no audio). " +
+				"For an interactive molecule use model3d=true with a locally prepared picture and model (get_guide uploads). An audio file uploaded as a " +
 				"file needs duration_seconds, measured from the local file, for example with ffprobe -v error " +
 				"-show_entries format=duration -of csv=p=0 <file>, rounded up to whole seconds (at most two " +
 				"hours); a note's audio clip needs none. " + uploadImageRules + "The app's checks run first: where it goes, " +
@@ -237,6 +238,7 @@ func mcpWriteDefinitions() []Definition {
 				"topic_id":     str("With a workspace: a topic of it to file the file in."),
 				"bank_id":      str("A question bank the user owns, for artwork=cover only."),
 				"artwork":      enum("Set the banner (cover) or workspace icon (icon) on upload. Omit for ordinary uploads.", "cover", "icon"),
+				"model3d":      boolean("With material_id, upload a CAPY3D01 picture for Open 3D. See get_guide uploads for the format."),
 				"material_id":  str("A note, quiz, flashcard set or canvas the user edits: upload an image of it, or an audio clip of a note."),
 				"name":         text("The file's name with its extension.", fieldlimits.FileName),
 				"size_bytes":   map[string]any{"type": "integer", "minimum": 1, "description": "The exact size of the bytes the PUT sends; omitted with file."},

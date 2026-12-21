@@ -13,14 +13,14 @@ With workspace_id (a workspace the user edits, with topic_id to file it in a top
 
 To set or replace a banner, pass `artwork: "cover"` and exactly one of `workspace_id`, `bank_id` or `material_id` (note, quiz or flashcard set). For a workspace icon use `artwork: "icon"` with `workspace_id` and a square image. Supply a PNG, JPEG, GIF or WebP up to 1 MiB, at most {{.ImageSide}} px on each side. Resize before upload. The PUT or attached upload applies the image immediately, cropped around its centre. The uploader pays for storage. Omit artwork for an ordinary file or embedded image.
 
-## Images and audio of a note, quiz or set
+## Material images and audio
 
-With material_id, the upload is an asset of that note, quiz or flashcard set:
+With material_id, the upload belongs to that note, quiz, flashcard set or canvas.
 
 - An image: PNG, JPEG, GIF or WebP (SVG, AVIF, HEIC, BMP and TIFF are refused), at most 2 MiB and {{.ImageSide}} px on each side.
 - An audio clip, for a note only: MP3, WAV, OGG, FLAC, M4A or AAC, with no duration_seconds, as large as the user's plan allows one file (create_upload_link refuses a larger one).
 
-Then place it: in a note with `![caption](asset:<id>)` (the notes topic), in a quiz as an image block (the quizzes topic), on a card as its image (the flashcards topic).
+Then place it: in a note with `![caption](asset:<id>)` (the notes topic), in a quiz as an image block (the quizzes topic), on a card as its image (the flashcards topic), or on a canvas as an image record (the canvas-cards topic).
 
 Capy does not shrink or convert anything as the app does in the browser: resize or re-encode first, for example with sips or ImageMagick for images and ffmpeg for audio.
 
@@ -28,7 +28,29 @@ Capy does not shrink or convert anything as the app does in the browser: resize 
 
 Use the destination’s editable formula for a chemical equation. Give it ordinary LaTeX such as `2\mathrm{H}_2 + \mathrm{O}_2 \rightarrow 2\mathrm{H}_2\mathrm{O}`. Keep the supplied coefficients.
 
-For structures and reactions, render locally and inspect the picture before uploading. For example, with Python RDKit use `rdMolDraw2D.MolDraw2DCairo(1440, 720)`, set `drawer.drawOptions().includeMetadata = False`, call `DrawMolecule` or `DrawReaction`, then `FinishDrawing()` and encode the resulting PNG as lossless WebP with Pillow, for example `Image.open(io.BytesIO(drawer.GetDrawingText())).save("structure.webp", lossless=True)`. Follow the material image steps above. Use a neutral filename and caption for assessment images and check that neither the picture nor its metadata gives away the answer. Raw structure files and interactive model data are outside this upload path.
+For static structures and reactions, render locally and inspect the picture before uploading. For example, with Python RDKit use `rdMolDraw2D.MolDraw2DCairo(1440, 720)`, set `drawer.drawOptions().includeMetadata = False`, call `DrawMolecule` or `DrawReaction`, then `FinishDrawing()` and encode the resulting PNG as lossless WebP with Pillow, for example `Image.open(io.BytesIO(drawer.GetDrawingText())).save("structure.webp", lossless=True)`. Follow the material image steps above. Use a neutral filename and caption for assessment images and check that neither the picture nor its metadata gives away the answer.
+
+## Interactive molecules (Open 3D)
+
+Use `create_upload_link` with the destination's `material_id` and `"model3d": true`. Prepare one picture locally with any tool. Capy shows its still immediately and loads the rotatable model on demand. Anyone who can view it, including students and public visitors, can inspect the coordinates. Strip private metadata and answer clues.
+
+1. Prepare one structure as UTF-8 text with LF line breaks, at most 128 KiB. Send the normalized text as `data`.
+   - PDB: retain only the fixed-width `ATOM  ` and `HETATM` lines of one model, up to 2,000 atoms. Keep the first 78 columns of each line, including the serial and XYZ coordinates.
+   - V2000 MOL or single-record SDF: use 1–999 atoms with varying Z coordinates. Keep the counts line, atom lines and bond lines. Prepend the exact three-line header `\n  Capy            3D\n\n` and end with `M  END\n`. Drop SDF properties and the record separator.
+2. Render the model locally, for example with 3Dmol.js. Load the same data as `pdb` or `sdf` with `keepH: true`, style it, call `viewer.zoomTo()`, adjust the view and render. Save `viewer.getView()` as `pose` (eight finite numbers) and capture the same view as PNG, JPEG or WebP. Inspect the still. A white 1440 × 720 picture works well.
+3. Append UTF-8 JSON containing only `data` and `pose` (up to {{.ModelKiB}} KiB total JSON), then its byte length as four unsigned big-endian bytes, then the eight ASCII bytes `{{.ModelFooter}}`. For example, given the final image bytes, normalized string and camera array, use Node.js:
+
+```js
+function packModel(still, data, pose) {
+  const json = Buffer.from(JSON.stringify({ data, pose }))
+  const length = Buffer.alloc(4)
+  length.writeUInt32BE(json.length)
+  return Buffer.concat([still, json, length, Buffer.from("{{.ModelFooter}}")])
+}
+```
+
+4. Keep the combined file within 2 MiB and the still within {{.ImageSide}} px per side. Use the still's extension and MIME type, e.g. `structure.model.webp` and `image/webp`. Set `size_bytes` to the **combined** byte count. PUT those exact bytes using the returned curl command. Re-encoding the image after packing can discard the model.
+5. Place the returned asset ID like any image in a note, quiz, flashcard face or canvas. Use the original ID to keep Open 3D. Downloading the image alone gives the still.
 
 ## Answers
 

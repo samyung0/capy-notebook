@@ -10,6 +10,8 @@ A set embedded in a note (fetch of the note shows `embedded flashcards id=...`) 
 
 ## Images
 
+For an interactive molecule, upload a picture with `model3d: true` and place its asset ID like an image. See get_guide uploads for the Open 3D format.
+
 Each face of a card may show one image under its text: `image` on the front, `backImage` on the back.
 
 1. A new set can name no images: create it first.

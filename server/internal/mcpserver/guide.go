@@ -37,6 +37,8 @@ var guides = func() map[string]string {
 		"HTMLCount":     embeds.HTMLEmbedMaxCount,
 		"HTMLCaption":   embeds.BlockCaptionMax,
 		"ImageSide":     imagecheck.MaxSide,
+		"ModelKiB":      imagecheck.MaxModel / 1024,
+		"ModelFooter":   imagecheck.ModelFooter,
 		"SourcePixels":  fmt.Sprintf("%d million", imagecheck.SourceMaxPixels/1_000_000),
 		"QuizParts":     fieldlimits.QuizParts,
 		"QuestionParts": fieldlimits.QuizQuestionParts,

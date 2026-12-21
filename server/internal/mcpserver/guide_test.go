@@ -21,7 +21,7 @@ func TestGuidesAnswerEachTopic(t *testing.T) {
 		"notes":      {"html-embed", "at most 10 HTML embeds", "64 KB", `"format":"html"`, "at most 20 table views", "whole pixels, 120 to 1200", "up to 100, each with an id"},
 		"quizzes":    {"at most 150 parts in all"},
 		"flashcards": {"at most 200 characters, a back 1000"},
-		"uploads":    {"at most 5 million pixels"},
+		"uploads":    {"at most 5 million pixels", "model3d", "CAPY3D01", "getView()"},
 		// The canvas pages' keys and limits come from the board catalog.
 		"canvas":          {"up to 50 ops", "up to 4 MiB of saved state", "missing_images"},
 		"canvas-shapes":   {"`shapeType` (\"rect\" | \"ellipse\"", "`source` (required, end)"},

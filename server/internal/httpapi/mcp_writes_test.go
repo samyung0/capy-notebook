@@ -3,6 +3,7 @@ package httpapi
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"image"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/samyung0/capy-notebook/server/internal/blob"
+	"github.com/samyung0/capy-notebook/server/internal/materialdoc"
 	"github.com/samyung0/capy-notebook/server/internal/mcpserver"
 	"github.com/samyung0/capy-notebook/server/internal/models"
 	"github.com/samyung0/capy-notebook/server/internal/store"
@@ -81,6 +83,54 @@ func (f *mcpFixture) uploadLinkFor(t *testing.T, user string, args map[string]an
 		t.Fatalf("create_upload_link = %+v", link)
 	}
 	return link.URL
+}
+
+// A locally prepared picture travels through the MCP link as one upload.
+// The editor stores the still for previews and the companion for Open 3D.
+func TestMCPUploadModelPicture(t *testing.T) {
+	f := newMCPFixture(t, func(g *mcpGateway, c *Config) { withUploads(t, g, c) })
+	var still bytes.Buffer
+	if err := png.Encode(&still, image.NewGray(image.Rect(0, 0, 2, 2))); err != nil {
+		t.Fatal(err)
+	}
+	const model = `{"data":"ATOM      1  N   GLY A   1       1.000   2.000   3.000  1.00 20.00           N","pose":[0,0,0,0,0,0,0,1]}`
+	body := append(bytes.Clone(still.Bytes()), model...)
+	body = append(binary.BigEndian.AppendUint32(body, uint32(len(model))), "CAPY3D01"...)
+	cards, err := materialdoc.FlashcardsDocument([]materialdoc.Card{{ID: "c_0000000001", Front: "Model", Back: "Glycine"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	set, err := f.st.CreateMaterial(t.Context(), store.Material{CreatedBy: f.user, WorkspaceID: f.ws.ID, Kind: "flashcards", Title: "Structures", Content: cards})
+	if err != nil {
+		t.Fatal(err)
+	}
+	canvas, err := f.st.CreateCanvas(t.Context(), f.user, "Structures", f.ws.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, destination := range []store.Material{f.note, f.makeQuiz(t), set, canvas} {
+		t.Run(string(destination.Kind), func(t *testing.T) {
+			link := f.uploadLinkFor(t, f.user, map[string]any{
+				"material_id": destination.ID, "model3d": true, "name": "structure.model.png",
+				"size_bytes": len(body), "content_type": "image/png",
+			})
+			status, answer := f.put(t, link, body)
+			id, _ := answer["id"].(string)
+			if status != http.StatusCreated || answer["type"] != "asset" || !strings.HasPrefix(id, "asset_model_") {
+				t.Fatalf("model PUT = %d %v", status, answer)
+			}
+			asset, err := f.st.GetEditorAsset(t.Context(), id)
+			if err != nil || asset.MaterialID != destination.ID || asset.SizeBytes != int64(len(body)) {
+				t.Fatalf("model asset = %+v, %v", asset, err)
+			}
+			if got, _, ok := f.blobs.Object(asset.ObjectPath); !ok || !bytes.Equal(got, still.Bytes()) {
+				t.Fatal("expected only the still at the image key")
+			}
+			if got, _, ok := f.blobs.Object(asset.ObjectPath + ".json"); !ok || string(got) != model {
+				t.Fatal("model or camera changed")
+			}
+		})
+	}
 }
 
 // activity reads an activity list as user.
