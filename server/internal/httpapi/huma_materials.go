@@ -352,7 +352,9 @@ func (a *api) getMaterial(ctx context.Context, in *getMaterialInput) (*materialO
 	// The workspace reads a quiz to view it, without keys. Editing joins the
 	// quiz's live rooms; only note export reads GET /api/quizzes/{id}/edit.
 	if err == nil && res.Kind == "quiz" {
-		materialdoc.LearnerQuiz(out.Body.Content)
+		if err := materialdoc.LearnerQuiz(out.Body.Content); err != nil {
+			return nil, storedContentError(ctx, in.ID, err)
+		}
 	}
 	if err == nil && in.NoContent {
 		out.Body.Content.Value = []map[string]any{}
@@ -376,7 +378,9 @@ func (a *api) getTrashedMaterial(ctx context.Context, in *getMaterialInput, deni
 		return nil, err
 	}
 	if mt.Kind == "quiz" {
-		materialdoc.LearnerQuiz(out.Body.Content)
+		if err := materialdoc.LearnerQuiz(out.Body.Content); err != nil {
+			return nil, storedContentError(ctx, in.ID, err)
+		}
 	}
 	if in.NoContent {
 		out.Body.Content.Value = []map[string]any{}

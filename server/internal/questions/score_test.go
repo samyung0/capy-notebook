@@ -51,7 +51,9 @@ func TestLearnerViewToleratesMalformedContent(t *testing.T) {
 		{"parts": []any{map[string]any{"answer": map[string]any{"type": "matching", "options": 1, "pairs": []any{1}}}}},
 		{"parts": []any{map[string]any{"answer": map[string]any{"type": "ordering", "items": nil}}}},
 	} {
-		LearnerView(q)
+		if _, err := LearnerView(q); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

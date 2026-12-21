@@ -114,7 +114,11 @@ func TestApplyPartMarks(t *testing.T) {
 func TestGradedWithoutKeys(t *testing.T) {
 	graded, _ := gradeAttempt(frozenFixture(t), map[string]any{"p1": []any{float64(1)}, "p3": "x"})
 	graded[0]["comment"] = "Well done"
-	raw, err := json.Marshal(gradedWithoutKeys(graded, false, "at_1"))
+	without, err := gradedWithoutKeys(graded, false, "at_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(without)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2898,11 +2902,21 @@ func TestReviewShowsTheMembersOrder(t *testing.T) {
 	order := func(qs []map[string]any) any {
 		return qs[0]["parts"].([]any)[0].(map[string]any)["answer"].(map[string]any)["order"]
 	}
-	want := order(questions.LearnerViewsSeeded(graded, "at_1"))
-	if got := order(gradedWithoutKeys(graded, false, "at_1")); !reflect.DeepEqual(got, want) {
+	views, err := questions.LearnerViewsSeeded(graded, "at_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := order(views)
+	without, err := gradedWithoutKeys(graded, false, "at_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := order(without); !reflect.DeepEqual(got, want) {
 		t.Fatalf("without answers: order %v, want %v", got, want)
 	}
-	withShownOrders(graded, "at_1")
+	if err := withShownOrders(graded, "at_1"); err != nil {
+		t.Fatal(err)
+	}
 	if got := order(graded); !reflect.DeepEqual(got, want) {
 		t.Fatalf("with answers: order %v, want %v", got, want)
 	}

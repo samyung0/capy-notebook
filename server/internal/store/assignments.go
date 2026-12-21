@@ -3134,7 +3134,9 @@ func (s *Store) attemptView(ctx context.Context, r attemptRow, staff bool, now t
 		}
 		// Seeded by the attempt, so every load (and its paper) shows a
 		// shuffled part's options in one order with the same letters.
-		v.Questions = questions.LearnerViewsSeeded(frozen, r.id)
+		if v.Questions, err = questions.LearnerViewsSeeded(frozen, r.id); err != nil {
+			return v, err
+		}
 		var ids []string
 		for _, q := range frozen {
 			ids = append(ids, questions.AssetIDs(q)...)
@@ -3173,8 +3175,8 @@ func (s *Store) attemptView(ctx context.Context, r attemptRow, staff bool, now t
 	if !staff && (gradesHidden(r.showGrades, r.gradesReleased) || r.waitingAnswers > 0) {
 		v.GradesHidden = true
 		v.Correct, v.Mark, v.Total, v.WaitingMarks, v.WaitingAnswers, v.LatePenaltyPct = 0, 0, 0, 0, 0, 0
-		v.Questions = questions.LearnerViewsSeeded(graded, r.id)
-		return v, nil
+		v.Questions, err = questions.LearnerViewsSeeded(graded, r.id)
+		return v, err
 	}
 	// Answers never show before grades.
 	v.ShowAnswers = staff || r.showAnswers == AnswersAfterSubmit || (r.showAnswers == AnswersAfterClose && closed)
@@ -3188,12 +3190,12 @@ func (s *Store) attemptView(ctx context.Context, r attemptRow, staff bool, now t
 		}
 	}
 	if v.ShowAnswers {
-		withShownOrders(graded, r.id)
+		err = withShownOrders(graded, r.id)
 	} else {
-		graded = gradedWithoutKeys(graded, closed, r.id)
+		graded, err = gradedWithoutKeys(graded, closed, r.id)
 	}
 	v.Questions = graded
-	return v, nil
+	return v, err
 }
 
 // nameCommenters adds each comment's author name and avatar.
@@ -3234,9 +3236,12 @@ func (s *Store) nameCommenters(ctx context.Context, graded []map[string]any) err
 // warning could quote the marking scheme, so it waits until the assignment has
 // closed (Epo 2026-11-05): nothing can be resubmitted then. Reopening hides it
 // again.
-func gradedWithoutKeys(graded []map[string]any, closed bool, seed string) []map[string]any {
+func gradedWithoutKeys(graded []map[string]any, closed bool, seed string) ([]map[string]any, error) {
 	out := make([]map[string]any, len(graded))
-	views := questions.LearnerViewsSeeded(graded, seed)
+	views, err := questions.LearnerViewsSeeded(graded, seed)
+	if err != nil {
+		return nil, err
+	}
 	for i, q := range graded {
 		view := views[i]
 		for _, key := range []string{"comment", "commentByName", "commentByAvatarUrl"} {
@@ -3264,14 +3269,18 @@ func gradedWithoutKeys(graded []map[string]any, closed bool, seed string) []map[
 		}
 		out[i] = view
 	}
-	return out
+	return out, nil
 }
 
 // withShownOrders gives each shuffled mcq in a graded attempt the order its
 // member was shown (the attempt's seeded learner view), so a review with the
 // answers reads the options and letters as answered.
-func withShownOrders(graded []map[string]any, seed string) {
-	for i, view := range questions.LearnerViewsSeeded(graded, seed) {
+func withShownOrders(graded []map[string]any, seed string) error {
+	views, err := questions.LearnerViewsSeeded(graded, seed)
+	if err != nil {
+		return err
+	}
+	for i, view := range views {
 		from, _ := graded[i]["parts"].([]any)
 		parts, _ := view["parts"].([]any)
 		for j, raw := range parts {
@@ -3288,6 +3297,7 @@ func withShownOrders(graded []map[string]any, seed string) {
 			}
 		}
 	}
+	return nil
 }
 
 /* ------------------------------------------------------------------- marks */

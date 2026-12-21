@@ -173,7 +173,11 @@ func learnerInspectedQuestions(children []json.RawMessage, seed string) ([]json.
 		if err := json.Unmarshal([]byte(child.Text), &q); err != nil {
 			return nil, err
 		}
-		text, err := json.Marshal(questions.LearnerViewsSeeded([]map[string]any{q}, seed)[0])
+		views, err := questions.LearnerViewsSeeded([]map[string]any{q}, seed)
+		if err != nil {
+			return nil, unreadableQuestion(err)
+		}
+		text, err := json.Marshal(views[0])
 		if err != nil {
 			return nil, err
 		}

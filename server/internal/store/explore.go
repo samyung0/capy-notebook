@@ -329,7 +329,11 @@ func (s *Store) Explore(ctx context.Context, f ExploreFilter) (ExplorePage, erro
 			item.Preview = nil
 		}
 		if item.Question != nil {
-			item.Question = questions.LearnerViewsSeeded([]map[string]any{item.Question}, item.ID)[0]
+			views, err := questions.LearnerViewsSeeded([]map[string]any{item.Question}, item.ID)
+			if err != nil {
+				return ExplorePage{}, err
+			}
+			item.Question = views[0]
 		}
 		page.Items = append(page.Items, item)
 	}

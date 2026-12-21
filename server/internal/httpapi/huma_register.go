@@ -581,6 +581,14 @@ func materialContentError(ctx context.Context, materialID string, err error) err
 	}
 }
 
+// unreadableQuestion is a learner view's refusal as stored content the rules
+// refuse: a calculated question whose template cannot be computed reads as
+// any invalid question does, never as its stored example (Epo 2026-12-21,
+// "Show the error").
+func unreadableQuestion(err error) error {
+	return fmt.Errorf("%w: %v", materialdoc.ErrInvalid, err)
+}
+
 // storedContentError answers an error from a route that reads a material's
 // stored content (Epo 2026-10-20): content the rules refuse is the
 // unreadable state, anything else goes through hErr. Content a request sends

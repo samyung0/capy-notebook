@@ -154,7 +154,9 @@ func (a *api) getWorkspaceStudy(ctx context.Context, in *workspaceIDInput) (*stu
 	// Quick review questions are checked on the server, like a session's.
 	for i, it := range res.QuickReview {
 		if it.Question != nil {
-			res.QuickReview[i].Question = questions.LearnerView(it.Question)
+			if res.QuickReview[i].Question, err = questions.LearnerView(it.Question); err != nil {
+				return nil, storedContentError(ctx, "", unreadableQuestion(err))
+			}
 		}
 	}
 	return &studyOutput{Body: res}, nil
@@ -260,18 +262,25 @@ func (a *api) reviewOutput(ctx context.Context, res store.ReviewSession) (*revie
 	if res.RemovedAssetIDs, err = a.s.MissingEditorAssetIDs(ctx, ids); err != nil {
 		return nil, hErr(err)
 	}
-	return &reviewOutput{Body: learnerSession(res)}, nil
+	if err := learnerSession(res); err != nil {
+		return nil, storedContentError(ctx, "", unreadableQuestion(err))
+	}
+	return &reviewOutput{Body: res}, nil
 }
 
 // learnerSession hides answer keys: a review session is studying, and its
 // questions are graded by checkReviewItem.
-func learnerSession(res store.ReviewSession) store.ReviewSession {
+func learnerSession(res store.ReviewSession) error {
 	for i, it := range res.Items {
 		if it.Question != nil {
-			res.Items[i].Question = questions.LearnerView(it.Question)
+			view, err := questions.LearnerView(it.Question)
+			if err != nil {
+				return err
+			}
+			res.Items[i].Question = view
 		}
 	}
-	return res
+	return nil
 }
 
 func (a *api) resumeReviewSession(ctx context.Context, in *reviewSessionIDInput) (*reviewOutput, error) {
@@ -461,7 +470,9 @@ func (a *api) getWorkspaceStudyQuestions(ctx context.Context, in *studyQuestions
 	}
 	for i, q := range list {
 		if q.Question != nil {
-			list[i].Question = questions.LearnerView(q.Question)
+			if list[i].Question, err = questions.LearnerView(q.Question); err != nil {
+				return nil, storedContentError(ctx, "", unreadableQuestion(err))
+			}
 		}
 	}
 	out := &studyQuestionsOutput{}

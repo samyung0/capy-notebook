@@ -119,7 +119,11 @@ func learnerQuestions(raw json.RawMessage) (json.RawMessage, error) {
 	if err != nil {
 		return nil, err
 	}
-	return json.Marshal(questions.LearnerViews(qs))
+	views, err := questions.LearnerViews(qs)
+	if err != nil {
+		return nil, unreadableQuestion(err)
+	}
+	return json.Marshal(views)
 }
 
 func (a *api) getAnonymousFlashcards(ctx context.Context, in *shareTokenInput) (*anonymousFlashcardsOutput, error) {

@@ -314,7 +314,7 @@ func validate(q map[string]any, policy Policy) error {
 		}
 		if raw, exists := p["calculation"]; exists {
 			value, _ := raw.(string)
-			c, err := parseCalculation(value)
+			c, err := calculationOf(value)
 			a, _ := p["answer"].(map[string]any)
 			if err != nil || len(parts) != 1 || policy.Bank || (len(c.spec.Answers) == 1 && a["type"] != "short") || (len(c.spec.Answers) > 1 && a["type"] != "mcq") {
 				return fail("invalid calculated question")
@@ -1712,15 +1712,17 @@ func Authored(q map[string]any) map[string]any {
 // Shuffle options carries `order`, the authored index of each option as shown
 // (locked ones in their places), so answers stay authored indices. An allowlist keeps new author-only
 // fields out. Stored content is read with checked assertions, so a malformed
-// question loses fields instead of panicking.
-func LearnerView(q map[string]any) map[string]any {
+// question loses fields instead of panicking; a calculated part whose template
+// cannot be computed fails the view instead, never showing its stored example
+// (Epo 2026-12-21, "Show the error").
+func LearnerView(q map[string]any) (map[string]any, error) {
 	return learnerView(q, func(values []any, _ string) []any { return shuffled(values, rand.Shuffle) })
 }
 
 // LearnerViewsSeeded is LearnerViews with each part's matching options,
 // ordering items and shuffled mcq options in an order fixed by seed and the part: an attempt answered on
 // paper reads the same letters on every load as the read call gets.
-func LearnerViewsSeeded(qs []map[string]any, seed string) []map[string]any {
+func LearnerViewsSeeded(qs []map[string]any, seed string) ([]map[string]any, error) {
 	return LearnerViewsRun(qs, seed, 0)
 }
 
@@ -1728,7 +1730,7 @@ func LearnerViewsSeeded(qs []map[string]any, seed string) []map[string]any {
 // variant): a calculated part's order also follows the run, so a new run
 // moves its right option as it changes its numbers (Epo 2026-12-21). Run 0
 // keeps the seed's order, and other parts keep it on every run.
-func LearnerViewsRun(qs []map[string]any, seed string, run uint32) []map[string]any {
+func LearnerViewsRun(qs []map[string]any, seed string, run uint32) ([]map[string]any, error) {
 	out := make([]map[string]any, len(qs))
 	for i, q := range qs {
 		calculated := map[string]bool{}
@@ -1739,7 +1741,7 @@ func LearnerViewsRun(qs []map[string]any, seed string, run uint32) []map[string]
 				calculated[id] = true
 			}
 		}
-		out[i] = learnerView(q, func(values []any, partID string) []any {
+		view, err := learnerView(q, func(values []any, partID string) []any {
 			h := fnv.New64a()
 			_, _ = h.Write([]byte(seed + "/" + partID))
 			if calculated[partID] {
@@ -1747,15 +1749,19 @@ func LearnerViewsRun(qs []map[string]any, seed string, run uint32) []map[string]
 			}
 			return shuffled(values, rand.New(rand.NewPCG(h.Sum64(), 0)).Shuffle)
 		})
+		if err != nil {
+			return nil, err
+		}
+		out[i] = view
 	}
-	return out
+	return out, nil
 }
 
 // learnerView reads a part still holding its template as the template's first
 // example, as public, review and Explore grading resolve it (Epo 2026-12-21);
-// the part itself is not written. Stored templates passed validation, so one
-// that no longer parses keeps its stored example.
-func learnerView(q map[string]any, shuffle func(values []any, partID string) []any) map[string]any {
+// the part itself is not written. A template that cannot be computed fails
+// the view like an invalid question, never showing the stored example.
+func learnerView(q map[string]any, shuffle func(values []any, partID string) []any) (map[string]any, error) {
 	out := map[string]any{}
 	for _, key := range []string{"id", "stem", "groups", "layout", "labels", "level"} {
 		if v, ok := q[key]; ok {
@@ -1767,9 +1773,11 @@ func learnerView(q map[string]any, shuffle func(values []any, partID string) []a
 	for _, raw := range list {
 		p, _ := raw.(map[string]any)
 		if template, ok := p["calculation"].(string); ok {
-			if first, err := resolvedPart(p, template, "", 0); err == nil {
-				p = first
+			first, err := resolvedPart(p, template, "", 0)
+			if err != nil {
+				return nil, inPart(p, err)
 			}
+			p = first
 		}
 		a, _ := p["answer"].(map[string]any)
 		learner := map[string]any{"type": a["type"]}
@@ -1826,16 +1834,20 @@ func learnerView(q map[string]any, shuffle func(values []any, partID string) []a
 		parts = append(parts, part)
 	}
 	out["parts"] = parts
-	return out
+	return out, nil
 }
 
 // LearnerViews applies LearnerView to a list.
-func LearnerViews(qs []map[string]any) []map[string]any {
+func LearnerViews(qs []map[string]any) ([]map[string]any, error) {
 	out := make([]map[string]any, len(qs))
 	for i, q := range qs {
-		out[i] = LearnerView(q)
+		view, err := LearnerView(q)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = view
 	}
-	return out
+	return out, nil
 }
 
 // shownOrder is an mcq's option indices as Shuffle options shows them: the

@@ -231,7 +231,10 @@ func (s *Store) GetPaper(ctx context.Context, attemptID string) (Paper, error) {
 	if r.shuffle {
 		frozen = shuffledQuestions(r.id, frozen)
 	}
-	views := questions.LearnerViewsSeeded(frozen, r.id)
+	views, err := questions.LearnerViewsSeeded(frozen, r.id)
+	if err != nil {
+		return Paper{}, err
+	}
 	out := Paper{Read: r.paper == PaperRead, Manual: r.marking == MarkingManual, AttemptID: r.id, WorkspaceID: r.wsID,
 		PayerID: r.userID, Files: files, TextGap: gap}
 	for n, q := range frozen {
@@ -394,7 +397,10 @@ func (s *Store) SavePaperRead(ctx context.Context, attemptID string, reads map[s
 		if err != nil {
 			return err
 		}
-		views := questions.LearnerViewsSeeded(frozen, r.id)
+		views, err := questions.LearnerViewsSeeded(frozen, r.id)
+		if err != nil {
+			return err
+		}
 		given := map[string]any{}
 		for n, q := range frozen {
 			parts, _ := q["parts"].([]any)

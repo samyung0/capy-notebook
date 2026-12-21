@@ -1581,20 +1581,31 @@ func validateTopLevelBlockIDs(nodes []map[string]any) error {
 
 // LearnerQuiz replaces every quiz question in doc with its answer-free
 // questions.LearnerView, for readers who are viewing rather than editing. doc
-// is changed in place and no longer validates as stored content.
-func LearnerQuiz(doc Envelope) {
-	var strip func(map[string]any)
-	strip = func(node map[string]any) {
+// is changed in place and no longer validates as stored content. A question
+// LearnerView cannot read fails it.
+func LearnerQuiz(doc Envelope) error {
+	var strip func(map[string]any) error
+	strip = func(node map[string]any) error {
 		if q, ok := node["question"].(map[string]any); ok && node["type"] == "quiz_question" {
-			node["question"] = questions.LearnerView(q)
+			view, err := questions.LearnerView(q)
+			if err != nil {
+				return fmt.Errorf("%w: %v", ErrInvalid, err)
+			}
+			node["question"] = view
 		}
 		for _, child := range children(node) {
-			strip(child)
+			if err := strip(child); err != nil {
+				return err
+			}
 		}
+		return nil
 	}
 	for _, node := range doc.Value {
-		strip(node)
+		if err := strip(node); err != nil {
+			return err
+		}
 	}
+	return nil
 }
 
 func ExtractQuiz(raw string) (json.RawMessage, *int, error) {

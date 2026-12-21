@@ -89,7 +89,9 @@ func (a *api) getQuiz(ctx context.Context, in *quizStudyInput) (*quizOutput, err
 	if err := questions.ResolveCalculations(out.Body.Questions, userID(ctx)+"/"+in.ID, in.Variant); err != nil {
 		return nil, hErr(err)
 	}
-	out.Body.Questions = questions.LearnerViewsRun(out.Body.Questions, userID(ctx)+"/"+in.ID, in.Variant)
+	if out.Body.Questions, err = questions.LearnerViewsRun(out.Body.Questions, userID(ctx)+"/"+in.ID, in.Variant); err != nil {
+		return nil, storedContentError(ctx, in.ID, unreadableQuestion(err))
+	}
 	author, err := a.s.MaterialAuthorOf(ctx, in.ID)
 	if err != nil {
 		return nil, hErr(err)

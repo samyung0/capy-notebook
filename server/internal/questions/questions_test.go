@@ -40,7 +40,7 @@ func TestSharedFixtures(t *testing.T) {
 				t.Fatalf("valid=%v: %v", fixture.Valid, err)
 			}
 			if fixture.Valid {
-				learner := LearnerView(fixture.Question)
+				learner := viewOf(t, fixture.Question)
 				for _, raw := range learner["parts"].([]any) {
 					p := raw.(map[string]any)
 					for _, key := range []string{"markscheme", "solution", "awarded", "itemAwards"} {
@@ -387,7 +387,7 @@ func TestLearnerViewKeepsGroups(t *testing.T) {
 	if err := json.Unmarshal(raw, &f); err != nil {
 		t.Fatal(err)
 	}
-	learner := LearnerView(f.Question)
+	learner := viewOf(t, f.Question)
 	if !reflect.DeepEqual(learner["groups"], f.Question["groups"]) {
 		t.Fatalf("groups = %v", learner["groups"])
 	}
@@ -430,7 +430,7 @@ func TestPartAnswerCanvas(t *testing.T) {
 		{"canvas.json", 0, want{"part", "p1", 1}},
 	} {
 		q := read(c.file)
-		for _, view := range []map[string]any{q, LearnerView(q)} {
+		for _, view := range []map[string]any{q, viewOf(t, q)} {
 			got, ok := PartAnswerCanvas(view, c.part)
 			if !ok || got.Section != c.found.section || got.ID != c.found.id || got.Index != c.found.index || got.Block["type"] != "canvas" {
 				t.Fatalf("%s part %d: %+v %v", c.file, c.part, got, ok)
@@ -464,7 +464,7 @@ func TestLearnerViewMarksMultipleChoice(t *testing.T) {
 		if err := json.Unmarshal(raw, &f); err != nil {
 			t.Fatal(err)
 		}
-		answer := LearnerView(f.Question)["parts"].([]any)[0].(map[string]any)["answer"].(map[string]any)
+		answer := viewOf(t, f.Question)["parts"].([]any)[0].(map[string]any)["answer"].(map[string]any)
 		if answer["multiple"] != want {
 			t.Errorf("%s: multiple = %v, want %v", file, answer["multiple"], want)
 		}
@@ -492,7 +492,7 @@ func TestLearnerViewShufflesOptionsAroundLocked(t *testing.T) {
 	}
 	seen := map[string]bool{}
 	for range 40 {
-		answer := answerOf(LearnerView(f.Question))
+		answer := answerOf(viewOf(t, f.Question))
 		order := answer["order"].([]any)
 		if order[3] != 3 {
 			t.Fatalf("locked option moved: %v", order)
@@ -515,8 +515,8 @@ func TestLearnerViewShufflesOptionsAroundLocked(t *testing.T) {
 	if len(seen) < 2 {
 		t.Fatalf("never shuffled: %v", seen)
 	}
-	first := answerOf(LearnerViewsSeeded([]map[string]any{f.Question}, "attempt")[0])
-	again := answerOf(LearnerViewsSeeded([]map[string]any{f.Question}, "attempt")[0])
+	first := answerOf(learnerSeeded(t, []map[string]any{f.Question}, "attempt")[0])
+	again := answerOf(learnerSeeded(t, []map[string]any{f.Question}, "attempt")[0])
 	if !reflect.DeepEqual(first["order"], again["order"]) {
 		t.Fatalf("seeded order changed: %v then %v", first["order"], again["order"])
 	}

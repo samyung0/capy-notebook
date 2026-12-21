@@ -230,7 +230,9 @@ func (a *api) bankPresent(ctx context.Context, details []bank.Detail, editor, ke
 			}
 		}
 		if !keys {
-			body.Question = questions.LearnerView(body.Question)
+			if body.Question, err = questions.LearnerView(body.Question); err != nil {
+				return hErr(err)
+			}
 		}
 		if body.ReviewedBy != "" {
 			ids = append(ids, body.ReviewedBy)

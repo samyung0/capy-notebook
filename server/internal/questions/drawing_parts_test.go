@@ -24,7 +24,7 @@ func TestDrawingParts(t *testing.T) {
 		if err := json.Unmarshal(raw, &f); err != nil {
 			t.Fatal(err)
 		}
-		for _, view := range []map[string]any{f.Question, LearnerView(f.Question)} {
+		for _, view := range []map[string]any{f.Question, viewOf(t, f.Question)} {
 			if got := DrawingParts(view); !maps.Equal(got, want) {
 				t.Fatalf("%s: %v, want %v", file, got, want)
 			}

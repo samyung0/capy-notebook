@@ -71,7 +71,11 @@ func TestPaperIsHandedInReadAndKept(t *testing.T) {
 		t.Fatalf("listing = %q", paper.Parts[0].Listing)
 	}
 	// The letters the member saw for the right order.
-	view := questions.LearnerViewsSeeded(form.Questions, run.ID)[3]["parts"].([]any)[0].(map[string]any)["answer"].(map[string]any)
+	views, err := questions.LearnerViewsSeeded(form.Questions, run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view := views[3]["parts"].([]any)[0].(map[string]any)["answer"].(map[string]any)
 	shown := view["items"].([]any)
 	var order []any
 	for _, want := range []string{"first", "second", "third"} {

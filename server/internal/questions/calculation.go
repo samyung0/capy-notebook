@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/samyung0/capy-notebook/server/internal/fieldlimits"
 )
@@ -240,6 +241,44 @@ func (c *parsed) example(index int) example {
 	return row
 }
 
+// calculationCacheSize bounds calculations: a template is at most 4096
+// bytes and its parse some tens of KB at the caps, so a few MB in all.
+const calculationCacheSize = 256
+
+// calculations holds recently parsed templates by their text, so a read parses
+// each template once (Epo 2026-12-21, "each read parses it once"): validation
+// parses it, and the read's resolve and learner view take the same parse. A
+// parse is never written after parseCalculation, so reads share it.
+var calculations = struct {
+	sync.Mutex
+	parsed map[string]*parsed
+}{parsed: map[string]*parsed{}}
+
+// calculationOf is parseCalculation through calculations; a refused
+// template is not kept.
+func calculationOf(raw string) (*parsed, error) {
+	calculations.Lock()
+	c, ok := calculations.parsed[raw]
+	calculations.Unlock()
+	if ok {
+		return c, nil
+	}
+	c, err := parseCalculation(raw)
+	if err != nil {
+		return nil, err
+	}
+	calculations.Lock()
+	defer calculations.Unlock()
+	if len(calculations.parsed) >= calculationCacheSize {
+		for key := range calculations.parsed {
+			delete(calculations.parsed, key)
+			break
+		}
+	}
+	calculations.parsed[raw] = c
+	return c, nil
+}
+
 func parseCalculation(raw string) (*parsed, error) {
 	c := &parsed{}
 	spec := &c.spec
@@ -326,7 +365,7 @@ func CalculationID(part map[string]any) string {
 // attempt seed selects the same valid combination for display, reveal and
 // grading; no seed picks the first.
 func resolvedPart(part map[string]any, raw, seed string, version uint32) (map[string]any, error) {
-	c, err := parseCalculation(raw)
+	c, err := calculationOf(raw)
 	if err != nil {
 		return nil, err
 	}

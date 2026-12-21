@@ -2,6 +2,7 @@ package questions
 
 import (
 	"encoding/json"
+	"fmt"
 	"maps"
 	"os"
 	"reflect"
@@ -40,7 +41,7 @@ func TestCalculatedQuestion(t *testing.T) {
 	if p["calculation"] != nil || CalculationID(p) != CalculationID(map[string]any{"calculation": gardenSpec}) {
 		t.Fatal("private key or identity")
 	}
-	view := LearnerView(q)
+	view := viewOf(t, q)
 	if view["calculated"] != true {
 		t.Fatal(view)
 	}
@@ -171,7 +172,7 @@ func TestLearnerViewShowsTheFirstExample(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	view := onlyPart(LearnerView(q))
+	view := onlyPart(viewOf(t, q))
 	if !reflect.DeepEqual(view["blocks"], onlyPart(first)["blocks"]) || view["answer"].(map[string]any)["options"] == nil {
 		t.Fatal(view)
 	}
@@ -183,7 +184,7 @@ func TestRunMovesACalculatedOrder(t *testing.T) {
 	plain := map[string]any{"id": "m", "parts": []any{map[string]any{"id": "mp", "answer": map[string]any{
 		"type": "mcq", "correct": []any{0.0}, "shuffle": true, "options": []any{"a", "b", "c", "d", "e", "f"}}}}}
 	order := func(q map[string]any, run uint32) []any {
-		views := LearnerViewsRun([]map[string]any{q}, "learner/quiz", run)
+		views := learnerRun(t, []map[string]any{q}, "learner/quiz", run)
 		return onlyPart(views[0])["answer"].(map[string]any)["order"].([]any)
 	}
 	shown := map[string]bool{}
@@ -193,7 +194,7 @@ func TestRunMovesACalculatedOrder(t *testing.T) {
 			t.Fatal(err)
 		}
 		shown[fmtOrder(order(q, run))] = true
-		if run == 0 && !reflect.DeepEqual(order(q, 0), onlyPart(LearnerViewsSeeded([]map[string]any{q}, "learner/quiz")[0])["answer"].(map[string]any)["order"]) {
+		if run == 0 && !reflect.DeepEqual(order(q, 0), onlyPart(learnerSeeded(t, []map[string]any{q}, "learner/quiz")[0])["answer"].(map[string]any)["order"]) {
 			t.Fatal("run 0 changed the order")
 		}
 		if !slices.Equal(order(plain, run), order(plain, 0)) {
@@ -256,6 +257,71 @@ func TestItemBankTakesTemplatesAndNoFilms(t *testing.T) {
 	}
 	q["stem"] = []any{map[string]any{"type": "film", "fileId": "f1"}}
 	if err := Validate(q, Policy{ItemBank: true}); err == nil || !strings.Contains(err.Error(), "bank questions can't hold a film") {
+		t.Fatal(err)
+	}
+}
+
+// viewOf is LearnerView of a question the test expects it to read.
+func viewOf(t testing.TB, q map[string]any) map[string]any {
+	t.Helper()
+	view, err := LearnerView(q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return view
+}
+
+// learnerRun is LearnerViewsRun of questions the test expects it to read.
+func learnerRun(t testing.TB, qs []map[string]any, seed string, run uint32) []map[string]any {
+	t.Helper()
+	views, err := LearnerViewsRun(qs, seed, run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return views
+}
+
+// learnerSeeded is learnerRun at run 0, LearnerViewsSeeded.
+func learnerSeeded(t testing.TB, qs []map[string]any, seed string) []map[string]any {
+	t.Helper()
+	return learnerRun(t, qs, seed, 0)
+}
+
+// A read parses each template once (Epo 2026-12-21, "each read parses it
+// once"): validation's parse is the one the read's resolve and learner view
+// take, and the parses kept stay within their bound.
+func TestATemplateParsesOnce(t *testing.T) {
+	first, err := calculationOf(gardenSpec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := calculationOf(gardenSpec); again != first {
+		t.Fatal("parsed again")
+	}
+	for i := range calculationCacheSize + 10 {
+		if _, err := calculationOf(strings.Replace(gardenSpec, "Garden", fmt.Sprintf("Garden %d", i), 1)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	calculations.Lock()
+	kept := len(calculations.parsed)
+	calculations.Unlock()
+	if kept > calculationCacheSize {
+		t.Fatalf("%d parses kept", kept)
+	}
+}
+
+// A learner view of a template it cannot compute fails as an invalid question
+// does, never showing the stored example (Epo 2026-12-21, "Show the error").
+func TestLearnerViewRefusesATemplateItCannotCompute(t *testing.T) {
+	q, err := ResolveCalculation(calculatedQuestion(gardenSpec), "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	part := maps.Clone(onlyPart(q))
+	part["calculation"] = strings.Replace(gardenSpec, `"answers"`, `"x"`, 1)
+	q["parts"] = []any{part}
+	if _, err := LearnerView(q); err == nil || !strings.Contains(err.Error(), "invalid calculation") {
 		t.Fatal(err)
 	}
 }

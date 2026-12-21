@@ -22,7 +22,7 @@ func TestCoding(t *testing.T) {
 		t.Fatalf("score %v", score)
 	}
 	HideCodingCases(graded)
-	for _, view := range []map[string]any{LearnerView(q), graded} {
+	for _, view := range []map[string]any{viewOf(t, q), graded} {
 		prompt := view["parts"].([]any)[0].(map[string]any)["answer"].(map[string]any)
 		if prompt["reference"] != nil || prompt["hidden"] != nil || prompt["samples"] == nil {
 			t.Fatal(prompt)
@@ -54,7 +54,7 @@ func TestCodingProgram(t *testing.T) {
 	if score, items := ScorePart(p, v); score != 2 || !items[0] || !items[1] || items[2] {
 		t.Fatalf("score %v %v", score, items)
 	}
-	if prompt := LearnerView(q)["parts"].([]any)[0].(map[string]any)["answer"].(map[string]any); prompt["program"] != true {
+	if prompt := viewOf(t, q)["parts"].([]any)[0].(map[string]any)["answer"].(map[string]any); prompt["program"] != true {
 		t.Fatal(prompt)
 	}
 	if run := CodingInputs([]map[string]any{q})["p"]; !run.Program {
