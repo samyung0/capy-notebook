@@ -149,7 +149,7 @@ export function answerOwn(part: QuestionPart, kept?: KeptCanvas): QuestionPart {
 /** A plot has no editor, so it is never added empty. A canvas is added
  * empty, to the stem, a group's or a quiz part's text (Epo 2026-11-23), and
  * comes with a part turned into a canvas part (`withAnswer`). */
-export type AddableBlock = Exclude<QuestionBlock['type'], 'plot'>;
+export type AddableBlock = Exclude<QuestionBlock['type'], 'plot' | 'film'>;
 
 export function newQuestionBlock(type: AddableBlock): QuestionBlock {
   switch (type) {

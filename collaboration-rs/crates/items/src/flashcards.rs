@@ -666,6 +666,8 @@ pub fn apply_commands(
                 expected_back,
                 image,
                 back_image,
+                film,
+                back_film,
             } => {
                 let (Some(current), Some(map)) = (
                     ordered.iter().find(|c| &c.id == card_id),
@@ -691,26 +693,42 @@ pub fn apply_commands(
                         } })),
                     });
                 }
-                // A picture by asset id, "" for none. Agents never add or
-                // remove a film (Epo 2026-12-18): a film's face refuses a
-                // picture, before anything is written, and keeps it on "".
+                // An omitted visual stays live. Explicitly clear a different
+                // visual before switching kinds on a face.
                 let mut pictures = Vec::new();
-                for ((slot, _, live), (side, picture)) in current
+                for ((slot, _, live), (side, picture, film)) in current
                     .faces()
                     .into_iter()
-                    .zip([("front", image), ("back", back_image)])
+                    .zip([("front", image, film), ("back", back_image, back_film)])
                 {
-                    let Some(picture) = picture else { continue };
-                    if matches!(live, Some(Visual::Film(_))) {
-                        if picture.is_empty() {
-                            continue;
-                        }
-                        return invalid(
-                            EditErrorCode::InvalidInput,
-                            format!("the {side} of card {card_id} holds a film"),
-                        );
+                    if picture.is_none() && film.is_none() {
+                        continue;
                     }
-                    let next = (!picture.is_empty()).then(|| Visual::Picture(picture.clone()));
+                    let picture = picture
+                        .as_deref()
+                        .or_else(|| match live {
+                            Some(Visual::Picture(id)) => Some(id),
+                            _ => None,
+                        })
+                        .filter(|id| !id.is_empty());
+                    let film = film
+                        .as_deref()
+                        .or_else(|| match live {
+                            Some(Visual::Film(id)) => Some(id),
+                            _ => None,
+                        })
+                        .filter(|id| !id.is_empty());
+                    let next = match (picture, film) {
+                        (Some(_), Some(_)) => {
+                            return invalid(
+                                EditErrorCode::InvalidInput,
+                                format!("the {side} of card {card_id} already holds a visual"),
+                            );
+                        }
+                        (Some(id), _) => Some(Visual::Picture(id.to_owned())),
+                        (_, Some(id)) => Some(Visual::Film(id.to_owned())),
+                        _ => None,
+                    };
                     if *live != next {
                         pictures.push((slot, next));
                     }
@@ -736,13 +754,6 @@ pub fn apply_commands(
                 }
                 if !valid_id(&card.id) {
                     return invalid(EditErrorCode::InvalidInput, "invalid card id");
-                }
-                if card
-                    .faces()
-                    .iter()
-                    .any(|(_, _, visual)| matches!(visual, Some(Visual::Film(_))))
-                {
-                    return invalid(EditErrorCode::InvalidInput, "an agent's card holds no film");
                 }
                 if ordered.iter().any(|c| c.id == card.id) {
                     return invalid(

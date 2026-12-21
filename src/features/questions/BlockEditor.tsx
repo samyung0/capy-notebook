@@ -1127,7 +1127,7 @@ export function BlockEditor({
       </div>
     );
   // A canvas is drawn on its board, which this editor does not open.
-  if (block.type === 'canvas') return null;
+  if (block.type === 'canvas' || block.type === 'film') return null;
   return (
     <TableBlockEditor
       block={block}

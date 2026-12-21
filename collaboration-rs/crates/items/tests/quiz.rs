@@ -368,7 +368,11 @@ fn every_admitted_block_kind_round_trips() {
             embed.kind
         );
     }
-    let questions = fixtures();
+    let mut questions = fixtures();
+    questions[0]["stem"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"type":"film","fileId":"f_demo"}));
     let mut held = std::collections::BTreeSet::new();
     for question in &questions {
         let parts = question["parts"].as_array().unwrap();

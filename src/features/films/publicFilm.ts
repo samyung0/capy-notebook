@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useState } from 'react';
 import type { AnonymousFilm } from '@/api/types';
 
 /** A signed-out page's read of a film it shows, through the page's own link:
- * a shared note's (its film blocks and its sets' cards) or a shared set's.
+ * a note (including its embedded items), a quiz or a set.
  * Read on demand: short-lived film links stay out of the cached page HTML. */
 export type PublicFilmRead = (
   fileId: string,

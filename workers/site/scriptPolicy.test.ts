@@ -166,7 +166,7 @@ describe('enforced script policy', () => {
     expect(posthog('')).toEqual([]);
   });
 
-  it('allows the same-origin film engine document on shared notes and sets', async () => {
+  it('allows the same-origin film engine document on shared notes, quizzes and sets', async () => {
     const note = {
       ...quiz,
       content: {
@@ -181,6 +181,7 @@ describe('enforced script policy', () => {
       cards: [{ back: '', film: { fileId: 'f1' }, front: 'Film', id: 'c1' }],
     };
     for (const [kind, data] of [
+      ['quizzes', quiz],
       ['notes', note],
       ['flashcards', set],
     ] as const) {
@@ -212,7 +213,9 @@ describe('enforced script policy', () => {
     ];
     expect(pages.map((page) => page.status)).toEqual([200, 200, 404, 404]);
     for (const page of pages) {
-      expect(page.headers.get('Content-Security-Policy')).toBe(PAGE_POLICY);
+      // Material pages also allow the single engine frame checked above.
+      if (page !== pages[0])
+        expect(page.headers.get('Content-Security-Policy')).toBe(PAGE_POLICY);
       expect(locked(page.headers.get('Content-Security-Policy'))).toEqual(
         LOCKED
       );

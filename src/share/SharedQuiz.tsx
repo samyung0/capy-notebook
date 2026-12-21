@@ -8,12 +8,14 @@ import {
 } from 'react';
 import {
   anonymousAssetUrl,
+  anonymousQuizFilm,
   gradeAnonymousQuiz,
   loadAnonymousQuizAnswer,
 } from '@/api/anonymous';
 import type { AnonymousQuiz } from '@/api/types';
 import { PublicByline } from '@/components/app/PublicHeader';
 import { userToast } from '@/components/ui/userToast';
+import { PublicFilmContext } from '@/features/films/publicFilm';
 import { AssetUrlContext } from '@/features/materials/MediaAssetView';
 import { AttemptBody } from '@/features/quizzes/AttemptBody';
 import { questionSummary } from '@/features/quizzes/QuizSplit';
@@ -51,6 +53,11 @@ export function SharedQuiz({
 }) {
   const [past, setPast] = useState<LocalQuizAttempt[]>([]);
   const quizId = quiz.id;
+  const readFilm = useMemo(
+    () => (fileId: string, signal: AbortSignal) =>
+      anonymousQuizFilm(token, fileId, signal),
+    [token]
+  );
   const sections = useMemo(
     () =>
       quiz.questions.map((question, i) => {
@@ -85,46 +92,48 @@ export function SharedQuiz({
     <AssetUrlContext.Provider
       value={(assetId) => anonymousAssetUrl(token, assetId)}
     >
-      <QuizSections.Provider value={sections}>
-        <AttemptBody
-          byline={
-            <PublicByline
-              author={quiz.author}
-              description={quiz.description}
-              tags={quiz.tags}
-              updatedAt={quiz.updatedAt}
-            />
-          }
-          control={control}
-          footer={
-            <div className="mt-6 grid gap-2 text-fg-muted">
-              <p className="t-meta">{m.quiz_saved_in_browser()}</p>
-              {past.length > 0 && (
-                <>
-                  <p className="t-meta font-semibold">
-                    {m.quiz_past_attempts()}
-                  </p>
-                  <ul className="t-meta grid gap-1">
-                    {past.map((attempt) => (
-                      <li key={attempt.id}>
-                        {new Date(attempt.takenAt).toLocaleString()} ·{' '}
-                        {attempt.correct} / {attempt.total}
-                      </li>
-                    ))}
-                  </ul>
-                </>
-              )}
-            </div>
-          }
-          frame={Frame}
-          loadAnswer={(id) => loadAnonymousQuizAnswer(token, id)}
-          name={quiz.name}
-          neverMarks
-          provenance={quiz.provenance}
-          questions={quiz.questions}
-          trail={[]}
-        />
-      </QuizSections.Provider>
+      <PublicFilmContext.Provider value={readFilm}>
+        <QuizSections.Provider value={sections}>
+          <AttemptBody
+            byline={
+              <PublicByline
+                author={quiz.author}
+                description={quiz.description}
+                tags={quiz.tags}
+                updatedAt={quiz.updatedAt}
+              />
+            }
+            control={control}
+            footer={
+              <div className="mt-6 grid gap-2 text-fg-muted">
+                <p className="t-meta">{m.quiz_saved_in_browser()}</p>
+                {past.length > 0 && (
+                  <>
+                    <p className="t-meta font-semibold">
+                      {m.quiz_past_attempts()}
+                    </p>
+                    <ul className="t-meta grid gap-1">
+                      {past.map((attempt) => (
+                        <li key={attempt.id}>
+                          {new Date(attempt.takenAt).toLocaleString()} ·{' '}
+                          {attempt.correct} / {attempt.total}
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+              </div>
+            }
+            frame={Frame}
+            loadAnswer={(id) => loadAnonymousQuizAnswer(token, id)}
+            name={quiz.name}
+            neverMarks
+            provenance={quiz.provenance}
+            questions={quiz.questions}
+            trail={[]}
+          />
+        </QuizSections.Provider>
+      </PublicFilmContext.Provider>
     </AssetUrlContext.Provider>
   );
 }

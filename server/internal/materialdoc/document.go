@@ -645,8 +645,40 @@ func NoteFilmFileIDs(raw string) ([]string, error) {
 	return ids, nil
 }
 
-// RewriteFilmFileIDs points every film, a note's film block or a card face's
-// film, at its file's copy, for workspace clones, and drops a film whose file
+// Remap only question content. Answers and drawing boards have no film links.
+func rewriteQuestionFilms(q map[string]any, ids map[string]string) bool {
+	changed := false
+	rewrite := func(section map[string]any, key string) {
+		blocks, _ := section[key].([]any)
+		kept := slices.DeleteFunc(blocks, func(raw any) bool {
+			b, _ := raw.(map[string]any)
+			if b["type"] != "film" {
+				return false
+			}
+			changed = true
+			id, _ := b["fileId"].(string)
+			if ids[id] == "" {
+				return true
+			}
+			b["fileId"] = ids[id]
+			return false
+		})
+		if len(kept) != len(blocks) {
+			section[key] = kept
+		}
+	}
+	rewrite(q, "stem")
+	for _, key := range []string{"groups", "parts"} {
+		sections, _ := q[key].([]any)
+		for _, raw := range sections {
+			section, _ := raw.(map[string]any)
+			rewrite(section, "blocks")
+		}
+	}
+	return changed
+}
+
+// RewriteFilmFileIDs points every linked film at its file's copy, for workspace clones, and drops a film whose file
 // was not copied (trashed or in another workspace), as RewriteMaterialRefIDs
 // drops a reference; a card keeps its text.
 func RewriteFilmFileIDs(raw string, ids map[string]string) (string, error) {
@@ -664,6 +696,14 @@ func RewriteFilmFileIDs(raw string, ids map[string]string) (string, error) {
 				continue
 			}
 			node["fileId"] = ids[fileID]
+		}
+		if node["type"] == "quiz" {
+			for _, child := range children(node) {
+				q, _ := child["question"].(map[string]any)
+				if rewriteQuestionFilms(q, ids) {
+					changed = true
+				}
+			}
 		}
 		if node["type"] == "flashcards" {
 			for _, card := range children(node) {

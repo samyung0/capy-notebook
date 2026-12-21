@@ -15,7 +15,7 @@ from typing import Any
 
 from jsonschema import Draft202012Validator, ValidationError
 
-SUPPORTED_VERSION = 50
+SUPPORTED_VERSION = 51
 
 
 def _load() -> dict[str, Any]:
@@ -46,7 +46,7 @@ DEFINITIONS: dict[str, dict[str, Any]] = {t["name"]: t for t in CONTRACT["tools"
 FILES_EDITABLE: bool = "edit_office_document" in DEFINITIONS
 # The note format the materials skill quotes.
 FORMATS: dict[str, str] = CONTRACT["formats"]
-# The chart and plot schemas add_question_media checks media against.
+# The question media schemas add_question_media checks media against.
 MEDIA_BLOCKS: dict[str, dict[str, Any]] = CONTRACT["mediaBlocks"]
 # The Office engine's bound on the text one PPTX command writes into a shape
 # (its limits.json, through gen:openapi; review L2).

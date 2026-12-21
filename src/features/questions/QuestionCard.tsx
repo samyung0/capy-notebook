@@ -27,6 +27,7 @@ import {
 } from '@/components/ui/ToolbarPopover';
 import { ButtonTooltip } from '@/components/ui/Tooltip';
 import { userToast } from '@/components/ui/userToast';
+import { FilmPick } from '@/features/films/FilmPick';
 import { boardCode, useCodeFailed } from '@/features/materials/blockCode';
 import { CannotShow } from '@/features/materials/CannotShow';
 import { CalculatedFields } from '@/features/quizzes/CalculatedFields';
@@ -199,6 +200,7 @@ const insertIcons: Record<AddableBlock, IconName> = {
 /** A block list's canvases in the open card (Epo 2026-11-23): the stem's,
  * a group's or a part's text. */
 type CanvasOptions = {
+  quizId?: string;
   /** Under its first canvas: what goes in it. */
   hint?: string;
   /** Its first canvas is a Canvas part's own, its question: no Remove. */
@@ -310,6 +312,7 @@ function BlocksColumn({
   const replaceAt = useRef<number | null>(null);
   // Where a picked image goes when it is inserted, not replacing one.
   const insertTo = useRef(0);
+  const [filmAt, setFilmAt] = useState<number | null>(null);
   const pickReplacement = (index: number) => {
     replaceAt.current = index;
     file.current?.click();
@@ -452,6 +455,13 @@ function BlocksColumn({
           onClick={() => insert(type, at)}
         />
       ))}
+      {canvas?.quizId && (
+        <MenuItem
+          icon={<Icon name="film" />}
+          label={m.editor_manim_film()}
+          onClick={() => setFilmAt(at)}
+        />
+      )}
       {uploadAsset && (
         <MenuItem
           icon={<Icon name="image" />}
@@ -767,7 +777,9 @@ function BlocksColumn({
       canvasFigure(block, i)
     ) : (
       <div className="group/figure relative py-1">
-        {block.type === 'image' ? (
+        {block.type === 'film' ? (
+          <QuestionBlockView block={block} />
+        ) : block.type === 'image' ? (
           // As the closed card draws it; Replace is in its hover tools.
           'url' in block.image && !block.image.url ? (
             <Button
@@ -872,6 +884,19 @@ function BlocksColumn({
             >
               {placeholder}
             </button>
+          )}
+          {canvas?.quizId && filmAt !== null && (
+            <FilmPick
+              materialId={canvas.quizId}
+              onClose={() => setFilmAt(null)}
+              onPick={(fileId) => {
+                grow([
+                  ...blocks.slice(0, filmAt),
+                  { fileId, type: 'film' },
+                  ...blocks.slice(filmAt),
+                ]);
+              }}
+            />
           )}
           <input
             accept={IMAGE_ACCEPT}
@@ -1546,6 +1571,7 @@ export function QuestionCard({
         : canvasCount(blocks) >= PART_CANVASES_MAX
           ? hasOne
           : undefined,
+      quizId,
     };
   };
   /** The stem's or a group's canvas as its board pins the question: the

@@ -16,6 +16,6 @@ Each face of a card may show one image under its text: `image` on the front, `ba
 2. create_upload_link with the set's id as material_id, then run its curl line; the PUT answers the asset's id. The image is PNG, JPEG, GIF or WebP, at most 2 MiB and {{.ImageSide}} px on each side.
 3. save_flashcards with set_id, giving the card `image` or `backImage`: the asset id. On a replaced card, null removes that face's image, and leaving it out keeps it. An image no card uses is set aside by the set's next save once it is a minute old, and deleted a day later; naming it before then brings it back.
 
-A face may show a film instead, added in the app. You cannot add or remove a film: an image is refused on a face that shows one, and a replaced card keeps its films.
+To link a Manim film, use `film` or `backFilm` with the uploaded file ID, including on a new set. Omission preserves it, null clears it. Clear an existing image or film with null when switching kinds. See get_guide films for the open-source exporter.
 
 view_pages with asset_ids shows a card's image; download_file with asset_id gets the original.

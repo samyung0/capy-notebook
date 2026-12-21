@@ -370,7 +370,7 @@ fn an_ambiguous_text_source_span_lists_the_lines_it_occurs_in() {
 /// block. Any other media (a URL image, an asset id on a non-media node) is
 /// still refused, as Node refused all of it.
 #[test]
-fn an_edit_inserts_a_named_image_or_audio_and_no_other_media() {
+fn an_edit_inserts_a_named_image_audio_or_film() {
     let value = [json!({ "type": "p", "id": "b1", "children": [{ "text": "intro" }] })];
     let insert = |block: Value| {
         let doc = common::doc(&notes::slate_yjs::state_from_value(&value, 3), 4);
@@ -401,6 +401,7 @@ fn an_edit_inserts_a_named_image_or_audio_and_no_other_media() {
         "contentType": "audio/wav", "id": "a1", "name": "tone.wav", "sizeBytes": 20, "type": "audio",
     }))
     .unwrap();
+    insert(json!({"type":"film","fileId":"f_wave","id":"b2","children":[{"text":""}]})).unwrap();
     let refused = "media nodes cannot be inserted by an edit";
     for media in [
         json!({ "children": [{ "text": "" }], "id": "f2", "type": "img", "url": "https://x.test/a.png" }),

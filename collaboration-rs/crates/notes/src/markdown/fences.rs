@@ -93,6 +93,29 @@ fn custom(lang: &str, code: &str, ids: &mut dyn FnMut(&str) -> String) -> Result
                 ("type", lang.into()),
             ]))
         }
+        "film" => {
+            let value = json::parse(code)?;
+            let Some(fields) = value.as_object() else {
+                return Err("A film needs a fileId.".into());
+            };
+            let mut node = Map::new();
+            for (key, value) in fields {
+                match key.as_str() {
+                    "type" if value == "film" => continue,
+                    "fileId" if value.as_str().is_some_and(|id| !id.trim().is_empty()) => (),
+                    "transparent" | "hideControls" if value.is_boolean() => (),
+                    _ => return Err(format!("Invalid film field: {key}")),
+                }
+                node.insert(key.clone(), value.clone());
+            }
+            if !node.contains_key("fileId") {
+                return Err("A film needs a fileId.".into());
+            }
+            node.insert("id".into(), ids("block").into());
+            node.insert("type".into(), "film".into());
+            node.insert("children".into(), Value::Array(vec![empty_leaf()]));
+            Ok(Value::Object(node))
+        }
         HTML_EMBED_LANG => html_embed(code, ids),
         "mermaid" => Ok(object(vec![
             (

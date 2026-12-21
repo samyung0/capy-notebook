@@ -1459,8 +1459,7 @@ static kit's `film`. A film the reader can't read, or one in the Trash, says
 "This film can't be shown" and comes back when restored. Shared notes play
 linked films owned by the note owner through a separate public read
 (`PublicFilm`), respecting the same width and per-block display overrides.
-Exports link back to the block. The agent cannot write a film block
-(`media_type` in `notes::edit`). The film and the canvas's film card raised the
+Exports link back to the block. Agents can insert a film block with a `film` JSON fence. The gateway checks access to the file before the write. The film and the canvas's film card raised the
 client protocol to 46 ([Client protocol](#when-to-bump)).
 ## Interactive HTML blocks
 

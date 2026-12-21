@@ -3411,6 +3411,8 @@ mod tests {
                     expected_back: None,
                     image: None,
                     back_image: None,
+                    film: None,
+                    back_film: None,
                 }]),
                 None,
                 &HashSet::new(),
@@ -3820,6 +3822,8 @@ mod tests {
                     expected_back: Some("back ".repeat(words)),
                     image: None,
                     back_image: None,
+                    film: None,
+                    back_film: None,
                 }),
             );
             check(

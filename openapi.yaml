@@ -16206,7 +16206,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
-      summary: Get a film a shared note or set links, for a signed-in reader who may view it
+      summary: Get a film a shared material links, for a signed-in reader who may view it
       tags:
         - Sharing
   /api/materials/{id}/hidden:
@@ -17292,6 +17292,40 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: Get hidden inputs for browser execution without expected outputs
+      tags:
+        - Sharing
+  /api/public/quizzes/{token}/films/{fileId}:
+    get:
+      operationId: getAnonymousQuizFilm
+      parameters:
+        - in: path
+          name: token
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: fileId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnonymousFilm"
+          description: OK
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get a film a shared quiz question links, owned by the quiz’s owner
       tags:
         - Sharing
   /api/public/quizzes/{token}/grade:

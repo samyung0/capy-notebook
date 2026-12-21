@@ -1080,14 +1080,21 @@ def test_save_flashcards_sets_and_removes_card_images(http, monkeypatch):
                     "front": "Osmosis",
                     "back": "Water",
                     "image": None,
+                    "film": "f_front",
                     "backImage": "ea_back",
                 },
-                {"front": "Cell", "back": "Unit of life", "backImage": "ea_card"},
+                {
+                    "front": "Cell",
+                    "back": "Unit of life",
+                    "film": "f_cell",
+                    "backImage": "ea_card",
+                },
             ],
         },
     )
     assert status == 200
     replace, add = writes.posts[0][1]["commands"]
+    assert replace["film"] == "f_front" and add["film"] == "f_cell"
     assert replace["image"] is None and replace["back_image"] == "ea_back"
     assert add["back_image"] == "ea_card" and "image" not in add
     status, body = _post(

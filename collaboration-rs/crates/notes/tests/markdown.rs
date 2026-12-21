@@ -510,3 +510,20 @@ fn setext_underlines_never_panic() {
         let _ = convert(&source, &mut ids());
     }
 }
+
+#[test]
+fn film_fence_links_an_uploaded_file() {
+    let converted = convert(
+        r#"```film
+{"fileId":"f_wave","transparent":true,"hideControls":false}
+```"#,
+        &mut ids(),
+    )
+    .unwrap();
+    notes::material::assert_canonical(&converted.document.value, "note").unwrap();
+    let block = &converted.document.value[0];
+    assert_eq!(block["type"], "film");
+    assert_eq!(block["fileId"], "f_wave");
+    assert_eq!(block["transparent"], true);
+    assert_eq!(block["hideControls"], false);
+}

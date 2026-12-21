@@ -1272,6 +1272,10 @@ async def _save_flashcards(args: dict[str, Any], c: Call) -> dict[str, Any]:
     them as a read now has them; the rest are added at the end with ids from
     the call id."""
     cards = args["cards"]
+    for i, card in enumerate(cards):
+        for key, _, film, face in CARD_PICTURES:
+            if card.get(key) and card.get(film):
+                raise Refused(f"cards[{i}]: choose one image or film on the {face}.")
     set_id = args.get("set_id")
     if not set_id:
         await _card_images(None, cards)
@@ -1285,7 +1289,14 @@ async def _save_flashcards(args: dict[str, Any], c: Call) -> dict[str, Any]:
                 **place,
                 "kind": "flashcards",
                 "title": title,
-                "cards": [{"front": k["front"], "back": k["back"]} for k in cards],
+                "cards": [
+                    {
+                        key: k[key]
+                        for key in ("front", "back", "film", "backFilm")
+                        if k.get(key) is not None
+                    }
+                    for k in cards
+                ],
                 "sources": [],
             },
         )
@@ -1315,10 +1326,11 @@ async def _save_flashcards(args: dict[str, Any], c: Call) -> dict[str, Any]:
                 "expected_front": now[cid]["front"],
                 "expected_back": now[cid]["back"],
             }
-            # Left out, a face's image stays; null removes it. A face showing
-            # a film takes no image: only the app adds or removes films.
+            # Preserve omitted visuals and forward explicit clears.
             for key, command, film, face in CARD_PICTURES:
-                if card.get(key) and now[cid].get(film):
+                if film in card:
+                    replace["film" if film == "film" else "back_film"] = card[film]
+                if card.get(key) and film not in card and now[cid].get(film):
                     raise Refused(
                         f"cards[{i}]: card {cid}'s {face} shows a film; "
                         f"its {key} cannot be set."
@@ -1336,7 +1348,9 @@ async def _save_flashcards(args: dict[str, Any], c: Call) -> dict[str, Any]:
             "back": card["back"],
             "after_card_id": anchor,
         }
-        for key, command, *_ in CARD_PICTURES:
+        for key, command, film, _ in CARD_PICTURES:
+            if card.get(film):
+                add["film" if film == "film" else "back_film"] = card[film]
             if card.get(key):
                 add[command] = card[key]
         commands.append(add)

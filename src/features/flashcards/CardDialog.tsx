@@ -1,7 +1,6 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type * as Y from 'yjs';
 import { uploadEditorAsset } from '@/api/editorAssets';
-import { useMaterial } from '@/api/hooks';
 import { Button } from '@/components/ui/Button';
 import { SimpleDialog, useIsPhone } from '@/components/ui/Dialog';
 import {
@@ -21,6 +20,7 @@ import {
 } from '@/features/collaboration/LiveItemControls';
 import type { UndoTarget } from '@/features/collaboration/undo';
 import { useBoundText } from '@/features/collaboration/yText';
+import { FilmPick } from '@/features/films/FilmPick';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { errorCopy } from '@/lib/errors';
@@ -38,12 +38,6 @@ import {
   setCardVisual,
   useCards,
 } from './liveSet';
-
-const EmbedPickDialog = lazy(() =>
-  import('@/features/notes/blocks/EmbedPickDialog').then((mod) => ({
-    default: mod.EmbedPickDialog,
-  }))
-);
 
 const FIELD: Record<Face, string> = { back: 'card-back', front: 'card-front' };
 
@@ -374,41 +368,13 @@ export function CardDialog({
         </div>
       </div>
       {filmFace && (
-        <CardFilmPick
+        <FilmPick
+          materialId={setId}
           onClose={() => setFilmFace(null)}
           onClosed={() => document.getElementById(FIELD[filmFace])?.focus()}
           onPick={(fileId) => setCardVisual(doc, cardId, filmFace, { fileId })}
-          setId={setId}
         />
       )}
     </SimpleDialog>
-  );
-}
-
-/** Manim film's pick list: the set's workspace films, or the person's own
- * films in no workspace for a set in none, as a note's film picks. */
-function CardFilmPick({
-  setId,
-  onClose,
-  onClosed,
-  onPick,
-}: {
-  setId: string;
-  onClose: () => void;
-  onClosed: () => void;
-  onPick: (fileId: string) => void;
-}) {
-  const { data: set } = useMaterial(setId);
-  if (!set) return null;
-  return (
-    <Suspense fallback={null}>
-      <EmbedPickDialog
-        kind="film"
-        onClose={onClose}
-        onClosed={onClosed}
-        onInsert={onPick}
-        workspaceId={set.workspaceId}
-      />
-    </Suspense>
   );
 }

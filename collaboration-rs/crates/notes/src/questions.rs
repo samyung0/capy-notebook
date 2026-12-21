@@ -1027,6 +1027,16 @@ fn block_in(value: &Value, live: bool, policy: &Policy) -> Result<Block, String>
                 description: optional_description(map, what, policy)?,
             })
         }
+        "film" => {
+            strict(map, what, &["type", "fileId"], &[])?;
+            identifier(&map["fileId"], what)?;
+            Ok(Block {
+                kind: "film".into(),
+                text: None,
+                image: None,
+                description: None,
+            })
+        }
         "image" => {
             strict(
                 map,
@@ -2073,6 +2083,13 @@ pub fn validate_question(value: &Value, policy: &Policy) -> Result<Question, Str
         .chain(groups.iter().map(|g| g.blocks.as_slice()))
         .chain(parts.iter().map(|p| p.blocks.as_slice()))
         .collect();
+    if policy.bank
+        && lists
+            .iter()
+            .any(|blocks| blocks.iter().any(|b| b.kind == "film"))
+    {
+        return fail("Bank questions can't hold a film.");
+    }
     if policy.bank && lists.iter().any(|blocks| canvases(blocks) > 0) {
         return fail("Bank questions can't hold a canvas yet.");
     }
@@ -2081,6 +2098,12 @@ pub fn validate_question(value: &Value, policy: &Policy) -> Result<Question, Str
         .any(|blocks| canvases(blocks) > policy.held(PART_CANVASES_MAX))
     {
         return fail("The opening text, a group and a part each hold at most one canvas.");
+    }
+    if parts
+        .iter()
+        .any(|p| p.solution.iter().any(|b| b.kind == "film"))
+    {
+        return fail("Films belong in question content.");
     }
     if parts.iter().any(|p| canvases(&p.solution) > 0) {
         return fail(

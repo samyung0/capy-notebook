@@ -115,7 +115,7 @@ EXPECTED = {
     "text": "what earns the marks",
     "quiz_id": "the id of the quiz to add to (add_questions' result gives a new quiz's id)",
     "question_id": "the question's id",
-    "media": "a chart, a plot or a library figure",
+    "media": "a Manim film, chart, plot or library figure",
 }
 # Fields the server fills: the old question format's.
 SERVER_FILLED = {"id", "stem", "parts", "layout", "labels", "level", "points"}
@@ -955,7 +955,7 @@ def _media_problems(args: dict[str, Any]) -> list[str]:
         return problems + _figure_problems(media)
     if kind not in _MEDIA:
         return problems + [
-            f'media.type: expected "chart", "plot" or "figure"; sent {_sent(kind)}'
+            f'media.type: expected "film", "chart", "plot" or "figure"; sent {_sent(kind)}'
         ]
     problems += _schema_problems(_MEDIA[kind], media, "media", None, fence=False)
     if kind == "chart":

@@ -447,6 +447,8 @@ fn agent_card_commands_apply_and_undo_in_the_room() {
             expected_back: Some("a".into()),
             image: None,
             back_image: None,
+            film: None,
+            back_film: None,
         },
         DocumentCommand::InsertChild {
             parent_type: "flashcards".into(),
@@ -550,6 +552,8 @@ fn replace_card_keeps_typing_in_the_side_it_leaves_out() {
         expected_back: None,
         image: None,
         back_image: None,
+        film: None,
+        back_film: None,
     };
     Kind::Flashcards
         .apply_commands(&mut doc.transact_mut(), &[replace("Osmosis (cells)")])
@@ -571,6 +575,8 @@ fn replace_card_keeps_typing_in_the_side_it_leaves_out() {
             expected_back: Some("Water moves".into()),
             image: None,
             back_image: None,
+            film: None,
+            back_film: None,
         }],
     );
     match stale {
@@ -626,6 +632,8 @@ fn typing_on_the_front_never_makes_a_back_only_replace_card_stale() {
                 expected_back: Some("Water moves".into()),
                 image: None,
                 back_image: None,
+                film: None,
+                back_film: None,
             }],
         )
         .unwrap();
@@ -669,6 +677,8 @@ fn a_card_with_a_quote_and_a_line_break_round_trips_through_inspect() {
                 expected_back: sides["back"].as_str().map(Into::into),
                 image: None,
                 back_image: None,
+                film: None,
+                back_film: None,
             }],
         )
         .unwrap();
@@ -856,7 +866,7 @@ fn a_picture_and_a_film_added_to_one_face_at_once_converge_to_one() {
 /// MCP's save_flashcards sets a picture on either face by asset id and
 /// removes it with "" (Epo 2026-12-05; the back's since 2026-12-18), leaving
 /// the sides as they are. A face holding a film refuses a picture, naming the
-/// face, and keeps its film on "": agents never add or remove films.
+/// face, and keeps its film on "": the omitted film field keeps its live value.
 #[test]
 fn replace_card_sets_and_removes_pictures_and_keeps_films() {
     let (doc, _client) = room(&set_value(&[("c1", "Osmosis", "Water moves")]));
@@ -871,6 +881,8 @@ fn replace_card_sets_and_removes_pictures_and_keeps_films() {
                 expected_back: None,
                 image: image.map(Into::into),
                 back_image: back_image.map(Into::into),
+                film: None,
+                back_film: None,
             }],
         )
     };
@@ -900,7 +912,7 @@ fn replace_card_sets_and_removes_pictures_and_keeps_films() {
             code: EditErrorCode::InvalidInput,
             message,
             ..
-        }) => assert_eq!(message, "the back of card c1 holds a film"),
+        }) => assert_eq!(message, "the back of card c1 already holds a visual"),
         other => panic!("expected the film face's refusal, got {other:?}"),
     }
     pictures(Some(""), Some("")).unwrap();
@@ -911,40 +923,39 @@ fn replace_card_sets_and_removes_pictures_and_keeps_films() {
     );
 }
 
-/// An agent's add_card never carries a film (Go builds its node from pictures
-/// only): an insert_child whose card holds one, on either face, is refused
-/// and the set is left as it was.
 #[test]
-fn an_agent_card_holding_a_film_is_refused() {
+fn agent_links_films_on_either_face() {
     let (doc, _client) = room(&set_value(&[("c1", "Osmosis", "Water moves")]));
-    for (front_visual, back_visual) in [
-        (Some(Visual::Film("file_1".into())), None),
-        (None, Some(Visual::Film("file_1".into()))),
-    ] {
-        let node = flashcards::card_node(&Card {
-            id: "c2".into(),
-            order: String::new(),
-            front: "Wave".into(),
-            back: "Crest".into(),
-            front_visual,
-            back_visual,
-        });
-        match Kind::Flashcards.apply_commands(
+    let node = flashcards::card_node(&Card {
+        id: "c2".into(),
+        order: String::new(),
+        front: "Wave".into(),
+        back: "Crest".into(),
+        front_visual: Some(Visual::Film("file_1".into())),
+        back_visual: None,
+    });
+    Kind::Flashcards
+        .apply_commands(
             &mut doc.transact_mut(),
             &[DocumentCommand::InsertChild {
                 parent_type: "flashcards".into(),
                 after_node_id: Some("c1".into()),
                 node,
             }],
-        ) {
-            Err(EditError::Edit {
-                code: EditErrorCode::InvalidInput,
-                message,
-                ..
-            }) => assert_eq!(message, "an agent's card holds no film"),
-            other => panic!("expected the film's refusal, got {other:?}"),
-        }
-        let ids: Vec<String> = cards(&doc).into_iter().map(|c| c.id).collect();
-        assert_eq!(ids, ["c1"]);
-    }
+        )
+        .unwrap();
+    assert_eq!(
+        cards(&doc)[1].front_visual,
+        Some(Visual::Film("file_1".into()))
+    );
+    let change = serde_json::from_value(
+        json!({"type":"replace_card","cardId":"c2","film":"","backFilm":"file_2"}),
+    )
+    .unwrap();
+    Kind::Flashcards
+        .apply_commands(&mut doc.transact_mut(), &[change])
+        .unwrap();
+    let after = cards(&doc);
+    assert_eq!(after[1].front_visual, None);
+    assert_eq!(after[1].back_visual, Some(Visual::Film("file_2".into())));
 }

@@ -1073,6 +1073,20 @@ function anonymousFilm(fileId: string, linked: boolean) {
   );
 }
 
+function quizLinksFilm(quiz: Material, fileId: string) {
+  return db
+    .quizFromMaterial(quiz)
+    .questions.some((q) =>
+      [
+        q.stem,
+        ...(q.groups ?? []).map((g) => g.blocks),
+        ...q.parts.map((p) => p.blocks),
+      ].some((blocks) =>
+        blocks.some((b) => b.type === 'film' && b.fileId === fileId)
+      )
+    );
+}
+
 /** Whether a set's written cards (as a share page reads them) link a film. */
 const cardsLinkFilm = (sets: Material[], fileId: string) =>
   sets.some((set) =>
@@ -1430,6 +1444,11 @@ export const handlers = [
       updatedAt: mt.updatedAt,
     });
   }),
+  http.get('/api/public/quizzes/:token/films/:fileId', ({ params }) => {
+    const quiz = anonymousMaterial(String(params.token), 'quiz');
+    const fileId = String(params.fileId);
+    return anonymousFilm(fileId, !!quiz && quizLinksFilm(quiz, fileId));
+  }),
   http.get('/api/public/flashcards/:token/films/:fileId', ({ params }) => {
     const set = anonymousMaterial(String(params.token), 'flashcards');
     return anonymousFilm(
@@ -1440,15 +1459,18 @@ export const handlers = [
   http.get('/api/public/notes/:token/films/:fileId', ({ params }) => {
     const note = anonymousMaterial(String(params.token), 'note');
     const fileId = String(params.fileId);
-    // Its own film blocks, or a film on its embedded sets' written cards.
+    const items = note ? noteEmbeds(note) : [];
     return anonymousFilm(
       fileId,
       !!note &&
         (note.content.value.some(
           (node) => node.type === 'film' && node.fileId === fileId
         ) ||
+          items.some(
+            (item) => item.kind === 'quiz' && quizLinksFilm(item, fileId)
+          ) ||
           cardsLinkFilm(
-            noteEmbeds(note).filter((child) => child.kind === 'flashcards'),
+            items.filter((child) => child.kind === 'flashcards'),
             fileId
           ))
     );

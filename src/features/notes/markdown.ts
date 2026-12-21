@@ -139,6 +139,7 @@ export const noteMarkdownPlugin = MarkdownPlugin.configure({
           };
         },
       },
+      film: { serialize: serializeCustomBlock('film') },
       flashcards: { serialize: serializeCustomBlock('flashcards') },
       // Footnotes become text (Epo 2026-10-14): no block draws them, so a
       // reference is its label in superscript and a definition its blocks,

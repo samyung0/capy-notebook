@@ -659,6 +659,7 @@ function questionSchemas<H extends z.ZodType<CodingCase[]>>(
       description: text.optional(),
     }),
     graph,
+    z.strictObject({ fileId: identifier, type: z.literal('film') }),
     canvas,
   ]);
   /** A figure as a room holds it, repaired (Epo 2026-10-18): what a merge
@@ -897,6 +898,7 @@ export type RuleIssue = {
     | 'markscheme-total'
     | 'awarded-range'
     | 'bank-solution'
+    | 'film-place'
     | 'bank-canvas'
     | 'canvas-place'
     | 'canvas-count'
@@ -1083,6 +1085,8 @@ export function ruleIssues(
         issues.push({ block: { index, section }, group, message, part, rule });
       if (!(policy.bank || descriptionFits(block)))
         fail('description', m.question_validation_text_too_long());
+      if (block.type === 'film' && (policy.bank || section === 'solution'))
+        fail('film-place', m.question_validation_film_place());
       if (block.type === 'canvas' && section === 'solution')
         fail('canvas-place', m.question_validation_canvas_place());
       else if (block.type === 'canvas' && policy.bank)

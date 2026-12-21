@@ -179,7 +179,7 @@ export default function AttemptResult() {
             />
           </ItemFilms>
         ) : hasBreakdown ? (
-          <>
+          <ItemFilms materialId={attempt.materialId}>
             <QuizScore
               awarded={attempt.correct}
               max={attempt.total}
@@ -194,7 +194,7 @@ export default function AttemptResult() {
                 review
               />
             </div>
-          </>
+          </ItemFilms>
         ) : (
           <p className="text-fg-muted">{m.quiz_no_breakdown()}</p>
         )}

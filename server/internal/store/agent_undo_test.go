@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"github.com/samyung0/capy-notebook/server/internal/materialdoc"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -342,7 +343,7 @@ func TestChatHistoryKeepsUndoOnEverySteps(t *testing.T) {
 	undone := undoTestEdit(t, s, owner, file.ID)
 	created, _, err := s.CreateMaterialOperation(ctx, MaterialDraft{
 		ID: uid("mat"), ActorUserID: owner, WorkspaceID: ws.ID, Kind: "flashcards", Title: "Cells",
-		Cards: [][2]string{{"Cell", "Unit of life"}},
+		Cards: []materialdoc.Card{{Front: "Cell", Back: "Unit of life"}},
 	}, AgentOperation{ID: uid("op"), RequestHash: "c1", ActorUserID: owner, WorkspaceID: ws.ID})
 	if err != nil {
 		t.Fatal(err)
@@ -384,7 +385,7 @@ func TestCreatedMaterialUndoTrashesAndRedoRestores(t *testing.T) {
 	}
 	created, ok, err := s.CreateMaterialOperation(ctx, MaterialDraft{
 		ID: uid("mat"), ActorUserID: owner, WorkspaceID: ws.ID, Kind: "flashcards", Title: "Cells",
-		Cards: [][2]string{{"Cell", "Unit of life"}},
+		Cards: []materialdoc.Card{{Front: "Cell", Back: "Unit of life"}},
 	}, AgentOperation{ID: uid("op"), RequestHash: "c1", ActorUserID: owner, WorkspaceID: ws.ID})
 	if err != nil || !ok {
 		t.Fatalf("create = %v %v", ok, err)

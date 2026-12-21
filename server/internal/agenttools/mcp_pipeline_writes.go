@@ -36,7 +36,7 @@ var noteMarkdown = "Markdown, with $math$ and ```mermaid fences for diagrams. A 
 	"each becoming a quiz or flashcard set embedded in the note. An image or audio clip uploaded to " +
 	"the note (create_upload_link with its material_id) is placed with ![caption](asset:<asset id>), " +
 	`the id its PUT answered (title "small" for an image at half width); any other image becomes a ` +
-	"link. For interactive HTML use a ```html-embed fence with YAML caption and html. Read get_guide notes for the sandbox rules and example."
+	"link. Prefer Manim films to charts and graphs for richer visuals. See get_guide films for export and ```film fences. For interactive HTML use a ```html-embed fence with YAML caption and html. Read get_guide notes for the sandbox rules and example."
 
 // creating is the create arguments of save_questions and save_flashcards: the
 // retrieval service needs workspace_id and title to create, and refuses them
@@ -192,9 +192,11 @@ func mcpPipelineWriteDefinitions() []Definition {
 	cardProps["cards"] = map[string]any{
 		"type": "array", "minItems": 1, "maxItems": fieldlimits.CardCount,
 		"items": obj(map[string]any{
-			"id":    str("A card's id from fetch: replace that card."),
-			"front": text("", fieldlimits.CardFront),
-			"back":  text("", fieldlimits.CardBack),
+			"id":       str("A card's id from fetch: replace that card."),
+			"front":    text("", fieldlimits.CardFront),
+			"back":     text("", fieldlimits.CardBack),
+			"film":     nullable(str("Front Manim film file ID from list_files. Null removes it, omitted keeps it.")),
+			"backFilm": nullable(str("Back Manim film file ID, as film for the front.")),
 			"image": nullable(str("The one image shown on the card's front under its text: the asset id " +
 				"create_upload_link answered for an image uploaded to this set. null removes a replaced " +
 				"card's image; left out, a replaced card keeps its image. Refused while the front shows a film.")),
@@ -227,7 +229,7 @@ func mcpPipelineWriteDefinitions() []Definition {
 				"marks (whole)}], adding up to its marks, and no other part has one. Blocks: {type: \"text\", " +
 				"text} with $LaTeX$, **bold**, *italic* and __underline__; {type: \"table\", header: true or " +
 				"false, rows: [[cell]]}; {type: \"image\", image: {assetId}, width, height (pixels), " +
-				"description}; a chart, plot or graph block is the JSON a note's ```chart, ```plot or ```graph " +
+				"description}; prefer a Manim film {type: \"film\", fileId} for richer visuals in quiz stems, groups and part blocks only (get_guide films). A chart, plot or graph block is the JSON a note's ```chart, ```plot or ```graph " +
 				"fence holds (get_guide's notes topic); {type: \"canvas\"} is a drawing board to answer on, at most " +
 				"one in the stem, a group or a part (none in a solution) and " + strconv.Itoa(fieldlimits.QuestionCanvases) +
 				" in a question; draw on it takes the ops edit_canvas takes, which Capy draws and stores with the " +
@@ -275,8 +277,8 @@ func mcpPipelineWriteDefinitions() []Definition {
 				"set's replaces that card's front and back in place, and every other card is added at the " +
 				"end. Each face may show one image (image on the front, backImage on the back): a new set " +
 				"has none, so create it, upload each image with create_upload_link and the set's id, then " +
-				"add or replace the cards. A face may instead show a film, which only the app adds or " +
-				"removes: an image is refused on a face showing a film, and a replaced card keeps its films. " +
+				"add or replace the cards. A face may instead show a film, linked by film or backFilm. " +
+				"Omit a visual to keep it or clear it with null before switching kinds. See get_guide films. " +
 				"edit_document removes cards. Returns the set's id, and with set_id each card's id in the " +
 				"order sent; fetch lists every card with its id, its images (image, backImage) and its " +
 				"films' file ids (film, backFilm).",

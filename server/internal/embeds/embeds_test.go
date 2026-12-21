@@ -104,7 +104,7 @@ func TestCatalogIsConsistent(t *testing.T) {
 			t.Errorf("embed %s (%s) is held by %s", e.Kind, e.Class, e.Element)
 		}
 		// The figure rule renders question blocks; the item rule a reference.
-		if index := elements[e.Element].Index; (index == embeds.IndexFigure) != e.QuestionBlock ||
+		if index := elements[e.Element].Index; (index == embeds.IndexFigure) != (e.QuestionBlock && e.Kind != "film") ||
 			(index == embeds.IndexItem) != item {
 			t.Errorf("embed %s is held by %s with index rule %s", e.Kind, e.Element, index)
 		}

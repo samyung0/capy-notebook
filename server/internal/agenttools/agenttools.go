@@ -174,7 +174,8 @@ import (
 // carries an mcp block (its MCP name, description, input schema and
 // annotations where the chat's do not fit), and MCP-only tools sit beside the
 // chat's (mcp.go). Nothing the chat agent is sent changes (D17).
-const ContractVersion = 50
+// v51: agents link uploaded films in notes, sets and quiz content.
+const ContractVersion = 51
 
 // Scope is the kind of chat a tool is offered in: a workspace's, or the
 // account's across the user's own files (Epo 2026-10-27). A conversation keeps
@@ -577,14 +578,17 @@ func editCommandSchema() map[string]any {
 			}, "block_id", "expected_text"),
 			variant("replace_card", map[string]any{
 				"card_id":        str("A side left out stays as it is."),
+				"film":           nullable(str("Front film file ID, null clears it.")),
+				"back_film":      nullable(str("Back film file ID, null clears it.")),
 				"front":          cardFront(),
 				"back":           cardBack(),
 				"expected_front": text("The card's front as inspect_document shows it; required with front."),
 				"expected_back":  text("The card's back as inspect_document shows it; required with back."),
 			}, "card_id"),
 			variant("add_card", map[string]any{
-				"front":         cardFront(),
-				"back":          cardBack(),
+				"front": cardFront(),
+				"back":  cardBack(),
+				"film":  str("Front film file ID."), "back_film": str("Back film file ID."),
 				"after_card_id": map[string]any{"type": []string{"string", "null"}},
 			}, "front", "back"),
 			variant("remove_card", map[string]any{"card_id": str("")}, "card_id"),
@@ -792,6 +796,7 @@ var noteFigureFences = fmt.Sprintf("```chart fences comparing labelled categorie
 var noteMarkdownDescription = "Markdown. A note may also hold, where they help an idea: " +
 	noteFigureFences +
 	"```quiz fences (YAML `questions:` list, each a question as add_questions takes it) and " +
+	embeds.RulesOf("film") + " Use a ```film fence containing JSON with fileId and optional booleans transparent and hideControls. " +
 	"```flashcards fences (YAML `cards:` list of `front`/`back`), each a knowledge check sized " +
 	"and placed as the study preferences say; and " + fmt.Sprintf("```html-embed fences for an interactive (YAML: a quoted `caption`, "+
 	"`html: |`), at most %d per note. ", embeds.HTMLEmbedMaxCount) + embeds.RulesOf("html_embed") +
@@ -1182,6 +1187,7 @@ func Definitions() []Definition {
 					"items": obj(map[string]any{
 						"front": cardFront(),
 						"back":  cardBack(),
+						"film":  str("Front film file ID."), "backFilm": str("Back film file ID."),
 					}, "front", "back"),
 				},
 				"content": map[string]any{
@@ -1230,7 +1236,7 @@ func Definitions() []Definition {
 			Name:      "add_question_media",
 			Scopes:    both,
 			Retention: RetainFull,
-			Description: "Add a chart, a plot or a library figure to one quiz question, shown after " +
+			Description: "Add a Manim film, chart, plot or library figure to one quiz question, shown after " +
 				`its text. A figure is one read_library or search_images listed: {"type": "figure", "id": ` +
 				`"<figure id>", "caption": "what it shows"}; the question shows it with its printed ` +
 				`credit and the quiz credits its book. Example: {"quiz_id": "mat_1", "question_id": "q_3f9a1c2b7e", ` +
@@ -1242,7 +1248,7 @@ func Definitions() []Definition {
 				"question_id": str(""),
 				"media": map[string]any{
 					"type": "object", "additionalProperties": true,
-					"description": "A note's chart or plot fence JSON, or a library figure.",
+					"description": "For richer visuals prefer a Manim film {type: film, fileId: the uploaded file ID}. Also accepts chart or plot JSON or a library figure.",
 				},
 				"excerpt_ids": excerptIDs("Library excerpts the media was drawn from."),
 			}, "quiz_id", "question_id", "media"),

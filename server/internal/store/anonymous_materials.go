@@ -452,7 +452,7 @@ func (s *Store) AnonymousNoteFilm(ctx context.Context, noteID, fileID string) (A
 		if err != nil {
 			return AnonymousFilmFile{}, err
 		}
-		if !slices.ContainsFunc(embeds, func(e AnonymousEmbed) bool { return cardsShowFilm(e.Cards, fileID) }) {
+		if !slices.ContainsFunc(embeds, func(e AnonymousEmbed) bool { return e.showsFilm(fileID) }) {
 			return AnonymousFilmFile{}, ErrNotFound
 		}
 	}
@@ -472,7 +472,44 @@ func (s *Store) AnonymousFlashcardFilm(ctx context.Context, setID, fileID string
 	return s.anonymousFilm(ctx, setID, "flashcards", fileID)
 }
 
-// MaterialFilm is AnonymousNoteFilm or AnonymousFlashcardFilm by the item's
+func (s *Store) AnonymousQuizFilm(ctx context.Context, quizID, fileID string) (AnonymousFilmFile, error) {
+	quiz, err := s.AnonymousQuiz(ctx, quizID)
+	if err != nil {
+		return AnonymousFilmFile{}, err
+	}
+	if !questionsShowFilm(quiz.Questions, fileID) {
+		return AnonymousFilmFile{}, ErrNotFound
+	}
+	return s.anonymousFilm(ctx, quizID, "quiz", fileID)
+}
+
+func (e AnonymousEmbed) showsFilm(fileID string) bool {
+	return cardsShowFilm(e.Cards, fileID) || questionsShowFilm(e.Questions, fileID)
+}
+
+// Only a visible question block grants playback, never an answer or solution.
+func questionsShowFilm(raw json.RawMessage, fileID string) bool {
+	if len(raw) == 0 || fileID == "" {
+		return false
+	}
+	type block struct{ Type, FileID string }
+	type section struct{ Blocks []block }
+	type question struct {
+		Stem          []block
+		Groups, Parts []section
+	}
+	var qs []question
+	if json.Unmarshal(raw, &qs) != nil {
+		return false
+	}
+	match := func(b block) bool { return b.Type == "film" && b.FileID == fileID }
+	sectionMatch := func(s section) bool { return slices.ContainsFunc(s.Blocks, match) }
+	return slices.ContainsFunc(qs, func(q question) bool {
+		return slices.ContainsFunc(q.Stem, match) || slices.ContainsFunc(q.Groups, sectionMatch) || slices.ContainsFunc(q.Parts, sectionMatch)
+	})
+}
+
+// MaterialFilm resolves a shared film by the item's
 // kind, for a signed-in reader the caller checked may view materialID (Epo
 // 2026-12-18): the same checks, view access in place of the share token. A set
 // embedded in a note plays only its own written cards' films, while its
@@ -486,18 +523,20 @@ func (s *Store) MaterialFilm(ctx context.Context, materialID, fileID string) (An
 	case err != nil:
 		return AnonymousFilmFile{}, err
 	case parentID != "":
-		return s.embeddedSetFilm(ctx, parentID, materialID, fileID)
+		return s.embeddedMaterialFilm(ctx, parentID, materialID, fileID)
 	case kind == "note":
 		return s.AnonymousNoteFilm(ctx, materialID, fileID)
+	case kind == "quiz":
+		return s.AnonymousQuizFilm(ctx, materialID, fileID)
 	case kind == "flashcards":
 		return s.AnonymousFlashcardFilm(ctx, materialID, fileID)
 	}
 	return AnonymousFilmFile{}, ErrNotFound
 }
 
-// embeddedSetFilm is a film on a written card of setID, a set the visible
+// embeddedMaterialFilm is a film on a card or question in an item the visible
 // note noteID embeds and references now.
-func (s *Store) embeddedSetFilm(ctx context.Context, noteID, setID, fileID string) (AnonymousFilmFile, error) {
+func (s *Store) embeddedMaterialFilm(ctx context.Context, noteID, setID, fileID string) (AnonymousFilmFile, error) {
 	mt, err := s.anonymousMaterial(ctx, noteID, "note")
 	if err != nil {
 		return AnonymousFilmFile{}, err
@@ -506,7 +545,7 @@ func (s *Store) embeddedSetFilm(ctx context.Context, noteID, setID, fileID strin
 	if err != nil {
 		return AnonymousFilmFile{}, err
 	}
-	if !slices.ContainsFunc(embeds, func(e AnonymousEmbed) bool { return e.ID == setID && cardsShowFilm(e.Cards, fileID) }) {
+	if !slices.ContainsFunc(embeds, func(e AnonymousEmbed) bool { return e.ID == setID && e.showsFilm(fileID) }) {
 		return AnonymousFilmFile{}, ErrNotFound
 	}
 	return s.anonymousFilm(ctx, noteID, "note", fileID)

@@ -51,7 +51,7 @@ checks ([access rules](authorization-permissions-lifecycles.md)).
 The player requests a short-lived URL only when the block comes into view
 ([access rules](authorization-permissions-lifecycles.md)). A workspace clone points the note's films at the copied files and
 drops one whose file wasn't copied (`materialdoc.RewriteFilmFileIDs`); a single
-note's clone keeps the link. The agent writes no film. Details:
+note's clone keeps the link. Agents can link uploaded films by file ID. Details:
 [plate-editor](frontend/plate-editor.md#picking-an-existing-quiz-set-or-film).
 
 A flashcard face is the third place (Epo 2026-12-18, "Pictures both faces +
@@ -74,9 +74,15 @@ note's embedded set through the note's film route; both answer with the still
 (`usePublicFilmStill`: a flip remounts the face, and the edge limits public
 reads per IP), while Play reads the film afresh for its short-lived link. A
 workspace clone moves card films as it moves a note's; a
-single set's clone keeps the link. Agents never add or remove one. Question,
+single set's clone keeps the link. Agents can set or clear either film. Question,
 sample and student boards still take no film. Details:
 [plate-editor](frontend/plate-editor.md) ("Flashcard sets edit live").
+
+### Quiz playback and agent authoring
+
+Quiz stems, groups and part blocks accept `{"type":"film","fileId":"…"}`. The editor's Insert menu opens the same picker as a flashcard. Readers open the film from its still. A saved thumbnail also replaces an embedded player on load or playback failure. Missing or inaccessible files keep the unavailable notice. Standalone shared quizzes resolve the film through `GET /api/public/quizzes/{token}/films/{fileId}`, and embedded quizzes through their parent note. Workspace clones remap film IDs. Solutions, banks, drawing boards and student answers have no film slot.
+
+MCP's `get_guide` topic `films` links to the [open-source exporter](https://github.com/samyung0/cmv-manim/tree/main/manimgx) and covers export, validation, preview and uploading. Prefer Manim over graphs and charts for richer visuals. Use a note's `film` fence, `film` or `backFilm` on a card, a workspace canvas material card or a quiz block. Agent writes require a ready film in the destination workspace or a personal film outside workspaces.
 
 ### Embed settings
 

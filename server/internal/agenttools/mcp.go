@@ -325,7 +325,7 @@ func mcpViewPages() *MCPTool {
 // MCPGuideTopics are get_guide's topics, one page each in
 // internal/mcpserver/guides (Epo 2026-12-05).
 var MCPGuideTopics = []string{
-	"notes", "quizzes", "flashcards", "uploads",
+	"notes", "quizzes", "flashcards", "uploads", "films",
 	"canvas", "canvas-shapes", "canvas-math", "canvas-cards", "canvas-mindmaps", "canvas-geometry",
 	"question-canvases",
 }
@@ -504,7 +504,7 @@ func mcpOnlyDefinitions() []Definition {
 		mcpOnly(Definition{
 			Name: "get_guide",
 			Description: "How Capy's items work with these tools, in more depth than their descriptions: " +
-				"notes (every block a note holds, what fetch shows of each, which you can write and how, " +
+				"films (Manim exporter, .cmv uploads and placement), notes (every block a note holds, what fetch shows of each, which you can write and how, " +
 				"table views, placing images and audio), quizzes (the question format, ids, images, " +
 				"graded quizzes), flashcards (cards and their images), uploads (file types, image and " +
 				"audio rules, the PUT's answers) and canvas (records, ops and the page for each kind: " +

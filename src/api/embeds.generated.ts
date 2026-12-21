@@ -1277,6 +1277,52 @@ export const EMBED_CATALOG = {
       }
     },
     {
+      "kind": "film",
+      "class": "value",
+      "element": "film",
+      "fence": {
+        "lang": "film",
+        "body": "json"
+      },
+      "questionBlock": true,
+      "questionMedia": true,
+      "surfaces": [
+        "note",
+        "quiz",
+        "share"
+      ],
+      "edit": {
+        "user": [
+          "note",
+          "quiz"
+        ],
+        "agent": [
+          "create_material",
+          "edit_document",
+          "add_question_media"
+        ]
+      },
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "fileId": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": {
+            "const": "film"
+          }
+        },
+        "required": [
+          "type",
+          "fileId"
+        ],
+        "type": "object"
+      },
+      "rules": "Prefer a Manim film to a graph or chart for richer visuals, especially animation, 3D and interactive demonstrations. Use an existing accessible .cmv file ID. Never invent IDs."
+    },
+    {
       "kind": "html_embed",
       "class": "value",
       "element": "html_embed",

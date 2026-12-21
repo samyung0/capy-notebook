@@ -7932,7 +7932,7 @@ export const CreateEmbeddedMaterialResponse = zod.object({
 
 
 /**
- * @summary Get a film a shared note or set links, for a signed-in reader who may view it
+ * @summary Get a film a shared material links, for a signed-in reader who may view it
  */
 export const GetMaterialFilmParams = zod.object({
   "id": zod.string(),
@@ -9241,6 +9241,25 @@ export const SharedCodingInputsResponse = zod.object({
   "language": zod.string(),
   "program": zod.boolean().optional()
 }))
+})
+
+
+/**
+ * @summary Get a film a shared quiz question links, owned by the quiz’s owner
+ */
+export const GetAnonymousQuizFilmParams = zod.object({
+  "token": zod.string(),
+  "fileId": zod.string()
+})
+
+export const GetAnonymousQuizFilmResponse = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "filmDisplay": zod.object({
+  "hideControls": zod.boolean(),
+  "transparent": zod.boolean()
+}).optional(),
+  "thumbnailUrl": zod.string().optional().describe('Hour-stable presigned GET of the film\'s first frame; absent when it has none'),
+  "url": zod.string()
 })
 
 

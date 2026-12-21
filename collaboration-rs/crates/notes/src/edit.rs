@@ -137,13 +137,16 @@ pub enum DocumentCommand {
         /// The front's picture: an asset id sets it, "" removes it, and left
         /// out it stays as the live set holds it (MCP's save_flashcards, Epo
         /// 2026-12-05). Go has checked the asset is the set's own image. A
-        /// face holding a film refuses a picture and keeps the film on ""
-        /// (agents never add or remove films, Epo 2026-12-18).
+        /// face holds one visual. A film uses its file ID.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         image: Option<String>,
         /// The back's picture, as `image` is the front's.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         back_image: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        film: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        back_film: Option<String>,
     },
 }
 
@@ -173,7 +176,7 @@ pub struct EditOutcome {
 
 /// A media block: an uploaded file ([crate::material::MEDIA_TYPES]), an
 /// embedded video (the catalog's elements that require or forbid `assetId`)
-/// or a film (Epo 2026-11-27: the agent writes none).
+/// or a linked film.
 /// An agent's edit may remove or replace one (Epo 2026-10-21) but inserts
 /// none except a library figure ([inserts_media]).
 pub fn media_type(kind: &str) -> bool {
@@ -723,7 +726,7 @@ fn assert_node_shape(node: &Value, what: &str) -> Result<(), EditError> {
 }
 
 /// Media an edit may not insert: anything [has_media] finds except an `img`
-/// or `audio` naming an asset (no URL), which is how a library figure and an
+/// or `audio` naming an asset or a linked film (no URL), which is how a library figure and an
 /// MCP client's upload arrive: Go checks the asset is the note's own before
 /// the edit's blocks (`figure:<id>`, `asset:<id>` in agent markdown; audio,
 /// Epo 2026-12-05 "Place it in notes"), and the children pass after the edit
@@ -736,7 +739,10 @@ fn inserts_media(node: &Value) -> bool {
             .is_some_and(|id| !id.is_empty())
         && node.get("url").is_none()
         && node.get("src").is_none();
-    (!named_image && (media_type(&js_string(node.get("type"))) || node.get("assetId").is_some()))
+    let film = node.get("type").and_then(Value::as_str) == Some(crate::material::FILM_TYPE);
+    (!named_image
+        && !film
+        && (media_type(&js_string(node.get("type"))) || node.get("assetId").is_some()))
         || node
             .get("children")
             .and_then(Value::as_array)
@@ -1272,6 +1278,18 @@ pub fn inspect_material<T: ReadTxn>(txn: &T) -> Result<Vec<InspectedBlock>, Edit
                     .map(crate::json::stringify)
                     .unwrap_or_default();
                 out.properties = props(vec![("block", printed)]);
+            }
+            if kind == crate::material::FILM_TYPE {
+                let mut fields = Map::new();
+                for key in ["fileId", "transparent", "hideControls"] {
+                    if let Some(value) = block.get(key) {
+                        fields.insert(key.to_owned(), value.clone());
+                    }
+                }
+                out.properties = props(vec![(
+                    "block",
+                    crate::json::stringify(&Value::Object(fields)),
+                )]);
             }
             // A Mermaid block's text is its source; its caption shows apart.
             if kind == "mermaid" {

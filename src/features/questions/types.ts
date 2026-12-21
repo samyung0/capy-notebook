@@ -114,6 +114,7 @@ export type QuestionBlock =
   | GraphBlock
   | TableBlock
   | ImageBlock
+  | { type: 'film'; fileId: string }
   | CanvasBlock;
 
 export {
@@ -514,6 +515,7 @@ export function blockWithoutBlanks(block: QuestionBlock): QuestionBlock {
   switch (block.type) {
     case 'text':
     case 'canvas':
+    case 'film':
       return block;
     case 'table': {
       const width = Math.max(0, ...block.rows.map((row) => row.length));

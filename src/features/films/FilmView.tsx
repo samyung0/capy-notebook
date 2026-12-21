@@ -11,9 +11,7 @@ import type { FilmDisplay } from '@/api/types';
 import { userToast } from '@/components/ui/userToast';
 import { FileError, FileLoading } from '@/features/files/FileStates';
 import { FilmPlaceholder } from '@/features/films/FilmPlaceholder';
-import { CannotShow } from '@/features/materials/CannotShow';
 import { m } from '@/i18n';
-import { cn } from '@/lib/cn';
 import { cacheSource, hashesTo, readCachedSource } from '@/lib/sourceCache';
 import { ThemeContext } from '@/theme/theme';
 import type { FilmMeta } from './cmv';
@@ -21,6 +19,7 @@ import { type Chapter, type FilmControl, videoControl } from './control';
 import { DrawnPlayer } from './drawnPlayer';
 import { loadEngine, loadNoteEngine, webGpuReady } from './engine';
 import { type FilmFit, FilmPlayer } from './FilmPlayer';
+import { FilmStillFallback } from './FilmStillFallback';
 import type { FilmReply, FilmRequest } from './film.worker';
 
 const WEBGPU_TOAST_KEY = 'capy-webgpu-toast';
@@ -117,7 +116,6 @@ export default function FilmView({
   const whole = useRef(false);
   const player = useRef<DrawnPlayer | null>(null);
   // its last picture while it rests and until it is drawn again
-  const [failedStill, setFailedStill] = useState<string>();
   const [poster, setPoster] = useState<string | null>(null);
   const [resting, setResting] = useState(false);
   // a play asked for while it rested (or before its player was up)
@@ -348,29 +346,15 @@ export default function FilmView({
   }, [meta, id]);
   const videoFilm = useMemo(() => video && videoControl(video), [video]);
 
-  if (embedded && state.phase === 'failed')
-    return <CannotShow label={m.film_cannot_show()} />;
-  if (embedded && state.phase === 'no-webgpu') {
-    if (!still || failedStill === still)
-      return <CannotShow label={m.files_film_webgpu_title()} />;
+  if (embedded && (state.phase === 'no-webgpu' || state.phase === 'failed')) {
+    const noGPU = state.phase === 'no-webgpu';
     return (
-      <figure
-        className={cn(
-          'flex flex-col items-center justify-center',
-          contain && 'size-full'
-        )}
-      >
-        <img
-          alt={name}
-          className="min-h-0 w-full object-contain"
-          draggable={false}
-          onError={() => setFailedStill(still)}
-          src={still}
-        />
-        <figcaption className="max-w-full text-center font-sans text-fg-muted text-xs">
-          {m.files_film_webgpu_still()}
-        </figcaption>
-      </figure>
+      <FilmStillFallback
+        contain={contain}
+        name={name}
+        noGPU={noGPU}
+        still={still}
+      />
     );
   }
   if (embedded && state.phase === 'loading')

@@ -30,7 +30,7 @@ lists to cover are in the central todo list). Decisions: `human/frontend/plate-e
   A note's `film` (Epo 2026-11-27) is a top-level void naming a film file by
   `fileId` (required). Its closed fields allow an optional resize `width` and
   the boolean overrides `transparent` and `hideControls`. It is a live link
-  the reader's access decides, never written by the agent
+  the reader's access decides. Agents use a `film` JSON fence with the file ID and optional display overrides. Quiz media uses `{type:"film",fileId}`
   ([films](films.md#in-notes-and-on-the-canvas)).
   Each face of a `flashcard` holds at most one fixed visual and no chart,
   plot or graph (Epo 2026-12-18): a picture (`image` on the front,

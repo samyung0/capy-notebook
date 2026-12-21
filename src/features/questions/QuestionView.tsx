@@ -2,6 +2,7 @@ import { Fragment, type ReactNode } from 'react';
 import { CategoryChart } from '@/components/charts/CategoryChart';
 import { PlotChart } from '@/components/charts/PlotChart';
 import { Icon } from '@/components/ui/Icon';
+import { CardFilm } from '@/features/flashcards/CardFilm';
 import {
   OpenModelButton,
   RemovedMedia,
@@ -93,6 +94,10 @@ export function QuestionBlockView({ block }: { block: QuestionBlock }) {
         <figure className="mx-auto w-fit max-w-[min(100%,36rem)]">
           <GraphView block={block} />
         </figure>
+      );
+    case 'film':
+      return (
+        <CardFilm className="mx-auto w-full max-w-xl" fileId={block.fileId} />
       );
     case 'image':
       if ('assetId' in block.image)

@@ -1,8 +1,12 @@
 # Notes
 
+Prefer Manim films over built-in graphs and charts for richer visuals such as animations or interactive diagrams. See get_guide films for the open-source exporter, upload steps and the `film` fence.
+
 A note is a document of blocks. fetch shows each top-level block as `[id] (type) text`, and what a block holds indented under it. Edits name blocks by these ids.
 
 ## What you can write
+
+- `(film)` plays an uploaded Manim film. Use a `film` fence with `{"fileId":"FILE_ID"}` (get_guide films).
 
 create_note, and edit_document's insert_markdown and replace_block, take markdown:
 
@@ -42,7 +46,7 @@ html: |
 
 People add blocks in the app that you cannot write. fetch shows them; remove_block removes any of them, media included, and replace_block replaces one with markdown.
 
-- `(canvas_board)`: a drawing board. `(video)`: an embedded video. `(film)`: a film. `(toc)`: a table of contents. `[media]` after a block's type marks one holding media, such as a video or a film. A mention of a person sits inline in text.
+- `(canvas_board)`: a drawing board. `(video)`: an embedded video. `(toc)`: a table of contents. `[media]` after a block's type marks one holding media, such as a video or a film. A mention of a person sits inline in text.
 - `(callout)` and `(column_group)` hold other blocks: fetch shows their text, with their images and audio indented under them.
 
 ## Editing

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/samyung0/capy-notebook/server/internal/materialdoc"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -42,7 +43,7 @@ func TestUndoEndpointWalksACreatedFilesChain(t *testing.T) {
 	}
 	created, _, err := st.CreateMaterialOperation(ctx, store.MaterialDraft{
 		ID: "mat_" + userID, ActorUserID: userID, WorkspaceID: ws.ID, Kind: "flashcards", Title: "Cells",
-		Cards: [][2]string{{"Cell", "Unit of life"}},
+		Cards: []materialdoc.Card{{Front: "Cell", Back: "Unit of life"}},
 	}, store.AgentOperation{ID: "op_" + userID, RequestHash: "c1", ActorUserID: userID, WorkspaceID: ws.ID})
 	if err != nil {
 		t.Fatal(err)
@@ -150,7 +151,7 @@ func TestUndoEndpointKeepsOneReceiptPerStep(t *testing.T) {
 	}
 	created, _, err := st.CreateMaterialOperation(ctx, store.MaterialDraft{
 		ID: "mat_" + userID, ActorUserID: userID, WorkspaceID: ws.ID, Kind: "flashcards", Title: "Cells",
-		Cards: [][2]string{{"Cell", "Unit of life"}},
+		Cards: []materialdoc.Card{{Front: "Cell", Back: "Unit of life"}},
 	}, store.AgentOperation{ID: "op_" + userID, RequestHash: "c1", ActorUserID: userID, WorkspaceID: ws.ID})
 	if err != nil {
 		t.Fatal(err)
@@ -269,7 +270,7 @@ func TestUndoEndpointSendsAnUnstoredStepToItsRoom(t *testing.T) {
 	}
 	created, _, err := st.CreateMaterialOperation(ctx, store.MaterialDraft{
 		ID: "mat_" + userID, ActorUserID: userID, WorkspaceID: ws.ID, Kind: "flashcards", Title: "Cells",
-		Cards: [][2]string{{"Cell", "Unit of life"}},
+		Cards: []materialdoc.Card{{Front: "Cell", Back: "Unit of life"}},
 	}, store.AgentOperation{ID: "op_" + userID, RequestHash: "c1", ActorUserID: userID, WorkspaceID: ws.ID})
 	if err != nil {
 		t.Fatal(err)

@@ -959,6 +959,16 @@ pub const EMBEDS: &[Embed] = &[
         question_media: false,
     },
     Embed {
+        kind: "film",
+        class: "value",
+        element: "film",
+        fence_lang: "film",
+        fence_body: "json",
+        materials: &[],
+        question_block: true,
+        question_media: true,
+    },
+    Embed {
         kind: "html_embed",
         class: "value",
         element: "html_embed",

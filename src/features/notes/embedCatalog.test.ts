@@ -25,6 +25,7 @@ const rich = question('rich-blocks');
 /** A fence body for each embed kind; a kind added to the catalog needs one. */
 const bodies: Record<string, string> = {
   chart: JSON.stringify(rich.stem[2]),
+  film: '{"fileId":"file_wave","transparent":true,"hideControls":false}',
   flashcards: 'cards:\n  - {front: Osmosis, back: Water across a membrane}',
   graph: JSON.stringify(rich.stem[1]),
   html_embed: 'caption: A slider\nhtml: |\n  <input type="range">',

@@ -4,7 +4,9 @@ import { EMBED_CATALOG } from '@/api/embeds.generated';
 import type { FlashcardContent, QuizBlock } from '@/features/materials/blocks';
 import {
   type CustomMaterialElement,
+  type FilmElement,
   type FlashcardsElement,
+  filmNode,
   flashcardsElementToCards,
   HTML_EMBED_MAX_BYTES,
   type HtmlEmbedElement,
@@ -55,6 +57,7 @@ export type CustomBlockElement =
   | FlashcardsElement
   | MermaidElement
   | MaterialRefElement
+  | FilmElement
   | HtmlEmbedElement
   | TableViewElement;
 
@@ -97,6 +100,28 @@ export function customBlockNode(
     const block = questionBlockSchema.parse(JSON.parse(code));
     if (block.type !== type) throw new Error('Invalid figure block.');
     return { block, children: [{ text: '' }], id: uid('block'), type };
+  }
+  if (type === 'film') {
+    const data: unknown = JSON.parse(code);
+    if (
+      !data ||
+      typeof data !== 'object' ||
+      !('fileId' in data) ||
+      typeof data.fileId !== 'string' ||
+      !data.fileId.trim()
+    )
+      throw new Error('A film needs a fileId.');
+    const film = filmNode(data.fileId);
+    for (const [key, value] of Object.entries(data)) {
+      if (key === 'fileId' || (key === 'type' && value === 'film')) continue;
+      if (
+        (key === 'hideControls' || key === 'transparent') &&
+        typeof value === 'boolean'
+      )
+        film[key] = value;
+      else throw new Error('Invalid film field: ' + key);
+    }
+    return film;
   }
   if (type === HTML_EMBED_LANG) return htmlEmbedFenceNode(code);
   if (type === MERMAID_KEY) return mermaidNode(code);
@@ -149,6 +174,12 @@ export function customBlockCode(element: CustomMaterialElement): string {
   }
   if (element.type === MERMAID_KEY) return element.source;
   if (element.type === MATERIAL_REF_KEY) return element.pending ?? '';
+  if (element.type === 'film')
+    return JSON.stringify({
+      fileId: element.fileId,
+      hideControls: element.hideControls,
+      transparent: element.transparent,
+    });
   if (element.type === 'html_embed')
     return YAML.stringify(
       element.caption

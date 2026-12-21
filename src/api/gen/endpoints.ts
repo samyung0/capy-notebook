@@ -9509,7 +9509,7 @@ export const getGetMaterialFilmUrl = (id: string,
 }
 
 /**
- * @summary Get a film a shared note or set links, for a signed-in reader who may view it
+ * @summary Get a film a shared material links, for a signed-in reader who may view it
  */
 export const getMaterialFilm = async (id: string,
     fileId: string, options?: RequestInit): Promise<getMaterialFilmResponse> => {
@@ -11758,6 +11758,58 @@ export const sharedCodingInputs = async (token: string,
 
   const data: sharedCodingInputsResponse['data'] = body ? JSON.parse(body) : {}
   return { data, status: res.status, headers: res.headers } as sharedCodingInputsResponse
+}
+
+
+
+export type getAnonymousQuizFilmResponse200 = {
+  data: AnonymousFilm
+  status: 200
+}
+
+export type getAnonymousQuizFilmResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getAnonymousQuizFilmResponseSuccess = (getAnonymousQuizFilmResponse200) & {
+  headers: Headers;
+};
+export type getAnonymousQuizFilmResponseError = (getAnonymousQuizFilmResponseDefault) & {
+  headers: Headers;
+};
+
+export type getAnonymousQuizFilmResponse = (getAnonymousQuizFilmResponseSuccess | getAnonymousQuizFilmResponseError)
+
+export const getGetAnonymousQuizFilmUrl = (token: string,
+    fileId: string,) => {
+
+
+
+
+  return `/api/public/quizzes/${token}/films/${fileId}`
+}
+
+/**
+ * @summary Get a film a shared quiz question links, owned by the quiz’s owner
+ */
+export const getAnonymousQuizFilm = async (token: string,
+    fileId: string, options?: RequestInit): Promise<getAnonymousQuizFilmResponse> => {
+
+  const res = await fetch(getGetAnonymousQuizFilmUrl(token,fileId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getAnonymousQuizFilmResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getAnonymousQuizFilmResponse
 }
 
 

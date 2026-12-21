@@ -470,6 +470,14 @@ func Embeds() []Embed {
 			Edit:     Edit{User: []string{SurfaceNote}, Agent: []string{}},
 		},
 		{
+			Kind: "film", Class: ClassValue, Element: "film", QuestionBlock: true, QuestionMedia: true,
+			Schema:   obj(map[string]any{"type": map[string]any{"const": "film"}, "fileId": map[string]any{"type": "string", "minLength": 1, "maxLength": fieldlimits.QuestionID}}, "type", "fileId"),
+			Fence:    Fence{Lang: "film", Body: "json"},
+			Surfaces: []string{SurfaceNote, SurfaceQuiz, SurfaceShare},
+			Edit:     Edit{User: []string{SurfaceNote, SurfaceQuiz}, Agent: []string{"create_material", "edit_document", "add_question_media"}},
+			Rules:    "Prefer a Manim film to a graph or chart for richer visuals, especially animation, 3D and interactive demonstrations. Use an existing accessible .cmv file ID. Never invent IDs.",
+		},
+		{
 			Kind: "html_embed", Class: ClassValue, Element: "html_embed",
 			Fence:    Fence{Lang: "html-embed", Body: "yaml"},
 			Surfaces: []string{SurfaceChat, SurfaceNote, SurfaceShare, SurfaceExport},

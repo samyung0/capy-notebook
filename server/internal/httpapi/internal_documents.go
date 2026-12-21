@@ -762,6 +762,10 @@ func (a *api) editAgentDocument(w http.ResponseWriter, r *http.Request, req inte
 			a.failDocument(w, err)
 			return
 		}
+		if err := a.checkAgentFilms(ctx, req.UserID, mt.WorkspaceID, nil, drafts, normalized...); err != nil {
+			a.failDocument(w, err)
+			return
+		}
 		// A write cannot say which of its sources went into which quiz or
 		// flashcards fence, so every fence's item records all of them (Epo
 		// 2026-10-10: over-credit), and the note keeps them only when the write
@@ -1150,6 +1154,8 @@ type rawCommand struct {
 	// 2026-12-18). The pipeline has checked each is the set's own image.
 	Image     json.RawMessage `json:"image"`
 	BackImage json.RawMessage `json:"back_image"`
+	Film      json.RawMessage `json:"film"`
+	BackFilm  json.RawMessage `json:"back_film"`
 	// Block and Remove are MCP's update_block (Epo 2026-12-05): the fields
 	// to change of a chart, plot, graph or table view, and the entries to
 	// remove by list. The collaboration server merges them into the block.
@@ -1158,9 +1164,9 @@ type rawCommand struct {
 	raw    json.RawMessage     `json:"-"`
 }
 
-// cardImage reads a card command's picture field (image or back_image): set
+// cardVisual reads a picture or film field: set
 // says it was sent, asset is "" for null.
-func (c rawCommand) cardImage(name string, raw json.RawMessage) (asset string, set bool, err error) {
+func (c rawCommand) cardVisual(name string, raw json.RawMessage) (asset string, set bool, err error) {
 	if len(raw) == 0 {
 		return "", false, nil
 	}
@@ -1168,7 +1174,7 @@ func (c rawCommand) cardImage(name string, raw json.RawMessage) (asset string, s
 		return "", true, nil
 	}
 	if err := json.Unmarshal(raw, &asset); err != nil || strings.TrimSpace(asset) == "" {
-		return "", false, refusal(agenttools.ErrInvalidInput, "%s: %s is an asset id or null", c.Type, name)
+		return "", false, refusal(agenttools.ErrInvalidInput, "%s: %s is an id or null", c.Type, name)
 	}
 	return asset, true, nil
 }
@@ -1277,13 +1283,24 @@ func normalizeMaterialCommands(kind string, raw []json.RawMessage, insertMarkdow
 			if err := check(deref(c.Front), deref(c.Back)); err != nil {
 				return nil, refusal(agenttools.ErrInvalidInput, "%s: %v", c.Type, err)
 			}
-			image, imageSet, err := c.cardImage("image", c.Image)
+			image, imageSet, err := c.cardVisual("image", c.Image)
 			if err != nil {
 				return nil, err
 			}
-			backImage, backImageSet, err := c.cardImage("back_image", c.BackImage)
+			backImage, backImageSet, err := c.cardVisual("back_image", c.BackImage)
 			if err != nil {
 				return nil, err
+			}
+			film, filmSet, err := c.cardVisual("film", c.Film)
+			if err != nil {
+				return nil, err
+			}
+			backFilm, backFilmSet, err := c.cardVisual("back_film", c.BackFilm)
+			if err != nil {
+				return nil, err
+			}
+			if image != "" && film != "" || backImage != "" && backFilm != "" {
+				return nil, refusal(agenttools.ErrInvalidInput, "a face holds one picture or film")
 			}
 			switch c.Type {
 			case "replace_card":
@@ -1298,8 +1315,13 @@ func normalizeMaterialCommands(kind string, raw []json.RawMessage, insertMarkdow
 				}
 				replace := map[string]any{"type": "replace_card", "cardId": c.CardID, "front": c.Front, "back": c.Back,
 					"expectedFront": c.ExpectedFront, "expectedBack": c.ExpectedBack}
-				// The room takes "" for no picture, and refuses one on a face
-				// holding a film.
+				// Missing keeps the visual, "" clears the named kind.
+				if filmSet {
+					replace["film"] = film
+				}
+				if backFilmSet {
+					replace["backFilm"] = backFilm
+				}
 				if imageSet {
 					replace["image"] = image
 				}
@@ -1312,6 +1334,12 @@ func normalizeMaterialCommands(kind string, raw []json.RawMessage, insertMarkdow
 				// so its cards chain in order and its result names them; the chat
 				// names none and the id is minted.
 				card := materialdoc.Card{ID: c.CardID, Front: deref(c.Front), Back: deref(c.Back)}
+				if film != "" {
+					card.Film = &materialdoc.CardFilm{FileID: film}
+				}
+				if backFilm != "" {
+					card.BackFilm = &materialdoc.CardFilm{FileID: backFilm}
+				}
 				if image != "" {
 					card.Image = &materialdoc.CardImage{AssetID: image}
 				}

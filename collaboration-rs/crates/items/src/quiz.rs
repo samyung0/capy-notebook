@@ -78,7 +78,9 @@ const CODING_PLAIN: &[&str] = &["language", "program"];
 /// The question block kinds a live quiz holds: the embed catalog's question
 /// blocks (chart, plot, graph) and the plain ones it does not list; a canvas
 /// in any but a solution.
-pub const BLOCK_TYPES: &[&str] = &["text", "table", "image", "chart", "plot", "graph", "canvas"];
+pub const BLOCK_TYPES: &[&str] = &[
+    "text", "table", "image", "film", "chart", "plot", "graph", "canvas",
+];
 /// Whole marks a marking item carries.
 const MAX_MARKS: f64 = q::QUESTION_MARKS_MAX;
 /// Whole marks a part carries: an open part's are its marking items' total,
@@ -231,6 +233,7 @@ fn read_block<T: ReadTxn>(txn: &T, map: &MapRef) -> Option<Value> {
                 }).collect::<Vec<_>>(),
             }))
         }
+        "film" => Some(json!({"type":"film","fileId":str_at(txn,map,"fileId")?})),
         "image" => {
             let mut block = json!({
                 "type": "image",
@@ -1244,6 +1247,7 @@ fn sync_block(txn: &mut TransactionMut, map: &MapRef, block: &Value) {
                 cells.remove(txn, &cell);
             }
         }
+        "film" => sync_plain(txn, map, "fileId", block.get("fileId").map(json_any)),
         "image" => {
             sync_plain(txn, map, "image", block.get("image").map(json_any));
             for field in ["width", "height"] {
@@ -2063,6 +2067,12 @@ fn block_shape(
             }
             tally.growth.over_cap = true;
             tally.value(content);
+        }
+        ([], Some("type")) if !canvas && one_of(content, &["film"]) => {
+            return refuse("a film in a solution");
+        }
+        ([], Some("fileId")) if canvas && a_string(content, q::QUESTION_ID_MAX) => {
+            tally.value(content)
         }
         ([], Some("type")) if one_of(content, BLOCK_TYPES) => tally.value(content),
         // A drawn canvas's board and picture, editor asset ids together, and

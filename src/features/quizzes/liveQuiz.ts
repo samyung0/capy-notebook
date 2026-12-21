@@ -120,6 +120,10 @@ function readBlock(entry: YMap): QuestionBlock | null | typeof UNREADABLE {
         type,
       };
     }
+    case 'film': {
+      const fileId = plain<string>(entry, 'fileId');
+      return fileId ? { fileId, type } : null;
+    }
     case 'image': {
       const attribution = plain<string>(entry, 'attribution');
       // An image without a description holds an empty text (optional).
@@ -732,6 +736,9 @@ function writeBlockFields(entry: YMap, block: QuestionBlock) {
     case 'table':
       setPlain(entry, 'header', block.header);
       writeTable(entry, block.rows);
+      return;
+    case 'film':
+      setPlain(entry, 'fileId', block.fileId);
       return;
     case 'image':
       setPlain(entry, 'image', block.image);

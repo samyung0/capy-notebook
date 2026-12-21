@@ -41,6 +41,7 @@ export function PublicFilmPlayer({
         embedded
         id={fileId}
         name={m.file_kind_film()}
+        still={link.thumbnailUrl}
         url={link.url}
       />
     </Suspense>

@@ -4,7 +4,7 @@ create_upload_link makes a link for one upload, good for 15 minutes, and a curl 
 
 ## Files
 
-With workspace_id (a workspace the user edits, with topic_id to file it in a topic) or `"none"` (the user's files outside workspaces), the upload is a file Capy processes for search: PDF, Word, PowerPoint, Excel, Markdown, text and code, images, audio and films (`.cmv`). list_files shows its processing status; retry_processing retries one whose processing failed. Processing is billed as an upload from the app is.
+With workspace_id (a workspace the user edits, with topic_id to file it in a topic) or `"none"` (the user's files outside workspaces), the upload is a file Capy processes for search: PDF, Word, PowerPoint, Excel, Markdown, text and code, images, audio and films (`.cmv`). Films are stored for playback without search indexing. See get_guide films for the open-source exporter. list_files shows its processing status; retry_processing retries one whose processing failed. Processing is billed as an upload from the app is.
 
 - An image file is PNG, JPEG, GIF or WebP of at most {{.SourcePixels}} pixels.
 - An audio file needs duration_seconds, measured from the local file (for example `ffprobe -v error -show_entries format=duration -of csv=p=0 <file>`), rounded up to whole seconds, at most two hours.

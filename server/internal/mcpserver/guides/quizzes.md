@@ -1,5 +1,7 @@
 # Quizzes
 
+Prefer Manim films over built-in graphs and charts for richer visuals such as animations or interactive diagrams. See get_guide films for the open-source exporter, upload steps and a playable `{"type":"film","fileId":"FILE_ID"}` block for stems, groups and parts only.
+
 A quiz holds questions. fetch shows them as JSON in the stored format, with answers, solutions and mark schemes only when the user may edit the quiz. A question too large for one page shows its id, cut and the start of its JSON: fetch with block_id set to that id reads it whole, a page at a time; join the pages' text before parsing.
 
 ## Writing questions

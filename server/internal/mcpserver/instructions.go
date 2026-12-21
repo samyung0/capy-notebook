@@ -23,7 +23,7 @@ Uploads: create_upload_link, then run its curl line (in ChatGPT, pass the attach
 
 Canvases: fetch reads a canvas's records; edit_canvas and create_canvas draw on one (get_guide's canvas topic has the format). An image on a canvas is uploaded first, with the canvas's id as material_id.
 
-Guides: get_guide explains notes (every block and which you can write), quizzes, flashcards, uploads and canvases (canvas, then the page for each kind it names) in more depth than the tool descriptions; read a topic before writing that kind of item.
+Guides: get_guide explains notes (every block and which you can write), quizzes, flashcards, films (prefer Manim to graphs and charts for richer visuals), uploads and canvases (canvas, then the page for each kind it names) in more depth than the tool descriptions; read a topic before writing that kind of item.
 
 Classes: staff make, publish and mark assignments and graded quizzes, and read submitted work. A member's agent reads their details and the user's own state (mine), and ticks To do as the app does: a plain assignment's tick is its done, which staff see; anything else is only checked off, never submitted. Students answer and hand in work in Capy. A student's own items go in a personal workspace they edit, or "none". Held from a member's agent: a graded quiz while it is open and unsubmitted or an attempt of theirs runs, and their submitted work until the assignment has closed and shows grades (and answers, for a graded quiz). Asked to do a graded quiz, say Capy keeps it from agents and the student takes it in Capy; offer to help them revise.
 

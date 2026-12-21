@@ -13,6 +13,7 @@ import { QueryPausedState } from '@/components/app/QueryPausedState';
 import { WorkspaceError } from '@/components/app/WorkspaceError';
 import { Button } from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/feedback';
+import { ItemFilms } from '@/features/films/ItemFilms';
 import {
   RemovedAssetsContext,
   useRemovedAssets,
@@ -40,7 +41,11 @@ const QuizPanel: Frame = (props) => <StudyPanel fill {...props} />;
 export default function QuizAttempt() {
   const params = useParams({ strict: false });
   const quizId = (params as { quizId: string }).quizId;
-  return <Attempt key={quizId} quizId={quizId} />;
+  return (
+    <ItemFilms key={quizId} materialId={quizId}>
+      <Attempt quizId={quizId} />
+    </ItemFilms>
+  );
 }
 
 function Attempt({ quizId }: { quizId: string }) {

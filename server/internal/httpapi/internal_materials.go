@@ -57,8 +57,10 @@ type internalMaterialReq struct {
 
 	Questions json.RawMessage `json:"questions"`
 	Cards     []struct {
-		Front string `json:"front"`
-		Back  string `json:"back"`
+		Front    string `json:"front"`
+		Back     string `json:"back"`
+		Film     string `json:"film,omitempty"`
+		BackFilm string `json:"backFilm,omitempty"`
 	} `json:"cards"`
 	Content string `json:"content"`
 	// Library attribution resolved by the retrieval service from the excerpt
@@ -367,7 +369,7 @@ func (a *api) createAgentMaterial(w http.ResponseWriter, r *http.Request, req in
 		}
 		topicID = &req.TopicID
 	}
-	cards := make([][2]string, 0, len(req.Cards))
+	cards := make([]materialdoc.Card, 0, len(req.Cards))
 	for i, c := range req.Cards {
 		if err := materialdoc.ValidateCardText(c.Front, c.Back); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{
@@ -375,7 +377,14 @@ func (a *api) createAgentMaterial(w http.ResponseWriter, r *http.Request, req in
 			})
 			return
 		}
-		cards = append(cards, [2]string{c.Front, c.Back})
+		card := materialdoc.Card{Front: c.Front, Back: c.Back}
+		if c.Film != "" {
+			card.Film = &materialdoc.CardFilm{FileID: c.Film}
+		}
+		if c.BackFilm != "" {
+			card.BackFilm = &materialdoc.CardFilm{FileID: c.BackFilm}
+		}
+		cards = append(cards, card)
 	}
 	content, embedded := req.Content, []store.EmbeddedDraft(nil)
 	var assets []store.AgentAsset
@@ -392,6 +401,10 @@ func (a *api) createAgentMaterial(w http.ResponseWriter, r *http.Request, req in
 		figures = newAgentFigures(actor.messageID, actor.callID, req.Figures)
 		var ok bool
 		if content, embedded, ok = a.convertAgentNote(w, r, req, actor, figures); !ok {
+			return
+		}
+		if err := a.checkAgentFilms(ctx, req.UserID, req.WorkspaceID, nil, embedded, json.RawMessage(content)); err != nil {
+			a.failDocument(w, err)
 			return
 		}
 		// A note always has text beside its fences and cannot say which
@@ -413,6 +426,9 @@ func (a *api) createAgentMaterial(w http.ResponseWriter, r *http.Request, req in
 				return
 			}
 		}
+	} else if err := a.checkAgentFilms(ctx, req.UserID, req.WorkspaceID, cards, nil, req.Questions); err != nil {
+		a.failDocument(w, err)
+		return
 	}
 	op, created, err := a.s.CreateMaterialOperation(ctx, store.MaterialDraft{
 		ID: store.ChatMaterialID(actor.messageID, actor.callID), ActorUserID: req.UserID,

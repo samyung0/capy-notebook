@@ -292,7 +292,7 @@ same reason. The stored answer value stays `{"drawing": id}`, as do the
 
 Teachers may paste an editable copy from a readable canvas into a question
 or drawn sample (Epo 2026-12-13). The picker lists omissions before applying
-a single undoable edit. Samples allow no new pictures. Both omit live film
+a single undoable edit. Samples allow no new pictures. Quiz question stems, groups and part blocks can show a playable Manim film by file ID. Question banks, solutions and learner answers exclude films. Both types of drawing board omit live film
 cards, including video films. Students have no picker. See **Use existing
 canvas** in [the editor guide](frontend/plate-editor.md).
 

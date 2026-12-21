@@ -1629,7 +1629,7 @@ type MaterialDraft struct {
 	Questions    json.RawMessage
 	TimeLimitMin *int
 	// Flashcards, as front/back pairs; ids are minted here.
-	Cards [][2]string
+	Cards []materialdoc.Card
 	// Mindmap and diagram markdown (a mermaid block), or a note's document.
 	Content string
 	// Blank is a note an agent sent without content, stored as the blank note
@@ -1698,7 +1698,8 @@ func (d MaterialDraft) material() (Material, error) {
 		}
 		cards := make([]materialdoc.Card, len(d.Cards))
 		for i, card := range d.Cards {
-			cards[i] = materialdoc.Card{ID: uid("c"), Front: card[0], Back: card[1]}
+			card.ID = uid("c")
+			cards[i] = card
 		}
 		content, err := materialdoc.FlashcardsDocument(cards)
 		if err != nil {

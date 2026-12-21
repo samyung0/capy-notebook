@@ -297,3 +297,38 @@ func filmNote(t *testing.T, th thumbnailHarness, ws, carded string, blocks ...st
 	}
 	return note.ID, set.ID
 }
+
+func TestSharedQuizFilms(t *testing.T) {
+	ctx := t.Context()
+	th := openThumbnailHarnessWith(t, blob.NewServedMemory())
+	own, other, unlinked := uploadFilm(t, th, "u_owner"), uploadFilm(t, th, "u_other"), uploadFilm(t, th, "u_owner")
+	if _, err := th.st.Pool().Exec(ctx, "UPDATE files SET thumbnail_key='thumbs/' || id || '/first.webp' WHERE id=$1", own); err != nil {
+		t.Fatal(err)
+	}
+	var workspace string
+	if err := th.st.Pool().QueryRow(ctx, "SELECT workspace_id FROM files WHERE id=$1", own).Scan(&workspace); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]bool{own: true, other: false} {
+		if ok, err := th.st.CanLinkFilms(ctx, "u_owner", workspace, []string{id}); err != nil || ok != want {
+			t.Fatalf("CanLinkFilms %s: %t %v", id, ok, err)
+		}
+	}
+	content, err := materialdoc.QuizDocument(json.RawMessage(`[{"id":"q1","stem":[{"type":"film","fileId":"`+own+`"}],"parts":[{"id":"q1:part:1","blocks":[{"type":"text","text":"True?"},{"type":"film","fileId":"`+other+`"}],"answer":{"type":"boolean","correct":true},"marks":1,"solution":[]}],"layout":"paper","labels":"letters"}]`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	quiz, err := th.st.CreateMaterial(ctx, store.Material{CreatedBy: "u_owner", Kind: "quiz", Title: "Waves", Content: content, Privacy: store.PrivacyLink})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = th.st.Pool().Exec(context.Background(), "DELETE FROM materials WHERE id=$1", quiz.ID) })
+	token := store.ShareToken(nil, quiz.ID)
+	raw := readSharedFilm(t, th, "/api/public/quizzes/"+token+"/films/"+own, http.StatusOK)
+	var link httpapi.AnonymousFilm
+	if err := json.Unmarshal(raw, &link); err != nil || link.URL == "" || link.ThumbnailURL == nil || *link.ThumbnailURL == "" {
+		t.Fatalf("film link: %s (%v)", raw, err)
+	}
+	readSharedFilm(t, th, "/api/public/quizzes/"+token+"/films/"+unlinked, http.StatusNotFound)
+	readSharedFilm(t, th, "/api/public/quizzes/"+token+"/films/"+other, http.StatusNotFound)
+}

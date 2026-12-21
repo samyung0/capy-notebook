@@ -13,6 +13,7 @@ import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import type { FilmForm } from './cmv';
 import { originalDisplay } from './FilmSettings';
+import { FilmStillFallback } from './FilmStillFallback';
 import { useItemFilmRead } from './ItemFilms';
 
 const FilmView = lazy(() => import('./FilmView'));
@@ -93,6 +94,16 @@ export function FilmEmbed({
         ) : (
           loading
         )
+      ) : linkFailed &&
+        readable &&
+        !unreadable &&
+        !file.lostAccess &&
+        file.thumbnailUrl ? (
+        <FilmStillFallback
+          contain={contain}
+          name={file.name}
+          still={file.thumbnailUrl}
+        />
       ) : gone ? (
         <CannotShow label={m.film_cannot_show()} />
       ) : near && !reading && links ? (

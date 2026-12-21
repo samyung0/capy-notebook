@@ -61,6 +61,27 @@ it('shows a saved frame without WebGPU and explains a missing or expired still',
     expect(host.textContent).toBe(m.files_film_webgpu_title());
     await show('/fresh.webp');
     expect(host.querySelector('img')?.getAttribute('src')).toBe('/fresh.webp');
+    vi.stubGlobal(
+      'Worker',
+      class extends DrawnFilmWorker {
+        postMessage() {
+          this.dispatchEvent(new Event('error'));
+        }
+      }
+    );
+    await act(async () =>
+      root.render(
+        <FilmView
+          embedded
+          id="failed"
+          name="Circle"
+          still="/circle.webp"
+          url="/missing.cmv"
+        />
+      )
+    );
+    expect(host.querySelector('img')?.getAttribute('src')).toBe('/circle.webp');
+    expect(host.textContent).toBe(m.film_playback_still());
   } finally {
     await act(async () => root.unmount());
   }

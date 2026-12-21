@@ -57,6 +57,16 @@ export const anonymousFlashcardFilm = (
     { signal }
   );
 
+export const anonymousQuizFilm = (
+  token: string,
+  fileId: string,
+  signal: AbortSignal
+) =>
+  publicJson<AnonymousFilm>(
+    `/api/public/quizzes/${encodeURIComponent(token)}/films/${encodeURIComponent(fileId)}`,
+    { signal }
+  );
+
 /** The image URL a signed-out page renders for one of a quiz's assets. */
 export const anonymousAssetUrl = (token: string, assetId: string) =>
   `/p/quizzes/${token}/assets/${assetId}`;

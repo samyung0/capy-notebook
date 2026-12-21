@@ -1,5 +1,5 @@
 {
-  "version": 50,
+  "version": 51,
   "operations": [
     "source.read",
     "material.read",
@@ -905,6 +905,16 @@
                   "maxLength": 1000,
                   "type": "string"
                 },
+                "backFilm": {
+                  "description": "Back film file ID.",
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "film": {
+                  "description": "Front film file ID.",
+                  "minLength": 1,
+                  "type": "string"
+                },
                 "front": {
                   "maxLength": 200,
                   "type": "string"
@@ -980,7 +990,7 @@
       "retention": "full",
       "mcp": {
         "name": "create_note",
-        "description": "Create a new note from markdown, in a workspace the user edits (filed in topic_id when given) or outside workspaces with workspace_id \"none\". Change an existing note with edit_document; a quiz or flashcard set of its own is save_questions or save_flashcards. Markdown, with $math$ and ```mermaid fences for diagrams. A note may also hold ```chart fences comparing labelled categories, JSON {\"type\": \"chart\", \"kind\": \"bar\"|\"hbar\"|\"line\"|\"area\"|\"pie\"|\"stacked\", \"title\", \"labels\": [...], \"series\": [{\"name\", \"values\": one number per label}]} with any unit in the title; ```plot fences for numbers against numbers: curves of a quantity along a numeric axis (a membrane potential over time, a titration curve) or a scatter of points, JSON {\"type\": \"plot\", \"kind\"?: \"line\"|\"scatter\" (default line), \"title\", \"xTitle\", \"yTitle\" (axis names with units), \"series\": 1 to 4 [{\"name\", \"points\": [[x, y], ...] in x order for a line, 2 to 60 (1 or more for a scatter)}], \"lines\"?: [{\"axis\": \"x\"|\"y\", \"value\", \"label\"?}] dashed reference lines, \"marks\"?: [{\"x\", \"y\", \"label\"}] labelled points}; ```graph fences (a coordinate plane of formula rows, points and what is built on them; get_guide's notes topic gives their JSON), ```table-view fences (records shown as a table or kanban board; their JSON is in the same topic), ```quiz fences (a YAML or JSON `questions:` list, each question in the stored format fetch returns for a quiz) and ```flashcards fences (a `cards:` list of `front` and `back`), each becoming a quiz or flashcard set embedded in the note. An image or audio clip uploaded to the note (create_upload_link with its material_id) is placed with ![caption](asset:\u003casset id\u003e), the id its PUT answered (title \"small\" for an image at half width); any other image becomes a link. For interactive HTML use a ```html-embed fence with YAML caption and html. Read get_guide notes for the sandbox rules and example. A new note has no images yet: create it, upload each image with create_upload_link and the note's id as material_id, then place it with edit_document. Returns the note's id and the ids of its top-level blocks, which edit_document and fetch name (block_ids_cut: true when they are too many for one result; fetch lists them all).",
+        "description": "Create a new note from markdown, in a workspace the user edits (filed in topic_id when given) or outside workspaces with workspace_id \"none\". Change an existing note with edit_document; a quiz or flashcard set of its own is save_questions or save_flashcards. Markdown, with $math$ and ```mermaid fences for diagrams. A note may also hold ```chart fences comparing labelled categories, JSON {\"type\": \"chart\", \"kind\": \"bar\"|\"hbar\"|\"line\"|\"area\"|\"pie\"|\"stacked\", \"title\", \"labels\": [...], \"series\": [{\"name\", \"values\": one number per label}]} with any unit in the title; ```plot fences for numbers against numbers: curves of a quantity along a numeric axis (a membrane potential over time, a titration curve) or a scatter of points, JSON {\"type\": \"plot\", \"kind\"?: \"line\"|\"scatter\" (default line), \"title\", \"xTitle\", \"yTitle\" (axis names with units), \"series\": 1 to 4 [{\"name\", \"points\": [[x, y], ...] in x order for a line, 2 to 60 (1 or more for a scatter)}], \"lines\"?: [{\"axis\": \"x\"|\"y\", \"value\", \"label\"?}] dashed reference lines, \"marks\"?: [{\"x\", \"y\", \"label\"}] labelled points}; ```graph fences (a coordinate plane of formula rows, points and what is built on them; get_guide's notes topic gives their JSON), ```table-view fences (records shown as a table or kanban board; their JSON is in the same topic), ```quiz fences (a YAML or JSON `questions:` list, each question in the stored format fetch returns for a quiz) and ```flashcards fences (a `cards:` list of `front` and `back`), each becoming a quiz or flashcard set embedded in the note. An image or audio clip uploaded to the note (create_upload_link with its material_id) is placed with ![caption](asset:\u003casset id\u003e), the id its PUT answered (title \"small\" for an image at half width); any other image becomes a link. Prefer Manim films to charts and graphs for richer visuals. See get_guide films for export and ```film fences. For interactive HTML use a ```html-embed fence with YAML caption and html. Read get_guide notes for the sandbox rules and example. A new note has no images yet: create it, upload each image with create_upload_link and the note's id as material_id, then place it with edit_document. Returns the note's id and the ids of its top-level blocks, which edit_document and fetch name (block_ids_cut: true when they are too many for one result; fetch lists them all).",
         "inputSchema": {
           "additionalProperties": false,
           "properties": {
@@ -1174,7 +1184,7 @@
     {
       "name": "add_question_media",
       "version": 1,
-      "description": "Add a chart, a plot or a library figure to one quiz question, shown after its text. A figure is one read_library or search_images listed: {\"type\": \"figure\", \"id\": \"\u003cfigure id\u003e\", \"caption\": \"what it shows\"}; the question shows it with its printed credit and the quiz credits its book. Example: {\"quiz_id\": \"mat_1\", \"question_id\": \"q_3f9a1c2b7e\", \"media\": {\"type\": \"plot\", \"title\": \"Action potential\", \"xTitle\": \"Time (ms)\", \"yTitle\": \"Membrane potential (mV)\", \"series\": [{\"name\": \"Vm\", \"points\": [[0, -70], [1, 30], [2, -80], [4, -70]]}]}}",
+      "description": "Add a Manim film, chart, plot or library figure to one quiz question, shown after its text. A figure is one read_library or search_images listed: {\"type\": \"figure\", \"id\": \"\u003cfigure id\u003e\", \"caption\": \"what it shows\"}; the question shows it with its printed credit and the quiz credits its book. Example: {\"quiz_id\": \"mat_1\", \"question_id\": \"q_3f9a1c2b7e\", \"media\": {\"type\": \"plot\", \"title\": \"Action potential\", \"xTitle\": \"Time (ms)\", \"yTitle\": \"Membrane potential (mV)\", \"series\": [{\"name\": \"Vm\", \"points\": [[0, -70], [1, 30], [2, -80], [4, -70]]}]}}",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -1189,7 +1199,7 @@
           },
           "media": {
             "additionalProperties": true,
-            "description": "A note's chart or plot fence JSON, or a library figure.",
+            "description": "For richer visuals prefer a Manim film {type: film, fileId: the uploaded file ID}. Also accepts chart or plot JSON or a library figure.",
             "type": "object"
           },
           "question_id": {
@@ -1589,6 +1599,14 @@
                       "maxLength": 1000,
                       "type": "string"
                     },
+                    "back_film": {
+                      "description": "Back film file ID, null clears it.",
+                      "minLength": 1,
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
                     "card_id": {
                       "description": "A side left out stays as it is.",
                       "minLength": 1,
@@ -1603,6 +1621,14 @@
                       "description": "The card's front as inspect_document shows it; required with front.",
                       "maxLength": 200000,
                       "type": "string"
+                    },
+                    "film": {
+                      "description": "Front film file ID, null clears it.",
+                      "minLength": 1,
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "front": {
                       "maxLength": 200,
@@ -1629,6 +1655,16 @@
                     },
                     "back": {
                       "maxLength": 1000,
+                      "type": "string"
+                    },
+                    "back_film": {
+                      "description": "Back film file ID.",
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "film": {
+                      "description": "Front film file ID.",
+                      "minLength": 1,
                       "type": "string"
                     },
                     "front": {
@@ -2129,7 +2165,7 @@
     {
       "name": "save_questions",
       "version": 1,
-      "description": "Write quiz or question bank questions: create a quiz, add and replace questions of one (a graded quiz's own quiz too, whose changes reach members when it is published or republished), or add and replace questions of a bank. Without quiz_id it creates a quiz titled title in a workspace the user edits (filed in topic_id when given) or outside workspaces with workspace_id \"none\"; a new quiz starts hidden from the workspace's members until update_item shows it. With quiz_id, a question whose id is one of the quiz's replaces that question in place, and every other question is added with a new id, after after_question_id or at the end. edit_document removes questions. Questions are in the stored format fetch returns for a quiz: {id, stem: blocks, parts: 1 to 7 parts, layout: paper or split, labels: letters or numbers, groups (optional)}; a new question's id is Capy's (give any, or one of the quiz's to replace it). The stem is text shared by every part, often empty; each part's blocks hold its own question. groups: [{id, blocks}] is text shared by some parts only (such as the data parts b(i) and b(ii) use): each such part names the group's id in group, a group's parts sit next to each other, and a group has at least one part and no answer or marks. layout paper is the usual one (split is the app's Split view). A part: {id (give any for an added question, whose parts get Capy's ids; a replaced question (in a quiz) keeps the part ids sent, which no other question of the quiz may use), blocks (at least one), answer, marks (whole, 1 to 20), solution: blocks, group (optional)}; an open or canvas part adds markscheme: [{text, marks (whole)}], adding up to its marks, and no other part has one. Blocks: {type: \"text\", text} with $LaTeX$, **bold**, *italic* and __underline__; {type: \"table\", header: true or false, rows: [[cell]]}; {type: \"image\", image: {assetId}, width, height (pixels), description}; a chart, plot or graph block is the JSON a note's ```chart, ```plot or ```graph fence holds (get_guide's notes topic); {type: \"canvas\"} is a drawing board to answer on, at most one in the stem, a group or a part (none in a solution) and 4 in a question; draw on it takes the ops edit_canvas takes, which Capy draws and stores with the question (get_guide's question-canvases topic). An answer is {type, …}: mcq {options (2 or more), correct: [option indexes from 0], multiple: true for checkboxes}; boolean {correct}; short {accepted: [answers], unit for a quantity}; open {accepted: [] or [one sample answer]}; matching {options, pairs: [{left, right: option index}]}; ordering {items, in the right order}; gaps {accepted: one list per gap, the part's text numbering them (1) ______, (2) ______}; canvas {} (answered by drawing in a canvas block among the part's own blocks) or {shared: true} (drawn in the canvas block of the stem, or of the part's group); coding {language: javascript, typescript, python or java (class Solution with public static String solve(String input)), starter: code defining solve(input) returning a string, samples: [{input, expected}], hidden: [{input, expected}], reference?: private sample solution string, program?: true (a whole program instead of solve: it reads input on standard input and its printed output is compared, ignoring space ending a line and line breaks ending the output; JavaScript and TypeScript get Node's require, process and readline, Java is class Main with main)}. Give 1 to 20 cases in each list, strings up to 2048 characters for input and expected and 16384 for starter. For a coding assignment keep the source quiz hidden and use save_assignment with kind graded_quiz. An image block names an image of this quiz (create_upload_link with the quiz's material_id uploads one), so a new quiz takes its images in a second call. Returns the quiz's id and each question's id and part ids in the order sent. With bank_id instead (a bank the user edits, from browse_bank; no quiz_id, title, workspace_id, topic_id or after_question_id): a question whose id is one of the bank's replaces it, and every other is added with a new id. A bank has no order, and a replaced bank question keeps the part ids sent. A question may carry tags (at most 10, no commas): an added question's are its tags, none when left out; a replaced question takes the tags given ([] clears them) and keeps its tags when they are left out. An image block may name any image the user can open (a quiz's, a note's, another bank's), which is copied into the bank and counts against the user's storage; one Capy cannot copy (the user cannot open it, it is unfinished, or it is over their plan's image size) is left out and named in images_dropped. Bank questions are saved one at a time: when one is refused, those before it stay saved and the result says which. save_bank removes a bank's questions. To put bank questions into a quiz, use copy_bank_questions, which copies their images too: with quiz_id this tool refuses a browse_bank row's tags and dates and the bank's images.",
+      "description": "Write quiz or question bank questions: create a quiz, add and replace questions of one (a graded quiz's own quiz too, whose changes reach members when it is published or republished), or add and replace questions of a bank. Without quiz_id it creates a quiz titled title in a workspace the user edits (filed in topic_id when given) or outside workspaces with workspace_id \"none\"; a new quiz starts hidden from the workspace's members until update_item shows it. With quiz_id, a question whose id is one of the quiz's replaces that question in place, and every other question is added with a new id, after after_question_id or at the end. edit_document removes questions. Questions are in the stored format fetch returns for a quiz: {id, stem: blocks, parts: 1 to 7 parts, layout: paper or split, labels: letters or numbers, groups (optional)}; a new question's id is Capy's (give any, or one of the quiz's to replace it). The stem is text shared by every part, often empty; each part's blocks hold its own question. groups: [{id, blocks}] is text shared by some parts only (such as the data parts b(i) and b(ii) use): each such part names the group's id in group, a group's parts sit next to each other, and a group has at least one part and no answer or marks. layout paper is the usual one (split is the app's Split view). A part: {id (give any for an added question, whose parts get Capy's ids; a replaced question (in a quiz) keeps the part ids sent, which no other question of the quiz may use), blocks (at least one), answer, marks (whole, 1 to 20), solution: blocks, group (optional)}; an open or canvas part adds markscheme: [{text, marks (whole)}], adding up to its marks, and no other part has one. Blocks: {type: \"text\", text} with $LaTeX$, **bold**, *italic* and __underline__; {type: \"table\", header: true or false, rows: [[cell]]}; {type: \"image\", image: {assetId}, width, height (pixels), description}; prefer a Manim film {type: \"film\", fileId} for richer visuals in quiz stems, groups and part blocks only (get_guide films). A chart, plot or graph block is the JSON a note's ```chart, ```plot or ```graph fence holds (get_guide's notes topic); {type: \"canvas\"} is a drawing board to answer on, at most one in the stem, a group or a part (none in a solution) and 4 in a question; draw on it takes the ops edit_canvas takes, which Capy draws and stores with the question (get_guide's question-canvases topic). An answer is {type, …}: mcq {options (2 or more), correct: [option indexes from 0], multiple: true for checkboxes}; boolean {correct}; short {accepted: [answers], unit for a quantity}; open {accepted: [] or [one sample answer]}; matching {options, pairs: [{left, right: option index}]}; ordering {items, in the right order}; gaps {accepted: one list per gap, the part's text numbering them (1) ______, (2) ______}; canvas {} (answered by drawing in a canvas block among the part's own blocks) or {shared: true} (drawn in the canvas block of the stem, or of the part's group); coding {language: javascript, typescript, python or java (class Solution with public static String solve(String input)), starter: code defining solve(input) returning a string, samples: [{input, expected}], hidden: [{input, expected}], reference?: private sample solution string, program?: true (a whole program instead of solve: it reads input on standard input and its printed output is compared, ignoring space ending a line and line breaks ending the output; JavaScript and TypeScript get Node's require, process and readline, Java is class Main with main)}. Give 1 to 20 cases in each list, strings up to 2048 characters for input and expected and 16384 for starter. For a coding assignment keep the source quiz hidden and use save_assignment with kind graded_quiz. An image block names an image of this quiz (create_upload_link with the quiz's material_id uploads one), so a new quiz takes its images in a second call. Returns the quiz's id and each question's id and part ids in the order sent. With bank_id instead (a bank the user edits, from browse_bank; no quiz_id, title, workspace_id, topic_id or after_question_id): a question whose id is one of the bank's replaces it, and every other is added with a new id. A bank has no order, and a replaced bank question keeps the part ids sent. A question may carry tags (at most 10, no commas): an added question's are its tags, none when left out; a replaced question takes the tags given ([] clears them) and keeps its tags when they are left out. An image block may name any image the user can open (a quiz's, a note's, another bank's), which is copied into the bank and counts against the user's storage; one Capy cannot copy (the user cannot open it, it is unfinished, or it is over their plan's image size) is left out and named in images_dropped. Bank questions are saved one at a time: when one is refused, those before it stay saved and the result says which. save_bank removes a bank's questions. To put bank questions into a quiz, use copy_bank_questions, which copies their images too: with quiz_id this tool refuses a browse_bank row's tags and dates and the bank's images.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -2203,7 +2239,7 @@
     {
       "name": "save_flashcards",
       "version": 1,
-      "description": "Write flashcards: create a set, or add and replace cards of one. Without set_id it creates a set titled title in a workspace the user edits (filed in topic_id when given) or outside workspaces with workspace_id \"none\". With set_id, a card whose id is one of the set's replaces that card's front and back in place, and every other card is added at the end. Each face may show one image (image on the front, backImage on the back): a new set has none, so create it, upload each image with create_upload_link and the set's id, then add or replace the cards. A face may instead show a film, which only the app adds or removes: an image is refused on a face showing a film, and a replaced card keeps its films. edit_document removes cards. Returns the set's id, and with set_id each card's id in the order sent; fetch lists every card with its id, its images (image, backImage) and its films' file ids (film, backFilm).",
+      "description": "Write flashcards: create a set, or add and replace cards of one. Without set_id it creates a set titled title in a workspace the user edits (filed in topic_id when given) or outside workspaces with workspace_id \"none\". With set_id, a card whose id is one of the set's replaces that card's front and back in place, and every other card is added at the end. Each face may show one image (image on the front, backImage on the back): a new set has none, so create it, upload each image with create_upload_link and the set's id, then add or replace the cards. A face may instead show a film, linked by film or backFilm. Omit a visual to keep it or clear it with null before switching kinds. See get_guide films. edit_document removes cards. Returns the set's id, and with set_id each card's id in the order sent; fetch lists every card with its id, its images (image, backImage) and its films' file ids (film, backFilm).",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -2216,8 +2252,24 @@
                   "minLength": 1,
                   "type": "string"
                 },
+                "backFilm": {
+                  "description": "Back Manim film file ID, as film for the front.",
+                  "minLength": 1,
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "backImage": {
                   "description": "The one image shown on the card's back under its text, as image is for the front. Refused while the back shows a film.",
+                  "minLength": 1,
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "film": {
+                  "description": "Front Manim film file ID from list_files. Null removes it, omitted keeps it.",
                   "minLength": 1,
                   "type": [
                     "string",
@@ -2302,7 +2354,7 @@
     }
   ],
   "formats": {
-    "note": "Markdown. A note may also hold, where they help an idea: ```chart fences comparing labelled categories, JSON {\"type\": \"chart\", \"kind\": \"bar\"|\"hbar\"|\"line\"|\"area\"|\"pie\"|\"stacked\", \"title\", \"labels\": [...], \"series\": [{\"name\", \"values\": one number per label}]} with any unit in the title; ```plot fences for numbers against numbers: curves of a quantity along a numeric axis (a membrane potential over time, a titration curve) or a scatter of points, JSON {\"type\": \"plot\", \"kind\"?: \"line\"|\"scatter\" (default line), \"title\", \"xTitle\", \"yTitle\" (axis names with units), \"series\": 1 to 4 [{\"name\", \"points\": [[x, y], ...] in x order for a line, 2 to 60 (1 or more for a scatter)}], \"lines\"?: [{\"axis\": \"x\"|\"y\", \"value\", \"label\"?}] dashed reference lines, \"marks\"?: [{\"x\", \"y\", \"label\"}] labelled points}; ```quiz fences (YAML `questions:` list, each a question as add_questions takes it) and ```flashcards fences (YAML `cards:` list of `front`/`back`), each a knowledge check sized and placed as the study preferences say; and ```html-embed fences for an interactive (YAML: a quoted `caption`, `html: |`), at most 10 per note. The html is one small snippet under 64 KB: inline CSS and script; a library may load (script src, stylesheet link or module import) only from https://cdnjs.cloudflare.com, https://cdn.jsdelivr.net, https://esm.sh or https://unpkg.com at an exact version, and nothing else reaches the network (no other src or href, no fetch, no navigating the page); colours only from the provided variables --bg, --fg, --muted, --accent and --border so it follows the light and dark theme, height fitting its content with no vh or vw units. The frame already gives the body the page's font (--font), text colour, no margin and a transparent background, and form controls the accent colour, so style only what differs. Use an interactive only where moving something teaches more than a still picture."
+    "note": "Markdown. A note may also hold, where they help an idea: ```chart fences comparing labelled categories, JSON {\"type\": \"chart\", \"kind\": \"bar\"|\"hbar\"|\"line\"|\"area\"|\"pie\"|\"stacked\", \"title\", \"labels\": [...], \"series\": [{\"name\", \"values\": one number per label}]} with any unit in the title; ```plot fences for numbers against numbers: curves of a quantity along a numeric axis (a membrane potential over time, a titration curve) or a scatter of points, JSON {\"type\": \"plot\", \"kind\"?: \"line\"|\"scatter\" (default line), \"title\", \"xTitle\", \"yTitle\" (axis names with units), \"series\": 1 to 4 [{\"name\", \"points\": [[x, y], ...] in x order for a line, 2 to 60 (1 or more for a scatter)}], \"lines\"?: [{\"axis\": \"x\"|\"y\", \"value\", \"label\"?}] dashed reference lines, \"marks\"?: [{\"x\", \"y\", \"label\"}] labelled points}; ```quiz fences (YAML `questions:` list, each a question as add_questions takes it) and Prefer a Manim film to a graph or chart for richer visuals, especially animation, 3D and interactive demonstrations. Use an existing accessible .cmv file ID. Never invent IDs. Use a ```film fence containing JSON with fileId and optional booleans transparent and hideControls. ```flashcards fences (YAML `cards:` list of `front`/`back`), each a knowledge check sized and placed as the study preferences say; and ```html-embed fences for an interactive (YAML: a quoted `caption`, `html: |`), at most 10 per note. The html is one small snippet under 64 KB: inline CSS and script; a library may load (script src, stylesheet link or module import) only from https://cdnjs.cloudflare.com, https://cdn.jsdelivr.net, https://esm.sh or https://unpkg.com at an exact version, and nothing else reaches the network (no other src or href, no fetch, no navigating the page); colours only from the provided variables --bg, --fg, --muted, --accent and --border so it follows the light and dark theme, height fitting its content with no vh or vw units. The frame already gives the body the page's font (--font), text colour, no margin and a transparent background, and form controls the accent colour, so style only what differs. Use an interactive only where moving something teaches more than a still picture."
   },
   "mediaBlocks": {
     "chart": {
@@ -2385,6 +2437,24 @@
         "title",
         "labels",
         "series"
+      ],
+      "type": "object"
+    },
+    "film": {
+      "additionalProperties": false,
+      "properties": {
+        "fileId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        },
+        "type": {
+          "const": "film"
+        }
+      },
+      "required": [
+        "type",
+        "fileId"
       ],
       "type": "object"
     },

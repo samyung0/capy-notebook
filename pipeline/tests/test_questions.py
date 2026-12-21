@@ -447,6 +447,20 @@ async def test_media_goes_after_the_question_text(monkeypatch):
         "plot",
     ]
 
+    film = {"type": "film", "fileId": "f_wave"}
+    linked = await tools.write_media(
+        {
+            "quiz_id": "mat_q",
+            "question_id": "q_1",
+            "media": film,
+            "_tool_call_id": "movie",
+        },
+        ctx,
+        store,
+    )
+    assert linked.outcome == "succeeded", linked.text()
+    assert written[-1][1][0]["question"]["parts"][0]["blocks"][-1] == film
+
     # A line needs two points; a scatter takes one.
     point = {**PLOT, "series": [{"name": "Vm", "points": [[0, -70]]}]}
     one = await tools.write_media(
@@ -522,7 +536,7 @@ async def test_media_goes_after_the_question_text(monkeypatch):
     )
     assert refused.refused
     assert refused.detail.splitlines() == [
-        '- media.type: expected "chart", "plot" or "figure"; sent "image"',
+        '- media.type: expected "film", "chart", "plot" or "figure"; sent "image"',
         '- question_id: expected a question id of this quiz (q_1); sent "q_9"',
     ]
 

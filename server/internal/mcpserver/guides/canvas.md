@@ -1,5 +1,7 @@
 # Canvases
 
+Prefer Manim films over built-in graphs and charts for richer visuals such as animations or interactive diagrams. See get_guide films for the open-source exporter, upload steps and workspace material cards.
+
 ## Choose the construction before adding records
 
 | On the exam paper | Use | Check after drawing |

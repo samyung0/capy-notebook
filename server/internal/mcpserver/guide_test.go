@@ -17,6 +17,7 @@ func TestGuidesAnswerEachTopic(t *testing.T) {
 	session := connect(t, srv.URL+"/mcp", k.mcpToken(t, map[string]any{"scope": "capy:read"}))
 
 	for topic, holds := range map[string][]string{
+		"films":      {"github.com/samyung0/cmv-manim", "cmv-manimgx validate", "backFilm", "materialId", "save_questions"},
 		"notes":      {"html-embed", "at most 10 HTML embeds", "64 KB", `"format":"html"`, "at most 20 table views", "whole pixels, 120 to 1200", "up to 100, each with an id"},
 		"quizzes":    {"at most 150 parts in all"},
 		"flashcards": {"at most 200 characters, a back 1000"},

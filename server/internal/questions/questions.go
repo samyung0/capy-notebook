@@ -659,6 +659,9 @@ func blocks(value any, policy Policy, holdsCanvas bool) error {
 		if err != nil {
 			return err
 		}
+		if b["type"] == "film" && !holdsCanvas {
+			return fail("films belong in question content")
+		}
 		if b["type"] != "canvas" {
 			if err := ValidateBlock(b, policy); err != nil {
 				return err
@@ -952,6 +955,11 @@ func ValidateBlock(b map[string]any, policy Policy) error {
 		if err := validatePlot(b, policy); err != nil {
 			return err
 		}
+	case "film":
+		if policy.Bank || !str(b["fileId"], fieldlimits.QuestionID, true) {
+			return fail("a quiz film needs a fileId")
+		}
+		return keys(b, "type fileId", "")
 	case "image":
 		if err := keys(b, "type image width height", "description attribution"); err != nil {
 			return err

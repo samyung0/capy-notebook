@@ -626,6 +626,7 @@ it('writes and reads back every question block the embed catalog lists', () => {
       block,
     ])
   );
+  samples.set('film', { fileId: 'f_wave', type: 'film' });
   const kinds = EMBED_CATALOG.embeds
     .filter((embed) => 'questionBlock' in embed && embed.questionBlock)
     .map((embed) => embed.kind);
