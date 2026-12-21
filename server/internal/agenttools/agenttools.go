@@ -796,9 +796,9 @@ var noteFigureFences = fmt.Sprintf("```chart fences comparing labelled categorie
 var noteMarkdownDescription = "Markdown. A note may also hold, where they help an idea: " +
 	noteFigureFences +
 	"```quiz fences (YAML `questions:` list, each a question as add_questions takes it) and " +
-	embeds.RulesOf("film") + " Use a ```film fence containing JSON with fileId and optional booleans transparent and hideControls. " +
 	"```flashcards fences (YAML `cards:` list of `front`/`back`), each a knowledge check sized " +
-	"and placed as the study preferences say; and " + fmt.Sprintf("```html-embed fences for an interactive (YAML: a quoted `caption`, "+
+	"and placed as the study preferences say; ```film fences (JSON {fileId, transparent?, hideControls?}) for an uploaded film: " +
+	strings.TrimSuffix(embeds.RulesOf("film"), ".") + "; and " + fmt.Sprintf("```html-embed fences for an interactive (YAML: a quoted `caption`, "+
 	"`html: |`), at most %d per note. ", embeds.HTMLEmbedMaxCount) + embeds.RulesOf("html_embed") +
 	" Use an interactive only where moving something teaches more than a still picture."
 

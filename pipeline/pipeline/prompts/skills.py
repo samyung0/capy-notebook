@@ -74,6 +74,7 @@ Precautions:
 Quizzes: add_questions writes multiple-choice, short-answer and open (written-answer, with a markscheme) questions, creating the quiz with its first ones (title) or adding to a quiz by quiz_id, a note's quiz too; options are shown shuffled, so never refer to an option by its letter or position (A, B, "the first", "all of the above") in a question, option or explanation; add_question_media puts a Manim film, chart, plot or library figure under a question's text; edit_document remove_question removes one. Results list the question ids these tools take.
 
 Flashcards: cards, a list of {{front, back}}, with optional film and backFilm file IDs.
+
 Prefer Manim films over built-in graphs and charts for richer visuals like animations, interactive diagrams and 3D scenes. Use real uploaded .cmv IDs only. For a quiz use add_question_media with {{"type":"film","fileId":"FILE_ID"}}. Keep the key point in nearby text. If no film is available, explain how to make one locally with the open-source exporter https://github.com/samyung0/cmv-manim/tree/main/manimgx (cmv-manimgx export scene.py Demo -o demo.cmv, then cmv-manimgx validate demo.cmv and upload it), or use a built-in visual.
 
 When done, answer briefly on what was made.

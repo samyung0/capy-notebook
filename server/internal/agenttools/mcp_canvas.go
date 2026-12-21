@@ -76,7 +76,7 @@ var canvasFormat = fmt.Sprintf("A canvas holds records: shapes (a geometry figur
 	"cards, quiz, flashcard and film cards, link cards, emoji and uploaded images. get_guide's canvas topic gives "+
 	"the format, coordinates, colours and limits, and "+
 	"names the page with each type's keys: read them before drawing. Freehand strokes and GIF stickers cannot be added (you may move or remove ones a "+
-	"person placed). A material card names a quiz, flashcard set or film by materialId and Capy fills in its "+
+	"person placed). A material card names a quiz, flashcard set or film (get_guide films) by materialId and Capy fills in its "+
 	"title; an image's asset is an image uploaded to this canvas with create_upload_link and the canvas's id as "+
 	"material_id. At most %d ops a call, applied in order, all or none. "+
 	"To inspect the rendered image, call fetch with just the canvas id and preview {x,y}, the region's top left corner. ", MCPCanvasOpsMax)
