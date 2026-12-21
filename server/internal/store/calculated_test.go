@@ -71,7 +71,7 @@ func TestCalculatedAttemptMarksTheMembersNumbers(t *testing.T) {
 	}
 }
 
-// A paper hand-in lists and reads the member's numbers, and its result holds
+// A paper submission lists and reads the member's numbers, and its result holds
 // no template (Epo 2026-12-21, C-H1).
 func TestCalculatedPaperReadsTheMembersNumbers(t *testing.T) {
 	f := newAssignmentFixture(t, "calculated-paper")

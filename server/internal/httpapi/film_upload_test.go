@@ -91,6 +91,7 @@ func TestSharedNoteFilms(t *testing.T) {
 	ctx := t.Context()
 	th := openThumbnailHarnessWith(t, blob.NewServedMemory())
 	own, other, carded := uploadFilm(t, th, "u_owner"), uploadFilm(t, th, "u_other"), uploadFilm(t, th, "u_owner")
+	stemmed := uploadFilm(t, th, "u_owner")
 	note, err := th.st.CreateMaterial(ctx, store.Material{CreatedBy: "u_owner", Kind: "note", Title: "Films", Content: noteTestContent(t, "# Films")})
 	if err != nil {
 		t.Fatal(err)
@@ -108,7 +109,15 @@ func TestSharedNoteFilms(t *testing.T) {
 	if _, err := th.st.UpdateMaterial(ctx, set.ID, store.MaterialPatch{Content: &cards, UpdatedBy: "u_owner"}); err != nil {
 		t.Fatal(err)
 	}
-	value := []map[string]any{materialdoc.MaterialRefNode(set.ID, "flashcards")}
+	// And its embedded quiz a fourth from a question's stem.
+	quiz, err := th.st.CreateEmbeddedMaterial(ctx, "u_owner", note.ID, store.EmbeddedDraft{Kind: "quiz",
+		Questions: json.RawMessage(`[{"id":"q1","stem":[{"type":"film","fileId":"` + stemmed + `"}],"parts":[{"id":"q1:part:1",` +
+			`"blocks":[{"type":"text","text":"True?"}],"answer":{"type":"boolean","correct":true},"marks":1,"solution":[]}],` +
+			`"layout":"paper","labels":"letters"}]`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	value := []map[string]any{materialdoc.MaterialRefNode(set.ID, "flashcards"), materialdoc.MaterialRefNode(quiz.ID, "quiz")}
 	for _, id := range []string{own, other} {
 		value = append(value, map[string]any{"id": "block_" + id, "type": "film", "fileId": id, "children": []any{map[string]any{"text": ""}}})
 	}
@@ -137,6 +146,7 @@ func TestSharedNoteFilms(t *testing.T) {
 		t.Fatalf("film link: %s (%v)", raw, err)
 	}
 	read(carded, http.StatusOK)
+	read(stemmed, http.StatusOK)
 	read(other, http.StatusNotFound)
 	if _, err := th.st.Pool().Exec(ctx, "UPDATE files SET trashed_at=now(), trash_episode_id='test', purge_after=now()+interval '1 day' WHERE id=$1", own); err != nil {
 		t.Fatal(err)
@@ -151,6 +161,7 @@ func TestSharedNoteFilms(t *testing.T) {
 	}
 	read(own, http.StatusNotFound)
 	read(carded, http.StatusNotFound)
+	read(stemmed, http.StatusNotFound)
 }
 
 // A shared set's visitor plays a film one of its cards links, owned by the
