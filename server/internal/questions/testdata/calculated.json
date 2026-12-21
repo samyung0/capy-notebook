@@ -1,0 +1,21 @@
+{
+  "name": "calculated",
+  "policy": {},
+  "valid": true,
+  "question": {
+    "id": "q1",
+    "layout": "paper",
+    "labels": "letters",
+    "stem": [],
+    "parts": [
+      {
+        "id": "part-1",
+        "blocks": [{ "type": "text", "text": "Square 2" }],
+        "answer": { "type": "short", "accepted": ["4"] },
+        "marks": 1,
+        "solution": [],
+        "calculation": "{\"prompt\":\"Square {x}\",\"solution\":\"\",\"variables\":[{\"name\":\"x\",\"values\":[2,3]}],\"answers\":[[\"x\",\"2\",\"^\"]],\"tolerance\":0,\"percent\":false}"
+      }
+    ]
+  }
+}

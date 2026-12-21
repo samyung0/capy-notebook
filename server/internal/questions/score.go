@@ -128,6 +128,12 @@ func closedCorrect(a map[string]any, value any) bool {
 		}
 		accepted, _ := a["accepted"].([]any)
 		unit, _ := a["unit"].(string)
+		if tol, ok := num(a["tolerance"]); ok && len(accepted) == 1 {
+			want, _ := accepted[0].(string)
+			x, e := strconv.ParseFloat(strings.TrimSpace(text), 64)
+			y, f := strconv.ParseFloat(want, 64)
+			return e == nil && f == nil && math.Abs(x-y) <= tol+math.Abs(y)*1e-15
+		}
 		return shortCorrect(accepted, text, unit)
 	case "ordering":
 		order, ok := value.([]any)

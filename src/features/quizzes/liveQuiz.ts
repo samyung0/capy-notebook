@@ -414,6 +414,9 @@ export function readQuestions(content: Y.Doc, keys: Y.Doc | null): Question[] {
               ? schemeMarks(markscheme)
               : (plain<number>(part, 'marks') ?? 1),
             solution: readBlocks(mapAt(key, 'solution')),
+            ...(plain<string>(key, 'calculation')
+              ? { calculation: plain<string>(key, 'calculation') }
+              : {}),
             ...groupOf(part),
             ...(markscheme ? { markscheme } : {}),
           };
@@ -936,6 +939,7 @@ function writeSample(key: YMap, sample: string | undefined) {
 
 function writeKeys(key: YMap, part: QuestionPart, ids: PartIds) {
   writeBlocks(child(key, 'solution'), part.solution);
+  setPlain(key, 'calculation', part.calculation);
   const answer = part.answer;
   const list = (name: string, items: string[], prefix: string) =>
     writeList(

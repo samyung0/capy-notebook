@@ -56,7 +56,12 @@ export function useLiveQuizQuestions(
       })
     );
   }, [quizId, enabled, inside, generation]);
-  return live ?? stored;
+  // Only the API has the private generator and the run's selected values.
+  if (!live) return stored;
+  const selected = new Map(
+    stored.filter((q) => q.calculated).map((q) => [q.id, q])
+  );
+  return selected.size ? live.map((q) => selected.get(q.id) ?? q) : live;
 }
 
 /** Joins the quiz's content room on a read channel (never its keys; REVIEW5

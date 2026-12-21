@@ -1388,6 +1388,9 @@ function trueFalseQuestions(items: [string, boolean][]): Question[] {
   }));
 }
 
+import { blankQuestion as blankExample } from '@/features/questions/types';
+import { calculate, garden, variable } from '@/features/quizzes/calculation';
+
 const seedQuizzes: EditableQuiz[] = [
   {
     canEdit: true,
@@ -3641,6 +3644,43 @@ const QUIZ_TOPICS: Record<string, string> = {
   qz_series: 'ch_c2',
   qz_spanish: 'tp_demo_preterite',
 };
+seedQuizzes.push({
+  canEdit: true,
+  canEditContent: true,
+  createdAt: days(1),
+  id: 'qz_calculated',
+  isOwner: true,
+  name: 'Geometry · Calculated questions',
+  privacy: 'private',
+  questions: [
+    garden,
+    {
+      ...garden,
+      answer: 'c',
+      numeric: true,
+      prompt:
+        'A right triangle has legs of {a} cm and {b} cm. Find the hypotenuse in cm to one decimal place.',
+      solution:
+        'By Pythagoras, $c=\\sqrt{{a}^2+{b}^2}$. Rounded to one decimal place, $c\\approx {r}$ cm.',
+      tolerance: '0.05',
+      variables: [
+        variable('a', 'range', '2.5', '5', '0.5'),
+        variable('b', 'list', '3, 5, 7'),
+        variable('c', 'formula', 'sqrt(a^2+b^2)'),
+        variable('r', 'formula', 'round(c*10)/10'),
+      ],
+    },
+  ].map((form, i) => {
+    const q = blankExample();
+    q.id = 'q_calc_' + i;
+    q.parts[0].id = 'p_calc_' + i;
+    return calculate(form).apply(q);
+  }),
+  revision: 1,
+  topics: [],
+  workspaceId: 'ws_calc',
+  workspaceName: 'Calculus II',
+});
 seedQuizzes.forEach((q) => {
   materials.push(
     makeMaterial({

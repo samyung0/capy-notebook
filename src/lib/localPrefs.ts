@@ -62,6 +62,8 @@ export const PREF_KEYS = {
   /** The Make a quiz runs the upload panel follows, by id (quizRuns.ts), with the account
    * they belong to. */
   quizRuns: 'capy.quiz.runs',
+  /** Signed-in calculated questions keep their example until Study again. */
+  quizVariant: (id: string) => `capy.quizVariant.${id}`,
   /** Make a quiz files still reading: their ids and names (quizWaitStore.ts), with the
    * account they belong to. */
   quizWaits: 'capy.quiz.waits',

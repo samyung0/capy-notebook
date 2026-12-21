@@ -11,6 +11,7 @@ import (
 )
 
 type quizQuestionInput struct {
+	Variant    uint32 `query:"variant" required:"false"`
 	ID         string `path:"id"`
 	QuestionID string `query:"questionId" required:"true"`
 }
@@ -45,6 +46,10 @@ func registerQuestionReads[I any](api huma.API, path, name, tag string, inputs, 
 		if err != nil {
 			return nil, err
 		}
+		// Public links display the canonical first example.
+		if err := questions.ResolveCalculations([]map[string]any{q}, "", 0); err != nil {
+			return nil, hErr(err)
+		}
 		questions.HideCodingCases(q)
 		return &questionAnswerOutput{Body: q, CacheControl: "no-store"}, nil
 	})
@@ -78,7 +83,14 @@ func (a *api) quizQuestionRead(practice bool) func(context.Context, *quizQuestio
 		if practice && quiz.Graded {
 			return nil, hErr(store.ErrNotFound)
 		}
-		return practiceAnswer(quiz.Questions, in.QuestionID)
+		q, err := practiceAnswer(quiz.Questions, in.QuestionID)
+		if err != nil {
+			return nil, err
+		}
+		if err := questions.ResolveCalculations([]map[string]any{q}, userID(ctx)+"/"+in.ID, in.Variant); err != nil {
+			return nil, hErr(err)
+		}
+		return q, nil
 	}
 }
 

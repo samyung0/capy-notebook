@@ -1701,8 +1701,22 @@ fn part(value: &Value, policy: &Policy) -> Result<Part, String> {
         map,
         what,
         &["answer", "blocks", "id", "marks", "solution"],
-        &["awarded", "group", "itemAwards", "markscheme"],
+        &[
+            "awarded",
+            "calculation",
+            "group",
+            "itemAwards",
+            "markscheme",
+        ],
     )?;
+    if let Some(raw) = present(map, "calculation") {
+        let spec = text(raw, what, 4096)?;
+        if spec.len() > 4096
+            || !matches!(serde_json::from_str::<Value>(&spec), Ok(Value::Object(_)))
+        {
+            return fail("invalid calculation".to_string());
+        }
+    }
     let group = match present(map, "group") {
         Some(group) => Some(identifier(group, what)?),
         None => None,

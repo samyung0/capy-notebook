@@ -55,6 +55,7 @@ function OutlineContent({ children }: { children: ReactNode }) {
 export function QuestionRail({
   current,
   onAdd,
+  onCalculated,
   onBank,
   onMove,
   onOpen,
@@ -65,6 +66,7 @@ export function QuestionRail({
   /** Add question and From the bank under the numbers, which add after the
    * open question, else at the end, as the floating bar does. */
   onAdd: () => void;
+  onCalculated?: () => void;
   onBank: () => void;
   /** A dragged number's question to its place among the others. */
   onMove: (id: string, index: number) => void;
@@ -212,6 +214,15 @@ export function QuestionRail({
       >
         <Icon name="plus" />
       </ToolbarButton>
+      {onCalculated && (
+        <ToolbarButton
+          disabled={opening}
+          label={m.calc_title()}
+          onClick={onCalculated}
+        >
+          <Icon name="shuffle" />
+        </ToolbarButton>
+      )}
       <ToolbarButton
         disabled={opening}
         label={m.practice_tab_bank()}

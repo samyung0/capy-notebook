@@ -1111,6 +1111,14 @@ IDs are unique within the material. Note chart/plot/graph voids store their vali
 block under `block`; their Markdown fences round-trip that JSON. Old question
 nodes and old question JSON are rejected, without a compatibility converter.
 
+### Calculated quiz questions
+
+The shuffle button in the quiz editor opens a single-part question with a live example. Variables can be decimal ranges, lists or expressions using earlier variables. The prompt and explanation interpolate names in braces, including inside inline math. Answers use the usual shuffled multiple choice or short answer controls. Numerical answers use an absolute or percentage tolerance instead of fuzzy text matching.
+
+The private part key holds `calculation`, a JSON string with lists and postfix expressions. The collaboration projection keeps one concrete example alongside it. The app and Go evaluate the bounded pool (12 variables, 256 combinations, 4096 bytes), skipping undefined values and colliding options. Calculations use arithmetic, powers, sqrt, abs and round. Displayed results round to nine decimal places.
+
+Signed-in practice uses the viewer, quiz, part and browser run number for reading, revealing and marking. Study again advances the run. The assignment attempt ID selects from the published template for reading, submission and regrading. Results store concrete questions with a template hash for review. Public links and quick review show the first example. Bank authoring does not accept templates.
+
 ### Coding questions
 
 Use a regular quiz or bank part with a `coding` answer. The teacher sets

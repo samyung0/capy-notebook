@@ -9542,6 +9542,14 @@ export const GetQuizParams = zod.object({
   "id": zod.string()
 })
 
+export const getQuizQueryVariantMin = 0;
+
+
+
+export const GetQuizQueryParams = zod.object({
+  "variant": zod.int().min(getQuizQueryVariantMin).optional()
+})
+
 export const getQuizResponseCoverAssetMax = 64;
 
 export const getQuizResponseCoverColorRegExp = new RegExp('^#[0-9a-f]{6}$');
@@ -9650,7 +9658,12 @@ export const QuizQuestionAnswerParams = zod.object({
   "id": zod.string()
 })
 
+export const quizQuestionAnswerQueryVariantMin = 0;
+
+
+
 export const QuizQuestionAnswerQueryParams = zod.object({
+  "variant": zod.int().min(quizQuestionAnswerQueryVariantMin).optional(),
   "questionId": zod.string()
 })
 
@@ -9695,6 +9708,14 @@ export const CopyBankQuestionsToQuizResponse = zod.object({
  */
 export const CheckQuizQuestionParams = zod.object({
   "id": zod.string()
+})
+
+export const checkQuizQuestionQueryVariantMin = 0;
+
+
+
+export const CheckQuizQuestionQueryParams = zod.object({
+  "variant": zod.int().min(checkQuizQuestionQueryVariantMin).optional()
 })
 
 export const checkQuizQuestionBodyAttemptIdMax = 64;
@@ -9762,7 +9783,12 @@ export const QuizCodingInputsParams = zod.object({
   "id": zod.string()
 })
 
+export const quizCodingInputsQueryVariantMin = 0;
+
+
+
 export const QuizCodingInputsQueryParams = zod.object({
+  "variant": zod.int().min(quizCodingInputsQueryVariantMin).optional(),
   "questionId": zod.string()
 })
 

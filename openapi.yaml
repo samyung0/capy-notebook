@@ -17517,6 +17517,13 @@ paths:
     get:
       operationId: getQuiz
       parameters:
+        - explode: false
+          in: query
+          name: variant
+          schema:
+            format: int32
+            minimum: 0
+            type: integer
         - in: path
           name: id
           required: true
@@ -17542,6 +17549,13 @@ paths:
     get:
       operationId: quizQuestionAnswer
       parameters:
+        - explode: false
+          in: query
+          name: variant
+          schema:
+            format: int32
+            minimum: 0
+            type: integer
         - in: path
           name: id
           required: true
@@ -17612,6 +17626,13 @@ paths:
     post:
       operationId: checkQuizQuestion
       parameters:
+        - explode: false
+          in: query
+          name: variant
+          schema:
+            format: int32
+            minimum: 0
+            type: integer
         - in: path
           name: id
           required: true
@@ -17643,6 +17664,13 @@ paths:
     get:
       operationId: quizCodingInputs
       parameters:
+        - explode: false
+          in: query
+          name: variant
+          schema:
+            format: int32
+            minimum: 0
+            type: integer
         - in: path
           name: id
           required: true

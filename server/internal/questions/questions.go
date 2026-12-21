@@ -308,6 +308,14 @@ func validate(q map[string]any, policy Policy) error {
 		if err != nil {
 			return err
 		}
+		if raw, exists := p["calculation"]; exists {
+			value, _ := raw.(string)
+			spec, _, err := parseCalculation(value)
+			a, _ := p["answer"].(map[string]any)
+			if err != nil || len(parts) != 1 || policy.Bank || (len(spec.Answers) == 1 && a["type"] != "short") || (len(spec.Answers) > 1 && a["type"] != "mcq") {
+				return fail("invalid calculated question")
+			}
+		}
 		if err := checkPart(p, ids, maxItems, policy); err != nil {
 			return inPart(p, err)
 		}
@@ -348,12 +356,12 @@ func checkPart(p map[string]any, ids map[string]bool, maxItems int, policy Polic
 	// solution explains it.
 	a, _ := p["answer"].(map[string]any)
 	open := ModelMarked(a["type"])
-	required, optional := "id blocks answer marks solution", "group"
+	required, optional := "id blocks answer marks solution", "group calculation"
 	if open {
 		required += " markscheme"
 	}
 	if policy.Snapshot {
-		optional += " awarded"
+		optional += " awarded calculationId"
 		if open {
 			optional += " itemAwards"
 		}
@@ -1464,6 +1472,9 @@ func answer(value any, policy Policy) error {
 	case "short":
 		required += " accepted"
 		optional = "unit"
+		if policy.Snapshot {
+			optional += " tolerance"
+		}
 	case "coding":
 		return validateCoding(a)
 	case "matching":
@@ -1760,6 +1771,9 @@ func learnerView(q map[string]any, shuffle func(values []any, partID string) []a
 			if a["shared"] == true {
 				learner["shared"] = true
 			}
+		}
+		if _, ok := p["calculationId"]; ok {
+			out["calculated"] = true
 		}
 		part := map[string]any{"id": p["id"], "blocks": p["blocks"], "answer": learner, "marks": partMarks(p)}
 		if group, ok := p["group"]; ok {

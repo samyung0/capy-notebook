@@ -44,6 +44,7 @@ export default function QuizAttempt() {
 }
 
 function Attempt({ quizId }: { quizId: string }) {
+  const control = useQuizRun(quizId);
   const {
     data: quiz,
     error,
@@ -55,8 +56,9 @@ function Attempt({ quizId }: { quizId: string }) {
   } = useQuiz(quizId, {
     errorBoundary: 'unlessMissing',
     fresh: true,
+    variant: control.variant,
   });
-  const control = useQuizRun(quizId);
+
   // The questions follow the quiz's live room as editors change them (D9).
   const questions = useLiveQuizQuestions(
     quizId,
@@ -109,7 +111,9 @@ function Attempt({ quizId }: { quizId: string }) {
           frame={QuizPanel}
           inApp
           loadAnswer={
-            quiz.graded ? undefined : (id) => loadQuizAnswer(quiz.id, id)
+            quiz.graded
+              ? undefined
+              : (id) => loadQuizAnswer(quiz.id, id, control.variant)
           }
           name={quiz.name}
           onBack={() =>

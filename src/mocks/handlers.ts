@@ -795,13 +795,23 @@ const mockCreditSettings: CreditSettings = {
 
 type GradeOneBody = { questionId: string; answers: Answers };
 
+import { mockVariant } from '@/features/quizzes/calculation';
+
+function variantOf(request: Request) {
+  return 3 + Number(new URL(request.url).searchParams.get('variant'));
+}
 function quizAnswer(material: Material | undefined, request: Request) {
   if (material?.kind !== 'quiz' || material.assignmentId)
     return new HttpResponse(null, { status: 404 });
   const id = new URL(request.url).searchParams.get('questionId');
   const question = db
     .quizFromMaterial(material)
-    .questions.find((q) => q.id === id);
+    .questions.map((q) =>
+      request.url.includes('/api/quizzes/')
+        ? mockVariant(q, variantOf(request))
+        : q
+    )
+    .find((q) => q.id === id);
   if (!question || questionIssues(question).length > 0)
     return HttpResponse.json(
       { errors: [{ message: 'question_no_answers' }] },
@@ -3650,7 +3660,7 @@ export const handlers = [
     return HttpResponse.json(db.quizFromMaterial(material), { status: 201 });
   }),
   // Viewing and taking read answer-free questions; only the editor reads the key.
-  http.get('/api/quizzes/:id', async ({ params }) => {
+  http.get('/api/quizzes/:id', async ({ params, request }) => {
     const mt = db.materials.find(
       (x) => x.id === params.id && x.kind === 'quiz'
     );
@@ -3659,7 +3669,10 @@ export const handlers = [
     return HttpResponse.json({
       ...quiz,
       author: db.materialAuthor(mt),
-      questions: quiz.questions.map(learnerView),
+      questions: quiz.questions.map((q) => ({
+        ...learnerView(mockVariant(q, variantOf(request))),
+        ...(q.parts[0]?.calculation ? { calculated: true } : {}),
+      })),
     });
   }),
   http.get('/api/quizzes/:id/answer', ({ params, request }) =>
@@ -3793,7 +3806,9 @@ export const handlers = [
     );
     if (!quizMt) return new HttpResponse(null, { status: 404 });
     const quiz = db.quizFromMaterial(quizMt);
-    const question = quiz.questions.find((q) => q.id === questionId);
+    const question = quiz.questions
+      .map((q) => mockVariant(q, variantOf(request)))
+      .find((q) => q.id === questionId);
     // As the server: only complete questions are projected and marked.
     if (!question || questionIssues(question).length > 0)
       return HttpResponse.json(

@@ -117,7 +117,11 @@ func QuestionHash(q map[string]any) string {
 				groups = append(groups, text)
 			}
 		}
-		prompts = append(prompts, blockText(p["blocks"]))
+		if id := questions.CalculationID(p); id != "" {
+			prompts = append(prompts, []string{id})
+		} else {
+			prompts = append(prompts, blockText(p["blocks"]))
+		}
 	}
 	content := map[string]any{"stem": blockText(q["stem"]), "parts": prompts}
 	if len(groups) > 0 {

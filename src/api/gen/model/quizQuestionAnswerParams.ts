@@ -6,5 +6,9 @@
  */
 
 export type QuizQuestionAnswerParams = {
+/**
+ * @minimum 0
+ */
+variant?: number;
 questionId: string;
 };

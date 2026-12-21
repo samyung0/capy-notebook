@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { isApiError, qk } from '@/api/client';
-import { useAttempt, useCheckQuizQuestion } from '@/api/hooks';
+import { quizQuery, useAttempt, useCheckQuizQuestion } from '@/api/hooks';
 import { isMissing } from '@/api/queryClient';
 import type { GradedQuestion, Question } from '@/api/types';
 import type { LearnerQuestion } from '@/features/questions/types';
@@ -94,7 +94,16 @@ export function useQuizRun(
     enabled = true,
     beforeCheck,
   }: { enabled?: boolean; beforeCheck?: () => Promise<unknown> } = {}
-): QuizRunControl {
+): QuizRunControl & { variant: number } {
+  const [variant, setVariant] = useLocalPref(
+    PREF_KEYS.quizVariant(quizId),
+    0,
+    (value): value is number =>
+      typeof value === 'number' &&
+      Number.isSafeInteger(value) &&
+      value >= 0 &&
+      value <= 4_294_967_295
+  );
   const qc = useQueryClient();
   const [attemptId, setAttemptId] = useLocalPref(
     PREF_KEYS.quizAttempt('account', quizId),
@@ -133,6 +142,7 @@ export function useQuizRun(
           questionId,
           quizId,
           startedAt: run.startedAt ?? undefined,
+          variant,
         });
         if (attempt.id !== attemptId) setAttemptId(attempt.id);
         // Checked, a drawing's board is kept with the attempt (Epo 2026-11-06),
@@ -149,10 +159,14 @@ export function useQuizRun(
       }
     },
     redo() {
+      const current = qc.getQueryData(quizQuery(quizId, variant).queryKey);
+      if (current?.questions.some((question) => question.calculated))
+        setVariant((variant + 1) >>> 0);
       setAttemptId('');
       setFresh(newRun());
     },
     run,
+    variant,
   };
 }
 

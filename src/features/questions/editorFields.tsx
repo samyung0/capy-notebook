@@ -503,6 +503,7 @@ export function answerOfKind(
  * bank holds no canvas yet (Epo 2026-11-23), and at the question's canvas
  * cap with no canvas above to answer in (Epo 2026-11-24). */
 export function AnswerTypeSelect({
+  onCalculated,
   canvasOff,
   className,
   onChange,
@@ -511,11 +512,14 @@ export function AnswerTypeSelect({
   canvasOff?: string;
   className?: string;
   onChange: (kind: AnswerKind) => void;
+  onCalculated?: () => void;
   value: AnswerKind;
 }) {
   return (
     <Select
-      onValueChange={(next) => onChange(next as AnswerKind)}
+      onValueChange={(next) =>
+        next === 'calculated' ? onCalculated?.() : onChange(next as AnswerKind)
+      }
       value={value}
     >
       <SelectTrigger
@@ -526,6 +530,12 @@ export function AnswerTypeSelect({
       </SelectTrigger>
       {/* Inside the phone's 16px gutters, so why Canvas is off wraps. */}
       <SelectContent align="end" className="max-w-[calc(100vw-2rem)]">
+        {onCalculated && (
+          <SelectItem
+            iconAndValue={{ icon: 'shuffle', label: m.calc_title() }}
+            value="calculated"
+          />
+        )}
         {KIND_GROUPS.map((group, i) => (
           <SelectGroup key={group[0]}>
             {i > 0 && <SelectSeparator className="my-1" />}

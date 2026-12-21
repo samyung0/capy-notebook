@@ -583,7 +583,8 @@ const graphSchema = (held: Held) =>
 function questionSchemas<H extends z.ZodType<CodingCase[]>>(
   held: Held,
   sampleMax: number,
-  hidden: H
+  hidden: H,
+  snapshot = false
 ) {
   const text = textWithin(held(limits.QUESTION_TEXT_MAX));
   const list = z.array(text).min(1).max(held(limits.QUESTION_ANSWERS_MAX));
@@ -718,6 +719,7 @@ function questionSchemas<H extends z.ZodType<CodingCase[]>>(
     z
       .strictObject({
         accepted: list,
+        tolerance: (snapshot ? z.number().nonnegative() : z.never()).optional(),
         type: z.literal('short'),
         unit: z
           .string()
@@ -791,6 +793,8 @@ function questionSchemas<H extends z.ZodType<CodingCase[]>>(
           answer,
           awarded: finite.nonnegative().optional(),
           blocks: blocks.min(1),
+          calculation: (snapshot ? z.never() : z.string().max(4096)).optional(),
+          calculationId: (snapshot ? z.string() : z.never()).optional(),
           group: identifier.optional(),
           id: identifier,
           itemAwards: z.array(finite).optional(),
@@ -846,7 +850,8 @@ const bankSchemas = questionSchemas(
 const snapshotSchemas = questionSchemas(
   mergedCap,
   limits.QUIZ_OPEN_ANSWER_MAX,
-  codingCases.default([])
+  codingCases.default([]),
+  true
 );
 /** A quiz's, note's or attempt's block, its lists and typed texts up to twice
  * their caps (`questionSchemas`). */

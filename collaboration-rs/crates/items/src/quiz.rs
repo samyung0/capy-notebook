@@ -623,6 +623,11 @@ fn held_question_json<C: ReadTxn, K: ReadTxn>(
                 "marks": number(num_at(content, &part.map, "marks").unwrap_or(1.0)),
                 "solution": solution,
             });
+            if let (Some(keys), Some(key)) = (keys, &key)
+                && let Some(raw) = str_at(keys.txn, key, "calculation")
+            {
+                value["calculation"] = Value::String(raw);
+            }
             if let Some(markscheme) = markscheme {
                 // A part with marking items is worth their total: the editor
                 // stops adding at a total of QUESTION_MARKS_MAX, two editors'
@@ -1381,6 +1386,14 @@ fn sync_answer(
     sync_plain(content, &answer_map, "type", Some(string_any(&kind)));
     sync_plain(keys, &key, "type", Some(string_any(&kind)));
     sync_blocks(keys, &key, "solution", array_of(part, "solution"));
+    sync_plain(
+        keys,
+        &key,
+        "calculation",
+        part.get("calculation")
+            .and_then(Value::as_str)
+            .map(string_any),
+    );
     let indexes: Vec<usize> = array_of(&answer, "correct")
         .iter()
         .filter_map(|i| i.as_u64().map(|i| i as usize))
@@ -2387,6 +2400,10 @@ fn keys_shape(
             if one_of(content, &["open"]) {
                 tally.growth.over_cap = true;
             }
+            tally.value(content);
+            Ok(())
+        }
+        ([K, _], Some("calculation")) if a_string(content, 4096) => {
             tally.value(content);
             Ok(())
         }

@@ -3496,18 +3496,19 @@ export function useMoveMaterial(wsId: string) {
 }
 
 /* ---------------- quizzes ---------------- */
-export const quizQuery = (id: string) =>
+export const quizQuery = (id: string, variant = 0) =>
   queryOptions({
     enabled: !!id,
-    queryFn: () => api.get<Quiz>(`/quizzes/${id}`),
-    queryKey: qk.quiz(id),
+    queryFn: () =>
+      api.get<Quiz>(`/quizzes/${id}${variant ? `?variant=${variant}` : ''}`),
+    queryKey: variant ? ([...qk.quiz(id), variant] as const) : qk.quiz(id),
   });
 export const useQuiz = (
   id: string,
-  options?: QueryUiOptions & { fresh?: boolean }
+  options?: QueryUiOptions & { fresh?: boolean; variant?: number }
 ) =>
   useQuery({
-    ...quizQuery(id),
+    ...quizQuery(id, options?.variant),
     ...(options?.fresh ? { refetchOnMount: 'always' as const } : {}),
     meta: queryMeta(options),
   });
@@ -3586,9 +3587,13 @@ export function useDeleteQuiz() {
     },
   });
 }
-export function loadQuizAnswer(quizId: string, questionId: string) {
+export function loadQuizAnswer(
+  quizId: string,
+  questionId: string,
+  variant = 0
+) {
   return api.get<Question>(
-    `/quizzes/${quizId}/answer?questionId=${encodeURIComponent(questionId)}`
+    `/quizzes/${quizId}/answer?questionId=${encodeURIComponent(questionId)}${variant ? `&variant=${variant}` : ''}`
   );
 }
 
@@ -3601,9 +3606,11 @@ export function useCheckQuizQuestion(options?: MutationUiOptions) {
     meta: mutationMeta(options),
     mutationFn: ({
       embedded = false,
+      variant = 0,
       quizId,
       ...body
     }: CheckQuizQuestionReq & {
+      variant?: number;
       /** A quiz inside a note keeps nothing, so its drawings' pictures stay. */
       embedded?: boolean;
       quizId: string;
@@ -3615,10 +3622,13 @@ export function useCheckQuizQuestion(options?: MutationUiOptions) {
       )
         .then((values) => answersForCheck(values, !embedded))
         .then((answers) =>
-          api.post<AttemptDetail>(`/quizzes/${quizId}/check`, {
-            ...body,
-            answers,
-          })
+          api.post<AttemptDetail>(
+            `/quizzes/${quizId}/check${variant ? `?variant=${variant}` : ''}`,
+            {
+              ...body,
+              answers,
+            }
+          )
         ),
     onSuccess: (attempt) => {
       // An embedded quiz records nothing: its attempt comes back without an id.

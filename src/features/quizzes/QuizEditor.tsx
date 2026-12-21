@@ -44,6 +44,7 @@ import {
 } from '@/features/questions/types';
 import { quizCapsIssue, quizCounts } from '@/features/questions/validation';
 import { m } from '@/i18n';
+import { calculate, garden } from './calculation';
 import { quizSampleUpload } from './drawing/DrawnSample';
 import {
   editQuestion,
@@ -171,6 +172,11 @@ function QuizEditorBody({
     (question) => question.id === current?.id
   );
   const after = openIndex < 0 ? questions.length - 1 : openIndex;
+  const calculated = (existing?: Question) => {
+    const example = calculate(garden).apply(existing ?? blankQuestion());
+    if (existing) write(example);
+    else place(example, after);
+  };
   return (
     // The rail, not the list, while editing (Epo 2026-11-15, Canvas's Build
     // page): the cards have the room beside the file tree.
@@ -181,6 +187,7 @@ function QuizEditorBody({
         onBank={() =>
           setBank({ after: questions[after]?.id ?? null, open: true })
         }
+        onCalculated={() => calculated()}
         onMove={(id, index) => moveQuestion(content, id, index)}
         onOpen={open}
         opening={opening}
@@ -198,6 +205,7 @@ function QuizEditorBody({
             onBank={(index) =>
               setBank({ after: questions[index]?.id ?? null, open: true })
             }
+            onCalculated={calculated}
             onDuplicate={(question, index) =>
               place(duplicateQuestion(question), index)
             }

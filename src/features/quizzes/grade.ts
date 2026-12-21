@@ -173,6 +173,15 @@ function closedCorrect(part: QuestionPart, value: Answer | undefined): boolean {
     case 'boolean':
       return value === answer.correct;
     case 'short':
+      if (answer.tolerance !== undefined) {
+        const want = Number(answer.accepted[0]);
+        return (
+          typeof value === 'string' &&
+          !!value.trim() &&
+          Math.abs(Number(value) - want) <=
+            answer.tolerance + Math.abs(want) * 1e-15
+        );
+      }
       return (
         typeof value === 'string' &&
         shortCorrect(answer.accepted, value, answer.unit)

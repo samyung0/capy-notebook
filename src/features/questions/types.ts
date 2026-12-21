@@ -163,7 +163,7 @@ export type QuestionAnswer =
       locked?: number[];
     }
   | { type: 'boolean'; correct: boolean }
-  | { type: 'short'; accepted: string[]; unit?: string }
+  | { type: 'short'; accepted: string[]; unit?: string; tolerance?: number }
   | {
       type: 'matching';
       options: string[];
@@ -196,6 +196,7 @@ export type MarkItem = { text: string; marks: number };
 export type QuestionGroup = { id: string; blocks: QuestionBlock[] };
 
 export type QuestionPart = {
+  calculation?: string;
   id: string;
   /** The group it sits in; a group's parts are next to each other in `parts`. */
   group?: string;
@@ -255,6 +256,7 @@ export type LearnerPart = {
   marks: number;
 };
 export type LearnerQuestion = Omit<Question, 'parts'> & {
+  calculated?: boolean;
   parts: LearnerPart[];
 };
 

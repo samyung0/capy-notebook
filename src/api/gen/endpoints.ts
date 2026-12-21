@@ -56,6 +56,7 @@ import type {
   CanvasPage,
   CanvasSnapshotBody,
   CheckBankQuestionReq,
+  CheckQuizQuestionParams,
   CheckQuizQuestionReq,
   CheckReviewItemReq,
   CheckSourceAccessParams,
@@ -119,6 +120,7 @@ import type {
   GenerateReq,
   GetMaterialCollaborationStateParams,
   GetMaterialParams,
+  GetQuizParams,
   GetSourceUploadPolicyParams,
   GetStudyQuestionCountParams,
   GetTodoDoneParams,
@@ -12171,20 +12173,29 @@ export type getQuizResponseError = (getQuizResponseDefault) & {
 
 export type getQuizResponse = (getQuizResponseSuccess | getQuizResponseError)
 
-export const getGetQuizUrl = (id: string,) => {
+export const getGetQuizUrl = (id: string,
+    params?: GetQuizParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/api/quizzes/${id}`
+  return stringifiedParams.length > 0 ? `/api/quizzes/${id}?${stringifiedParams}` : `/api/quizzes/${id}`
 }
 
 /**
  * @summary Get a quiz to view or take, without answers
  */
-export const getQuiz = async (id: string, options?: RequestInit): Promise<getQuizResponse> => {
+export const getQuiz = async (id: string,
+    params?: GetQuizParams, options?: RequestInit): Promise<getQuizResponse> => {
 
-  const res = await fetch(getGetQuizUrl(id),
+  const res = await fetch(getGetQuizUrl(id,params),
   {
     ...options,
     method: 'GET'
@@ -12345,19 +12356,28 @@ export type checkQuizQuestionResponseError = (checkQuizQuestionResponseDefault) 
 
 export type checkQuizQuestionResponse = (checkQuizQuestionResponseSuccess | checkQuizQuestionResponseError)
 
-export const getCheckQuizQuestionUrl = (id: string,) => {
+export const getCheckQuizQuestionUrl = (id: string,
+    params?: CheckQuizQuestionParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/api/quizzes/${id}/check`
+  return stringifiedParams.length > 0 ? `/api/quizzes/${id}/check?${stringifiedParams}` : `/api/quizzes/${id}/check`
 }
 
 /**
  * @summary Grade one question of a quiz attempt and record it
  */
 export const checkQuizQuestion = async (id: string,
-    checkQuizQuestionReq: NonReadonly<CheckQuizQuestionReq>, options?: RequestInit): Promise<checkQuizQuestionResponse> => {
+    checkQuizQuestionReq: NonReadonly<CheckQuizQuestionReq>,
+    params?: CheckQuizQuestionParams, options?: RequestInit): Promise<checkQuizQuestionResponse> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -12373,7 +12393,7 @@ export const checkQuizQuestion = async (id: string,
     }
     return headers;
   };
-const res = await fetch(getCheckQuizQuestionUrl(id),
+const res = await fetch(getCheckQuizQuestionUrl(id,params),
   {
     ...options,
     method: 'POST',

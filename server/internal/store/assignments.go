@@ -2801,6 +2801,9 @@ func (s *Store) finishAttemptTx(ctx context.Context, tx pgx.Tx, r attemptRow, an
 	if err != nil {
 		return err
 	}
+	if err := questions.ResolveCalculations(frozen, r.id, 0); err != nil {
+		return err
+	}
 	graded, given := gradeAttempt(frozen, answers)
 	if saved {
 		staffOnlyCoding(graded)
@@ -3121,6 +3124,9 @@ func (s *Store) attemptView(ctx context.Context, r attemptRow, staff bool, now t
 		v.Status = "running"
 		frozen, err := decodeFrozen(r.frozen)
 		if err != nil {
+			return v, err
+		}
+		if err := questions.ResolveCalculations(frozen, r.id, 0); err != nil {
 			return v, err
 		}
 		if r.shuffle {

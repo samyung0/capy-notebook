@@ -388,6 +388,7 @@ export function QuestionPane({
   fresh,
   keysPending,
   onAdd,
+  onCalculated,
   onBank,
   onDuplicate,
   onMove,
@@ -417,6 +418,7 @@ export function QuestionPane({
   keysPending?: boolean;
   /** Adds a question after the one at `index`. */
   onAdd: (index: number) => void;
+  onCalculated?: (existing?: Question) => void;
   /** Opens From the bank, whose questions go in after the one at `index`. */
   onBank?: (index: number) => void;
   onDuplicate: (question: Question, index: number) => void;
@@ -500,6 +502,15 @@ export function QuestionPane({
       >
         <Icon name="plusCircle" />
       </ToolbarButton>
+      {onCalculated && (
+        <ToolbarButton
+          disabled={opening}
+          label={m.calc_title()}
+          onClick={() => onCalculated()}
+        >
+          <Icon name="shuffle" />
+        </ToolbarButton>
+      )}
       {onBank && (
         <ToolbarButton
           disabled={opening}
@@ -573,12 +584,14 @@ export function QuestionPane({
           menu={(close) => (
             <>
               {/* A copy into a bank the editor may add to (Epo 2026-12-03). */}
-              <AddToBankItem
-                disabled={keysPending || questionIssues(question).length > 0}
-                onDone={close}
-                question={question}
-                topics={counted}
-              />
+              {!question.parts[0]?.calculation && (
+                <AddToBankItem
+                  disabled={keysPending || questionIssues(question).length > 0}
+                  onDone={close}
+                  question={question}
+                  topics={counted}
+                />
+              )}
               <MenuItem
                 disabled={index === 0}
                 icon={<Icon name="arrowUp" />}
@@ -596,6 +609,7 @@ export function QuestionPane({
           )}
           menuLabel={m.quiz_editor_question_actions({ number })}
           number={number}
+          onCalculated={onCalculated ? () => onCalculated(question) : undefined}
           openPart={clickedPart}
           question={question}
           quizId={quizId}

@@ -23,6 +23,10 @@ type quizOutput struct {
 type quizIDInput struct {
 	ID string `path:"id"`
 }
+type quizStudyInput struct {
+	Variant uint32 `query:"variant" required:"false"`
+	ID      string `path:"id"`
+}
 type quizDeleteInput struct {
 	ID        string `path:"id"`
 	RequestID string `query:"requestId" maxLength:"64" doc:"Optional idempotency key for this trash action"`
@@ -39,8 +43,9 @@ type updateQuizSharingInput struct {
 	Body apimodel.UpdateStandaloneSharingReq
 }
 type checkQuizQuestionInput struct {
-	ID   string `path:"id"`
-	Body apimodel.CheckQuizQuestionReq
+	Variant uint32 `query:"variant" required:"false"`
+	ID      string `path:"id"`
+	Body    apimodel.CheckQuizQuestionReq
 }
 type attemptIDInput struct {
 	ID string `path:"id"`
@@ -65,7 +70,7 @@ func (a *api) registerQuizzes(api huma.API) {
 
 // getQuiz is the read for viewing and studying: owners, editors and
 // link/public visitors alike get answer-free questions (questions.LearnerView).
-func (a *api) getQuiz(ctx context.Context, in *quizIDInput) (*quizOutput, error) {
+func (a *api) getQuiz(ctx context.Context, in *quizStudyInput) (*quizOutput, error) {
 	if _, err := a.materialRead(ctx, in.ID); err != nil {
 		return nil, hErr(err)
 	}
@@ -80,6 +85,9 @@ func (a *api) getQuiz(ctx context.Context, in *quizIDInput) (*quizOutput, error)
 	}
 	// Seeded per viewer and quiz, so a reload keeps each shuffled part's
 	// order; the live room's reads keep the order shown.
+	if err := questions.ResolveCalculations(out.Body.Questions, userID(ctx)+"/"+in.ID, in.Variant); err != nil {
+		return nil, hErr(err)
+	}
 	out.Body.Questions = questions.LearnerViewsSeeded(out.Body.Questions, userID(ctx)+"/"+in.ID)
 	author, err := a.s.MaterialAuthorOf(ctx, in.ID)
 	if err != nil {
@@ -244,6 +252,9 @@ func (a *api) checkQuizQuestion(ctx context.Context, in *checkQuizQuestionInput)
 	q, order, marks := quizQuestion(qs, in.Body.QuestionID)
 	if q == nil {
 		return nil, noAnswersConfiguredError()
+	}
+	if err := questions.ResolveCalculations([]map[string]any{q}, userID(ctx)+"/"+in.ID, in.Variant); err != nil {
+		return nil, hErr(err)
 	}
 	// A repeated check (a lost response, a second tab) is refused before it
 	// costs a grading call, unless a part of it is still Not marked.

@@ -29,6 +29,7 @@ import { ButtonTooltip } from '@/components/ui/Tooltip';
 import { userToast } from '@/components/ui/userToast';
 import { boardCode, useCodeFailed } from '@/features/materials/blockCode';
 import { CannotShow } from '@/features/materials/CannotShow';
+import { CalculatedFields } from '@/features/quizzes/CalculatedFields';
 import {
   CanvasField,
   canvasLoads,
@@ -1339,6 +1340,7 @@ export interface QuestionCardProps {
   menuLabel?: string;
   /** Its number on its quiz, before a question of parts' marks. */
   number?: number;
+  onCalculated?: () => void;
   /** The part of several open at first; with none, each shows as a line, as
    * the closed card has them. */
   openPart?: string;
@@ -1370,6 +1372,7 @@ export interface QuestionCardProps {
  * the dialog's draft.
  */
 export function QuestionCard({
+  onCalculated,
   actions,
   addPartInFooter,
   autoFocus,
@@ -2008,6 +2011,20 @@ export function QuestionCard({
           : m.question_validation_bank_canvas()
       }
       className={lone ? 'w-52.5 min-w-0' : '@min-[36rem]:w-45 w-full'}
+      onCalculated={
+        lone &&
+        question.stem.length === 0 &&
+        part.blocks.length === 1 &&
+        part.blocks[0].type === 'text' &&
+        part.blocks[0].text === m.question_default_question() &&
+        part.solution.length === 0 &&
+        part.answer.type === 'short' &&
+        part.answer.accepted.length === 1 &&
+        part.answer.accepted[0] === m.question_default_answer() &&
+        !part.answer.unit
+          ? onCalculated
+          : undefined
+      }
       onChange={async (kind) => {
         const next = answerOfKind(part.answer, kind);
         if (next.type === part.answer.type)
@@ -2315,6 +2332,7 @@ export function QuestionCard({
   };
 
   const first = question.parts[0];
+  const calculation = lone && first.calculation;
   // A lone part's text is its question; one written into the stem instead
   // edits there.
   const headInStem =
@@ -2396,7 +2414,34 @@ export function QuestionCard({
           />
         </div>
       )}
-      {lone ? (
+      {calculation ? (
+        <CalculatedFields
+          head={head}
+          question={question}
+          raw={calculation}
+          renderText={(text, change, solution) => (
+            <BlocksColumn
+              blocks={[{ text, type: 'text' }]}
+              onChange={(blocks) =>
+                change(
+                  blocks
+                    .flatMap((b) => (b.type === 'text' ? [b.text] : []))
+                    .join('\n')
+                )
+              }
+              onFigure={openFigure}
+              placeholder={
+                solution
+                  ? m.question_ui_solution_placeholder()
+                  : m.question_ui_question_placeholder()
+              }
+              section={{}}
+              textOnly
+            />
+          )}
+          write={write}
+        />
+      ) : lone ? (
         <>
           {headInStem ? (
             <BlocksColumn
@@ -2431,7 +2476,7 @@ export function QuestionCard({
           !phone && '-ml-2.5'
         )}
       >
-        {!phone && lone && solutionButtons(first)}
+        {!calculation && !phone && lone && solutionButtons(first)}
         {!phone && (!lone || addPartInFooter) && addPartButton}
         {phone && lone && marksControl(first)}
         <span className="flex-1" />
@@ -2450,7 +2495,7 @@ export function QuestionCard({
               </ToolbarButton>
             </PopoverTrigger>
             <ToolbarPopoverContent align="end" className="w-56">
-              {phone && lone && canAddSolution(first) && (
+              {!calculation && phone && lone && canAddSolution(first) && (
                 <MenuItem
                   icon={<Icon name="plus" />}
                   label={m.quiz_editor_worked_solution()}
@@ -2469,7 +2514,7 @@ export function QuestionCard({
                   onClick={() => setSampleFor(first.id)}
                 />
               )}
-              {(phone || (lone && !addPartInFooter)) && (
+              {!calculation && (phone || (lone && !addPartInFooter)) && (
                 <MenuItem
                   disabled={partsFull}
                   icon={<Icon name="plus" />}
@@ -2477,7 +2522,7 @@ export function QuestionCard({
                   onClick={addPart}
                 />
               )}
-              {lone && shuffleItem(first)}
+              {!calculation && lone && shuffleItem(first)}
               {menu?.(close)}
               <ToolbarPopoverGroup label={m.question_ui_layout()}>
                 {(

@@ -428,6 +428,9 @@ func (s *Store) RegradeQuestion(ctx context.Context, actorID, attemptID, questio
 		if err != nil {
 			return err
 		}
+		if err := questions.ResolveCalculations(frozen, r.id, 0); err != nil {
+			return err
+		}
 		given := map[string]any{}
 		if err := json.Unmarshal(r.answers, &given); err != nil {
 			return err

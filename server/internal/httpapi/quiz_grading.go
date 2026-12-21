@@ -850,6 +850,9 @@ func (a *api) gradeAnonymous(ctx context.Context, stored json.RawMessage, body a
 	if q == nil {
 		return nil, noAnswersConfiguredError()
 	}
+	if err := questions.ResolveCalculations([]map[string]any{q}, "", 0); err != nil {
+		return nil, hErr(err)
+	}
 	plan, err := planGrading([]map[string]any{q}, body.Answers, sampleOwner{})
 	if err != nil {
 		return nil, gradeRequestError(err)
