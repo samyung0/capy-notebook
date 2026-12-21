@@ -3117,9 +3117,9 @@ test("the Canvas page's Misc lists every quiz with its workspace, and New opens 
       .locator('.card', { hasText: 'Shared cell biology quiz' })
       .locator('.ws')
   ).toHaveCount(0);
-  // The filter matches the workspace's name too: Calculus II's two quizzes.
+  // The filter matches the workspace's name too: Calculus II's three quizzes.
   await misc.getByRole('searchbox').fill('calc');
-  await expect(misc.locator('.card:not(.new)')).toHaveCount(2);
+  await expect(misc.locator('.card:not(.new)')).toHaveCount(3);
   await misc.getByRole('searchbox').fill('');
   // New makes one in no workspace (W1), places it and opens its editor in a dialog.
   await misc.getByRole('button', { name: 'New quiz' }).click();
