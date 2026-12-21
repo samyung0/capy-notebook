@@ -128,6 +128,7 @@ function FormulaInput({
 
 /** A variable row's typed fields, each with its own error. */
 const ROW_FIELDS = ['name', 'start', 'end', 'step', 'values'] as const;
+const RANGE_FIELDS = ['start', 'end', 'step'] as const;
 
 export function CalculatedFields({
   raw,
@@ -276,7 +277,14 @@ export function CalculatedFields({
                   maxLength={24}
                   placeholder={m.calc_name()}
                   wrapperClassName="px-1"
-                  {...register(`variables.${i}.name`)}
+                  {...register(`variables.${i}.name`, {
+                    // A taken name is the later row's error: each name
+                    // re-checks the others (Epo 2026-12-21, "Cross-field
+                    // form errors").
+                    deps: variables.fields.flatMap((_, j) =>
+                      j === i ? [] : [`variables.${j}.name` as const]
+                    ),
+                  })}
                   aria-invalid={Boolean(failed?.name)}
                 />
                 <Controller
@@ -317,7 +325,13 @@ export function CalculatedFields({
                             key={key}
                             startText={label}
                             wrapperClassName="gap-2 px-2.5 [&>span]:text-xs"
-                            {...register(`variables.${i}.${key}`)}
+                            {...register(`variables.${i}.${key}`, {
+                              // A range's error names From and To: each of
+                              // the row's numbers re-checks the others.
+                              deps: RANGE_FIELDS.filter((k) => k !== key).map(
+                                (k) => `variables.${i}.${k}` as const
+                              ),
+                            })}
                           />
                         );
                       })}

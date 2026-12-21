@@ -53,28 +53,28 @@ const type = (label: string, row: number, text: string) =>
     await new Promise((done) => setTimeout(done, 20));
   });
 const shown = () => host.textContent ?? '';
+// The editor's question, which the form's writes replace.
+function Editor() {
+  const [question, setQuestion] = useState(() =>
+    calculate(garden()).apply(blankQuestion())
+  );
+  return (
+    <CalculatedFields
+      head={null}
+      question={question}
+      raw={question.parts[0].calculation ?? ''}
+      renderText={() => null}
+      write={(next) => {
+        setQuestion(next);
+        return true;
+      }}
+    />
+  );
+}
 
 // Epo 2026-12-21 ("Editor messages"): a field's error re-checks when another
 // field fixes it, not only when it is typed in itself.
 it('clears an error another field fixed', async () => {
-  // The editor's question, which the form's writes replace.
-  function Editor() {
-    const [question, setQuestion] = useState(() =>
-      calculate(garden()).apply(blankQuestion())
-    );
-    return (
-      <CalculatedFields
-        head={null}
-        question={question}
-        raw={question.parts[0].calculation ?? ''}
-        renderText={() => null}
-        write={(next) => {
-          setQuestion(next);
-          return true;
-        }}
-      />
-    );
-  }
   const root = createRoot(host);
   await act(async () => root.render(<Editor />));
   // w runs 6 to 12: To below From is the range's error, on To.
@@ -89,5 +89,26 @@ it('clears an error another field fixed', async () => {
   expect(shown()).toContain(m.calc_name_taken());
   await type(m.calc_name(), 0, 'z');
   expect(shown()).not.toContain(m.calc_name_taken());
+  await act(async () => root.unmount());
+});
+
+// Epo 2026-12-21 ("Cross-field form errors"): an error another field causes
+// marks every field it names, though only one was typed in.
+it('marks every field a cross-field error names', async () => {
+  const root = createRoot(host);
+  await act(async () => root.render(<Editor />));
+  const invalid = (label: string, row: number) =>
+    field(label, row).getAttribute('aria-invalid');
+  // w runs 6 to 12: From 13 empties the range, which names From and To.
+  await type(m.calc_from(), 0, '13');
+  expect([invalid(m.calc_from(), 0), invalid(m.calc_to(), 0)]).toEqual([
+    'true',
+    'true',
+  ]);
+  expect(shown()).toContain(m.calc_range_error());
+  // Naming w h takes the second row's name, which is marked.
+  await type(m.calc_name(), 0, 'h');
+  expect(invalid(m.calc_name(), 1)).toBe('true');
+  expect(shown()).toContain(m.calc_name_taken());
   await act(async () => root.unmount());
 });

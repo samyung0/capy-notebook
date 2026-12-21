@@ -81,7 +81,9 @@ export const formulaDraft = z
         if (+step <= 0) fail('step', m.calc_step_error());
         else {
           const count = Math.floor((+end - +start) / +step + 1e-9) + 1;
-          if (count < 1 || count > 256) fail('end', m.calc_range_error());
+          // The error names From and To, and marks both (Epo 2026-12-21).
+          if (count < 1 || count > 256)
+            for (const key of ['start', 'end']) fail(key, m.calc_range_error());
         }
       } else if (
         kind === 'list' &&

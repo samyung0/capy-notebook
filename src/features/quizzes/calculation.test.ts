@@ -152,6 +152,7 @@ it('marks the typed field that is wrong', () => {
   expect(
     error?.issues.map(({ message, path }) => [path.join('.'), message])
   ).toEqual([
+    ['variables.0.start', m.calc_range_error()],
     ['variables.0.end', m.calc_range_error()],
     ['variables.1.name', m.calc_name_taken()],
     ['variables.1.values', m.calc_list_error()],
