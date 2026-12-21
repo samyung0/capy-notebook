@@ -41,7 +41,11 @@ import { unexpectedErrorId } from '@/lib/errors';
 import { PREF_KEYS } from '@/lib/localPrefs';
 import { useDebounced } from '@/lib/useDebounced';
 import { useLoadingReveal } from '@/lib/useLoadingReveal';
-import { BankQuestionHeader, BankQuestionItems } from './BankQuestionItems';
+import {
+  BankQuestionHeader,
+  BankQuestionItems,
+  CalculationError,
+} from './BankQuestionItems';
 import { BankTargetMenu } from './BankTargetMenu';
 import { bankName, questionCount } from './bankText';
 
@@ -52,6 +56,20 @@ const QuestionDialog = lazy(() =>
 );
 
 type Order = 'newest' | 'oldest';
+
+/** A viewer's opened question, a calculated one at its first example. */
+function OpenedQuestion({
+  question,
+}: {
+  question: ItemBankQuestion['question'];
+}) {
+  const shown = firstExample(question);
+  return shown ? (
+    <QuestionView question={shown} review />
+  ) : (
+    <CalculationError />
+  );
+}
 
 /**
  * A bank's questions (Epo 2026-12-03, boards Main, List and Picked): Files'
@@ -326,9 +344,7 @@ export function BankQuestions({ bank }: { bank: ItemBank }) {
         open={!!opened && !canEdit}
         title={m.editor_export_question()}
       >
-        {opened && (
-          <QuestionView question={firstExample(opened.question)} review />
-        )}
+        {opened && <OpenedQuestion question={opened.question} />}
       </SimpleDialog>
       <ConfirmDialog
         body={

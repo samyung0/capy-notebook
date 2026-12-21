@@ -1,6 +1,7 @@
 import { parseHTML } from 'linkedom';
 import { act, type ReactNode, useState } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { calculate, garden } from '@/features/quizzes/calculation';
 import { getLocale, m } from '@/i18n';
 import {
   heldSample,
@@ -547,4 +548,19 @@ it('disables Remove on a canvas parts answer in, naming them', async () => {
     `button[aria-label="${m.question_canvas_answered_parts({ parts: '(a) and (b)' })}"]`
   );
   expect(remove?.disabled).toBe(true);
+});
+
+// Epo 2026-12-21 ("Hide it, as in quizzes"): the bank dialog's footer offers
+// no Add part on a calculated question, which keeps one part.
+it('offers no Add part on a calculated question', async () => {
+  const labels = async (start: Question) => {
+    await act(async () => root.render(<Card key={start.id} start={start} />));
+    return [...host.querySelectorAll('button')].map(
+      (button) => button.textContent
+    );
+  };
+  root = createRoot(host);
+  expect(await labels(blankQuestion())).toContain(m.question_ui_add_part());
+  const calculated = calculate(garden()).apply(blankQuestion());
+  expect(await labels(calculated)).not.toContain(m.question_ui_add_part());
 });

@@ -2503,7 +2503,7 @@ export function QuestionCard({
         )}
       >
         {!calculation && !phone && lone && solutionButtons(first)}
-        {!phone && (!lone || addPartInFooter) && addPartButton}
+        {!(calculation || phone) && (!lone || addPartInFooter) && addPartButton}
         {phone && lone && marksControl(first)}
         <span className="flex-1" />
         {!phone && topic}

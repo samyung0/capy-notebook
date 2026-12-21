@@ -405,22 +405,23 @@ export function mockVariant(q: Question, version: number) {
   const { rows } = pool(JSON.parse(raw));
   return materialize(q, rows[version % rows.length]);
 }
-const firstExamples = new WeakMap<Question, Question>();
-/** A stored question as its readers see it: a calculated part shows its
+const firstExamples = new WeakMap<Question, Question | null>();
+/** A stored calculated question as learners first meet it: the part is the
  * template's first example, as Go's reads compute it (Epo 2026-12-21). The
  * bank's cards, rows and viewers' dialog draw it; the editor keeps the
- * template. A template Go took that this cannot read keeps its stored
- * example rather than failing the bank's page. */
-export function firstExample(question: Question): Question {
+ * template. Null when this cannot compute the template: the bank shows the
+ * calculated form's error then, never the stored example (Epo 2026-12-21,
+ * "Show the error"). */
+export function firstExample(question: Question): Question | null {
   if (!question.parts[0]?.calculation) return question;
-  let shown = firstExamples.get(question);
-  if (!shown) {
+  if (!firstExamples.has(question)) {
+    let shown: Question | null;
     try {
       shown = mockVariant(question, 0);
     } catch {
-      shown = question;
+      shown = null;
     }
     firstExamples.set(question, shown);
   }
-  return shown;
+  return firstExamples.get(question) ?? null;
 }

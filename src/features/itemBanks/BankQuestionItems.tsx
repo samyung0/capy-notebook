@@ -158,14 +158,31 @@ interface ItemProps {
   selected: boolean;
 }
 
+/** In place of a calculated question whose template the editor cannot
+ * compute: the calculated form's own error, never its stored example (Epo
+ * 2026-12-21, "Show the error"). */
+export function CalculationError() {
+  return (
+    <p className="text-sm text-tint-error-fg" role="alert">
+      {m.calc_invalid()}
+    </p>
+  );
+}
+
+/** A bank question's title: a calculated one that cannot be computed is
+ * named by its kind. */
+const shownTitle = (shown: Question | LearnerQuestion | null) =>
+  shown ? questionSummary(shown) : m.calc_title();
+
 /** The picker already names the bank. Leave the card for the prompt and
  * a single line of tags and marks, with the same selection as the grid. */
 export const PickerQuestionCard = memo(function PickerQuestionCard({
   item,
   selected,
 }: Pick<ItemProps, 'item' | 'selected'>) {
-  const question = firstExample(item.question);
-  const title = questionSummary(question);
+  const shown = firstExample(item.question);
+  const question = shown ?? item.question;
+  const title = shownTitle(shown);
   const info = [
     item.tags.join(', '),
     question.parts.length > 1
@@ -195,11 +212,17 @@ export const PickerQuestionCard = memo(function PickerQuestionCard({
         pickKey={item.id}
         selected={selected}
       />
-      <QuestionPreview
-        className="aspect-[16/9] rounded-none bg-transparent [--frame:320px] [&_img]:max-h-40 [&_img]:object-contain [&_td]:py-1 [&_th]:py-1"
-        plain
-        question={question}
-      />
+      {shown ? (
+        <QuestionPreview
+          className="aspect-[16/9] rounded-none bg-transparent [--frame:320px] [&_img]:max-h-40 [&_img]:object-contain [&_td]:py-1 [&_th]:py-1"
+          plain
+          question={shown}
+        />
+      ) : (
+        <div className="aspect-[16/9]">
+          <CalculationError />
+        </div>
+      )}
       <div className="t-meta flex items-center gap-1.5 text-fg-muted">
         <TypeIcon question={question} />
         <span className="min-w-0 flex-1 truncate">{info}</span>
@@ -223,19 +246,21 @@ export const BankQuestionCard = memo(function BankQuestionCard({
   onOpen,
   selected,
 }: ItemProps) {
-  const question = firstExample(item.question);
+  const shown = firstExample(item.question);
   return (
     <ItemCard
       actions={
         onDelete && <ItemMenu item={item} onDelete={onDelete} onOpen={onOpen} />
       }
-      icon={<TypeIcon question={question} />}
-      meta={markCount(questionMarks(question))}
+      icon={<TypeIcon question={item.question} />}
+      meta={markCount(questionMarks(item.question))}
       onOpen={() => onOpen(item)}
       pickKey={item.id}
-      preview={<QuestionPreview question={question} />}
+      preview={
+        shown ? <QuestionPreview question={shown} /> : <CalculationError />
+      }
       selected={selected}
-      title={questionSummary(question)}
+      title={shownTitle(shown)}
       twoLineTitle
       view="grid"
       workspace={item.tags.join(', ') || undefined}
@@ -298,7 +323,7 @@ export const BankQuestionRow = memo(function BankQuestionRow({
     >
       <PickOverlay
         label={m.files_select_item({
-          name: questionSummary(firstExample(item.question)),
+          name: shownTitle(firstExample(item.question)),
         })}
         onOpen={() => onOpen(item)}
         pickKey={item.id}
@@ -336,6 +361,7 @@ export const BankQuestionRow = memo(function BankQuestionRow({
 /** The question up to 240px; past that a fade and Show all, which opens it
  * whole (and Show less again). */
 function CappedQuestion({ item }: { item: ItemBankQuestion }) {
+  const shown = firstExample(item.question);
   const ref = useRef<HTMLDivElement>(null);
   const [over, setOver] = useState(false);
   const [open, setOpen] = useState(false);
@@ -361,7 +387,7 @@ function CappedQuestion({ item }: { item: ItemBankQuestion }) {
         )}
         ref={ref}
       >
-        <FullPrompt question={firstExample(item.question)} />
+        {shown ? <FullPrompt question={shown} /> : <CalculationError />}
       </div>
       {(over || open) && (
         <Button
