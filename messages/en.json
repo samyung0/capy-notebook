@@ -2633,6 +2633,7 @@
   "question_validation_question_ids": "Question IDs must be unique.",
   "question_validation_quiz_part_ids": "Part IDs must be unique throughout the quiz.",
   "question_validation_quiz_question_parts": "A question has at most {max} parts.",
+  "question_validation_calculated_parts": "A calculated question has one part.",
   "question_validation_images": "A question has at most {max} images outside its explanations.",
   "question_validation_film_place": "Manim films can only appear in the opening text, a group or a part of a quiz question.",
   "question_validation_canvas_place": "A canvas goes in the opening text, a group or a part's text, not an explanation.",

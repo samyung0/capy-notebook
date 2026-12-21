@@ -1,7 +1,13 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Controller, useFieldArray, useForm, useWatch } from 'react-hook-form';
+import {
+  Controller,
+  type FieldPath,
+  useFieldArray,
+  useForm,
+  useWatch,
+} from 'react-hook-form';
 import { Button } from '@/components/ui/Button';
 
 import { Icon } from '@/components/ui/Icon';
@@ -25,7 +31,13 @@ import { TextView } from '@/features/questions/TextView';
 import type { Question } from '@/features/questions/types';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
-import { calculate, formulaDraft, readForm, variable } from './calculation';
+import {
+  calculate,
+  type FormulaForm,
+  formulaDraft,
+  readForm,
+  variable,
+} from './calculation';
 
 function FormulaInput({
   label,
@@ -114,6 +126,9 @@ function FormulaInput({
   );
 }
 
+/** A variable row's typed fields, each with its own error. */
+const ROW_FIELDS = ['name', 'start', 'end', 'step', 'values'] as const;
+
 export function CalculatedFields({
   raw,
   question,
@@ -133,7 +148,7 @@ export function CalculatedFields({
 }) {
   const [index, select] = useState(0);
   const [defaults] = useState(() => readForm(raw));
-  const { register, control, setValue, reset, formState } = useForm({
+  const { register, control, setValue, reset, formState, trigger } = useForm({
     defaultValues: defaults,
     mode: 'onChange',
     resolver: zodResolver(formulaDraft),
@@ -142,6 +157,16 @@ export function CalculatedFields({
   const variables = useFieldArray({ control, name: 'variables' });
   const choices = useFieldArray({ control, name: 'choices' });
   const fields = useWatch({ control }) as typeof defaults;
+  // The fields showing an error. onChange re-checks only the field typed in,
+  // so these re-check on every change, and one that another field fixed
+  // clears (Epo 2026-12-21, "Editor messages").
+  const failing = useRef<FieldPath<FormulaForm>[]>([]);
+  failing.current = fields.variables.flatMap((_, i) =>
+    ROW_FIELDS.filter((key) => errors.variables?.[i]?.[key]).map(
+      (key) => `variables.${i}.${key}` as const
+    )
+  );
+  if (errors.tolerance) failing.current.push('tolerance');
   const names = fields.variables.map((v) => v.name);
   const result = useMemo(() => {
     try {
@@ -166,11 +191,12 @@ export function CalculatedFields({
     }
     if (last.current === fields) return;
     last.current = fields;
+    if (failing.current.length) void trigger(failing.current);
     if (!result) return;
     const next = result.apply(question);
     const nextKey = next.parts[0].calculation;
     if (nextKey && nextKey !== raw && write(next)) held.current = nextKey;
-  }, [fields, question, raw, reset, result, write]);
+  }, [fields, question, raw, reset, result, trigger, write]);
   const changeKind = (kind: string) => {
     const numeric = kind === 'short';
     if (fields.numeric === numeric) return;

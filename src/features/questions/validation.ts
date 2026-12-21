@@ -910,6 +910,7 @@ export type RuleIssue = {
     | 'quiz-markscheme'
     | 'open-answer-length'
     | 'quiz-question-parts'
+    | 'calculated-parts'
     | 'images'
     | 'description'
     | 'asset-host';
@@ -1036,6 +1037,16 @@ export function ruleIssues(
     issues.push({
       message: m.question_validation_quiz_question_parts({ max: parts }),
       rule: 'quiz-question-parts',
+    });
+  // A calculated question is one part (Epo 2026-12-21), as Rust's check and
+  // Go's read hold it: a room's question of several is left out of the quiz.
+  if (
+    question.parts.length > 1 &&
+    question.parts.some((part) => part.calculation !== undefined)
+  )
+    issues.push({
+      message: m.question_validation_calculated_parts(),
+      rule: 'calculated-parts',
     });
   // The grader is sent every image but the explanations' (Epo 2026-11-23);
   // canvases are counted on their own.

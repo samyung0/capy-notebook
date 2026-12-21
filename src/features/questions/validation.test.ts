@@ -1,7 +1,10 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { calculate, garden } from '@/features/quizzes/calculation';
+import { m } from '@/i18n';
 import { exampleQuestion } from './questionFixtures';
 import {
+  blankQuestion,
   CODING_CASES_MAX,
   CODING_SOURCE_MAX,
   CODING_TEXT_MAX,
@@ -10,6 +13,7 @@ import {
 import {
   type QuestionPolicy,
   questionBlockSchema,
+  ruleIssues,
   validateQuestion,
   validateQuestions,
 } from './validation';
@@ -192,4 +196,20 @@ it('keeps films out of item bank questions', () => {
   expect(() => validateQuestion(question, { itemBank: true })).toThrow(
     "Bank questions can't hold a film."
   );
+});
+
+// A calculated question is one part (Epo 2026-12-21): the editor says so of a
+// room's question of several, which Rust leaves out of the quiz.
+it('flags a calculated question of several parts', () => {
+  const lone = calculate(garden()).apply(blankQuestion());
+  expect(ruleIssues(lone)).toEqual([]);
+  const plain = exampleQuestion('q').parts[0];
+  expect(
+    ruleIssues({ ...lone, parts: [...lone.parts, { ...plain, id: 'p2' }] })
+  ).toEqual([
+    {
+      message: m.question_validation_calculated_parts(),
+      rule: 'calculated-parts',
+    },
+  ]);
 });

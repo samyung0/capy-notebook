@@ -432,6 +432,7 @@ const OWN_WORDS = new Set<RuleIssue['rule']>([
   'canvas-count',
   'canvas-part',
   'canvas-shared',
+  'calculated-parts',
 ]);
 
 /** A hand-written rule's agreed wording, for the rules a user can break. */

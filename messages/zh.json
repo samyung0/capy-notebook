@@ -2504,6 +2504,7 @@
   "question_validation_question_ids": "题目 ID 不能重复。",
   "question_validation_quiz_part_ids": "整份测验中的小题 ID 不能重复。",
   "question_validation_quiz_question_parts": "每道题最多有 {max} 个小题。",
+  "question_validation_calculated_parts": "计算题只有一个小题。",
   "question_validation_images": "每道题最多有 {max} 张图片（解析中的不计）。",
   "question_validation_film_place": "Manim 影片只能放在测验的题干、题组或小题内容中。",
   "question_validation_canvas_place": "画布只能放在题干、题组或小题的内容里，不能放在解析中。",
