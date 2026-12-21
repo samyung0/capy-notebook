@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -26,7 +27,7 @@ const keyPath = "/results/clerk-key.pem"
 
 func main() {
 	if len(os.Args) < 2 {
-		log.Fatal("usage: loadgen serve | setup | seed-files | seed-history | run | pages | get [flags]")
+		log.Fatal("usage: loadgen serve | setup | seed-notes | seed-classroom-images | seed-library | seed-files | seed-history | run | pages | get [flags]")
 	}
 	key, err := loadKey(keyPath)
 	if err != nil {
@@ -35,12 +36,33 @@ func main() {
 	switch os.Args[1] {
 	case "serve":
 		log.Fatal(serveFakes(":9000", key))
+	case "seed-classroom-images":
+		seedClassroomImages(key, os.Args[2:])
 	case "setup":
 		setup(key, os.Args[2:])
 	case "run":
 		run(key, os.Args[2:])
 	case "get":
 		get(key, os.Args[2:])
+	case "seed-notes":
+		forUsers(key, "seed-notes", os.Args[2:], func(ctx context.Context, _ int, u *user) error {
+			ids, err := u.workspaceIDs(ctx)
+			if err != nil {
+				return err
+			}
+			for _, ws := range ids {
+				if err := u.call(ctx, http.MethodPost, "/api/workspaces/"+ws+"/materials", "/api/workspaces/{id}/materials",
+					noteWithParagraphs("Long reading", 256), nil, http.StatusCreated); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+	case "seed-library":
+		f := loadFixtures()
+		forUsers(key, "seed-library", os.Args[2:], func(ctx context.Context, _ int, u *user) error {
+			return u.seedFiles(ctx, f, false)
+		})
 	case "seed-files":
 		seedFiles(key, os.Args[2:])
 	case "seed-history":
@@ -207,11 +229,41 @@ func run(key *rsa.PrivateKey, args []string) {
 	fs := flag.NewFlagSet("run", flag.ExitOnError)
 	var cfg config
 	cfg.flags(fs)
+	// One SSH forward can saturate on thousands of active event streams.
+	// Each extra port must forward to the very same disposable gateway.
+	targets := []string{cfg.target}
+	fs.Func("forward-port", "additional loopback HTTP forward to TARGET (repeatable, -library only)", func(value string) error {
+		port, err := strconv.ParseUint(value, 10, 16)
+		if err != nil || port == 0 {
+			return fmt.Errorf("invalid loopback port %q", value)
+		}
+		targets = append(targets, fmt.Sprintf("http://127.0.0.1:%d", port))
+		return nil
+	})
 	ramp := fs.Duration("ramp", 2*time.Minute, "time over which users start")
 	duration := fs.Duration("duration", 5*time.Minute, "measured time after the ramp")
 	name := fs.String("name", "", "result name (default users-N)")
+	library := fs.Bool("library", false, "browse files, dashboards and study records without joining live rooms")
 	idle := fs.Bool("idle", false, "tabs that open a workspace and then only hold its stream")
 	_ = fs.Parse(args)
+	if len(targets) > 1 && !*library {
+		log.Fatal("-forward-port requires -library")
+	}
+	if *library && (*idle || mixedURL != "") {
+		log.Fatal("-library requires an active tab without MIXED_WS")
+	}
+	var groups []classroom
+	if path := os.Getenv("MIXED_CLASSROOMS"); path != "" {
+		if *idle || *library || mixedURL == "" {
+			log.Fatal("MIXED_CLASSROOMS requires mixed live sessions")
+		}
+		var err error
+		groups, err = readClassrooms(path, cfg.from, cfg.users)
+		if err != nil {
+			log.Fatal(err)
+		}
+		log.Printf("loaded %d shared classrooms of %d", len(groups), classroomSize)
+	}
 	if *name == "" {
 		*name = fmt.Sprintf("users-%d", cfg.users)
 	}
@@ -234,10 +286,14 @@ func run(key *rsa.PrivateKey, args []string) {
 	}()
 	for i := cfg.from; i < cfg.from+cfg.users; i++ {
 		u := signIn(key, cfg, i, api, streams, rec)
+		u.target = targets[(i-cfg.from)%len(targets)]
+		if groups != nil {
+			u.group = &groups[(i-cfg.from)/classroomSize]
+		}
 		if *idle {
 			wg.Go(func() { u.idle(ctx) })
 		} else {
-			wg.Go(func() { u.session(ctx) })
+			wg.Go(func() { u.session(ctx, *library) })
 		}
 		select {
 		case <-time.After(gap):
@@ -248,6 +304,13 @@ func run(key *rsa.PrivateKey, args []string) {
 	measured := *duration
 	s := rec.finish(cfg.users, measured)
 	wg.Wait()
+	if mixedURL != "" {
+		s.FailedVisits = failedVisits.Load()
+		if s.FailedVisits > 0 {
+			s.Pass = false
+			s.FailReason = fmt.Sprintf("%d failed live visits", s.FailedVisits)
+		}
+	}
 	if err := writeSummary(filepath.Join("/results", *name+".json"), s, os.Stdout); err != nil {
 		log.Fatal(err)
 	}

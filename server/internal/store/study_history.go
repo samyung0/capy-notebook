@@ -273,10 +273,11 @@ func (s *Store) materialSizes(ctx context.Context, userID string, rows []History
 	if len(ids) == 0 {
 		return out, nil
 	}
+	match, arg := firstIDMatch(ids)
 	list, err := s.pool.Query(ctx, `SELECT `+materialColsM+` FROM materials m
-		WHERE m.id = ANY($1) AND m.trashed_at IS NULL AND m.parent_material_id IS NULL AND m.assignment_id IS NULL
+		WHERE m.id `+match+` AND m.trashed_at IS NULL AND m.parent_material_id IS NULL AND m.assignment_id IS NULL
 			AND (m.owner_user_id = $2 OR (m.workspace_id IS NOT NULL AND NOT `+lostAccessSQL("m.workspace_id", "$2")+`))
-			AND workspace_item_visible(`+materialHiddenSQL+`, m.workspace_id, $2)`, ids, userID)
+			AND workspace_item_visible(`+materialHiddenSQL+`, m.workspace_id, $2)`, arg, userID)
 	if err != nil {
 		return nil, err
 	}

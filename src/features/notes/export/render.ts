@@ -59,7 +59,8 @@ const codeHtml = (text: string) =>
 const escapeMd = (value: string) =>
   value
     .replace(/[\\`*_{}[\]<>#|~]/g, '\\$&')
-    .replace(/^(\s*)([-+]|\d+[.)]) /gm, '$1\\$2 ');
+    .replace(/^(\s*)([-+]) /gm, '$1\\$2 ')
+    .replace(/^(\s*\d+)([.)]) /gm, '$1\\$2 ');
 const field = (node: MaterialElement, key: string) =>
   typeof node[key] === 'string' ? (node[key] as string) : '';
 const caption = (node: MaterialElement) =>
@@ -140,8 +141,34 @@ export async function renderExport(
     tableCell = false
   ): Promise<string> => {
     const parts: string[] = [];
-    for (const node of nodes) parts.push(await render(node, html, tableCell));
+    for (const [i, node] of nodes.entries())
+      parts.push(await render(node, html, tableCell, nodes[i + 1]));
     return parts.join('');
+  };
+  // Markdown spaces before a list block at `level`: its items' text columns.
+  const listIndentation = (level: number) =>
+    Array.from({ length: Math.max(0, level - 1) }, (_, i) =>
+      ' '.repeat(listWidths.get(i + 1) || 4)
+    ).join('');
+  // Where an open item's content starts.
+  const itemPad = (level: number) =>
+    listIndentation(level) + ' '.repeat(listWidths.get(level) || 0);
+  // The level of the last list item written, 0 after other text.
+  let itemLevel = 0;
+  // The open list item a display formula or an indented paragraph with no
+  // marker is written inside, so Import keeps it in the list (Epo
+  // 2026-12-20). Import reads an item's later blocks one level in, so the
+  // item a level up comes first: Import then gives the block back its
+  // indent, and the note stays the same after its first download.
+  const itemOf = (node: MaterialNode | undefined) => {
+    if (!md || !node || isText(node)) return 0;
+    if (node.type !== 'equation' && (node.type !== 'p' || node.listStyleType))
+      return 0;
+    const indent = Number(node.indent);
+    for (const level of [indent - 1, indent])
+      if (level >= 1 && level <= itemLevel && listWidths.has(level))
+        return level;
+    return 0;
   };
   async function picture(
     figure: Figure,
@@ -183,7 +210,8 @@ export async function renderExport(
   async function render(
     node: MaterialNode,
     html: boolean,
-    tableCell = false
+    tableCell = false,
+    next?: MaterialNode
   ): Promise<string> {
     const esc = html ? escapeHtml : escapeMd;
     if (isText(node)) {
@@ -250,6 +278,11 @@ export async function renderExport(
     if (type === 'inline_equation' || type === 'equation') {
       const tex = field(node, 'texExpression');
       const display = type === 'equation' || node.displayMode === true;
+      const item = itemOf(node);
+      if (item) {
+        const pad = itemPad(item);
+        return `${pad}$$\n${tex.replace(/^/gm, pad)}\n${pad}$$\n\n`;
+      }
       if (md) return display ? `\n\n$$\n${tex}\n$$\n\n` : `$${tex}$`;
       const img = await picture({ display, tex, type: 'math' }, tex, true);
       return display ? `<p style="text-align:center">${img}</p>` : img;
@@ -275,6 +308,7 @@ export async function renderExport(
     }
     if (type === 'p') {
       const level = Math.max(0, Number(node.indent) || 0);
+      const item = itemOf(node);
       let marker = '';
       if (node.listStyleType) {
         const style = field(node, 'listStyleType');
@@ -297,20 +331,29 @@ export async function renderExport(
         }
         for (const depth of counts.keys())
           if (depth > level) counts.delete(depth);
-      } else {
+      } else if (!item) {
         counts.clear();
         listWidths.clear();
       }
+      if (!item) itemLevel = marker ? level : 0;
       if (marker)
         listWidths.set(
           level,
           node.listStyleType === 'todo' ? 2 : marker.length
         );
-      const indentation = Array.from(
-        { length: Math.max(0, level - 1) },
-        (_, i) => ' '.repeat(listWidths.get(i + 1) || 4)
-      ).join('');
+      const indentation = item ? itemPad(item) : listIndentation(level);
       let content = await join(node.children, html);
+      // An empty item opened by a formula: the formula starts on the next
+      // line, as an item may start with one blank line (CommonMark).
+      if (
+        marker &&
+        !content &&
+        next &&
+        !isText(next) &&
+        next.type === 'equation' &&
+        itemOf(next) === level
+      )
+        return `${indentation}${marker.trimEnd()}\n`;
       if (node.exportBold)
         content = html ? `<b>${content}</b>` : `**${content}**`;
       const align = ['left', 'center', 'right', 'justify'].includes(
@@ -593,7 +636,8 @@ export async function renderExport(
   }
   // Preserve list numbering while asynchronous assets are prepared.
   const parts: string[] = [];
-  for (const node of value) parts.push(await render(node, !md));
+  for (const [i, node] of value.entries())
+    parts.push(await render(node, !md, false, value[i + 1]));
   const toc: TocEntry[] = headings.map(({ node, id }) => ({
     anchor: id,
     level: Number(node.type[1]),

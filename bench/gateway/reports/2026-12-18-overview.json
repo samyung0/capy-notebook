@@ -1,0 +1,682 @@
+{
+  "local": {
+    "practised=false workspaces=1": {
+      "queries": {
+        "10": 10
+      },
+      "acquisitions": {
+        "p50": 10,
+        "p95": 10,
+        "p99": 10
+      },
+      "elapsed_ms": {
+        "p50": 5.034,
+        "p95": 9.287,
+        "p99": 9.287
+      }
+    },
+    "practised=false workspaces=2": {
+      "queries": {
+        "14": 10
+      },
+      "acquisitions": {
+        "p50": 14,
+        "p95": 14,
+        "p99": 14
+      },
+      "elapsed_ms": {
+        "p50": 14.948,
+        "p95": 20.797,
+        "p99": 20.797
+      }
+    },
+    "practised=false workspaces=5": {
+      "queries": {
+        "26": 10
+      },
+      "acquisitions": {
+        "p50": 26,
+        "p95": 26,
+        "p99": 26
+      },
+      "elapsed_ms": {
+        "p50": 14.552,
+        "p95": 18.721,
+        "p99": 18.721
+      }
+    },
+    "practised=false workspaces=10": {
+      "queries": {
+        "46": 10
+      },
+      "acquisitions": {
+        "p50": 46,
+        "p95": 46,
+        "p99": 46
+      },
+      "elapsed_ms": {
+        "p50": 24.583,
+        "p95": 45.04,
+        "p99": 45.04
+      }
+    },
+    "practised=true workspaces=1": {
+      "queries": {
+        "12": 10
+      },
+      "acquisitions": {
+        "p50": 12,
+        "p95": 12,
+        "p99": 12
+      },
+      "elapsed_ms": {
+        "p50": 6.257,
+        "p95": 6.925,
+        "p99": 6.925
+      }
+    },
+    "practised=true workspaces=2": {
+      "queries": {
+        "17": 10
+      },
+      "acquisitions": {
+        "p50": 17,
+        "p95": 17,
+        "p99": 17
+      },
+      "elapsed_ms": {
+        "p50": 8.923,
+        "p95": 21.728,
+        "p99": 21.728
+      }
+    },
+    "practised=true workspaces=5": {
+      "queries": {
+        "32": 10
+      },
+      "acquisitions": {
+        "p50": 32,
+        "p95": 32,
+        "p99": 32
+      },
+      "elapsed_ms": {
+        "p50": 17.825,
+        "p95": 22.192,
+        "p99": 22.192
+      }
+    },
+    "practised=true workspaces=10": {
+      "queries": {
+        "57": 10
+      },
+      "acquisitions": {
+        "p50": 57,
+        "p95": 57,
+        "p99": 57
+      },
+      "elapsed_ms": {
+        "p50": 30.944,
+        "p95": 31.929,
+        "p99": 31.929
+      }
+    }
+  },
+  "busy": {
+    "count": 35,
+    "queries": {
+      "17": 1,
+      "19": 34
+    },
+    "acquisitions": {
+      "p50": 19,
+      "p95": 19,
+      "p99": 19
+    },
+    "elapsed_ms": {
+      "p50": 244.044,
+      "p95": 491.751,
+      "p99": 544.798
+    },
+    "acquire_ms": {
+      "p50": 191.955,
+      "p95": 372.283,
+      "p99": 393.389
+    },
+    "query_ms": {
+      "p50": 76.49,
+      "p95": 161.29,
+      "p99": 184.761
+    },
+    "acquire_pct": 71.39,
+    "query_pct": 28.15,
+    "methods": {
+      "readStandings": {
+        "calls": 140,
+        "ms": 759.75
+      },
+      "historyRows": {
+        "calls": 35,
+        "ms": 710.39
+      },
+      "materialSizes": {
+        "calls": 35,
+        "ms": 301.02
+      },
+      "reviewPoolIn": {
+        "calls": 70,
+        "ms": 217.53
+      },
+      "learningStart": {
+        "calls": 35,
+        "ms": 171.86
+      },
+      "itemCounts": {
+        "calls": 70,
+        "ms": 169.67
+      },
+      "cachedItems": {
+        "calls": 68,
+        "ms": 159.7
+      },
+      "reviewHistory": {
+        "calls": 70,
+        "ms": 144.35
+      },
+      "learningScope": {
+        "calls": 35,
+        "ms": 118.89
+      },
+      "learningWeek": {
+        "calls": 35,
+        "ms": 44.74
+      },
+      "StudyPreferencesOf": {
+        "calls": 35,
+        "ms": 43.53
+      },
+      "topicsIn": {
+        "calls": 35,
+        "ms": 42.14
+      }
+    }
+  },
+  "idle": {
+    "count": 35,
+    "queries": {
+      "17": 35
+    },
+    "acquisitions": {
+      "p50": 17,
+      "p95": 17,
+      "p99": 17
+    },
+    "elapsed_ms": {
+      "p50": 18.246,
+      "p95": 69.46,
+      "p99": 82.471
+    },
+    "acquire_ms": {
+      "p50": 0.025,
+      "p95": 0.082,
+      "p99": 0.168
+    },
+    "query_ms": {
+      "p50": 17.806,
+      "p95": 69.043,
+      "p99": 82.025
+    },
+    "acquire_pct": 0.12,
+    "query_pct": 98.63,
+    "methods": {
+      "readStandings": {
+        "calls": 140,
+        "ms": 308.13
+      },
+      "historyRows": {
+        "calls": 35,
+        "ms": 227.46
+      },
+      "materialSizes": {
+        "calls": 35,
+        "ms": 107.41
+      },
+      "reviewPoolIn": {
+        "calls": 70,
+        "ms": 69.03
+      },
+      "learningScope": {
+        "calls": 35,
+        "ms": 64.52
+      },
+      "itemCounts": {
+        "calls": 70,
+        "ms": 60.63
+      },
+      "learningStart": {
+        "calls": 35,
+        "ms": 59.81
+      },
+      "reviewHistory": {
+        "calls": 70,
+        "ms": 32.55
+      },
+      "learningWeek": {
+        "calls": 35,
+        "ms": 20.98
+      },
+      "topicsIn": {
+        "calls": 35,
+        "ms": 14.39
+      },
+      "StudyPreferencesOf": {
+        "calls": 35,
+        "ms": 9.53
+      }
+    }
+  },
+  "window": {
+    "from": 1797574280,
+    "to": 1797574374,
+    "users": 3000,
+    "streams": {
+      "ended": 0,
+      "failed": 0,
+      "open_at_end": 998,
+      "opened": 23364,
+      "refused": 0
+    }
+  },
+  "client": {
+    "label": "overall",
+    "count": 80704,
+    "per_second": 858.5531914893617,
+    "p50_ms": 18.996054,
+    "p95_ms": 109.107994,
+    "p99_ms": 225.05405,
+    "max_ms": 846.8471,
+    "error_rate": 0
+  },
+  "database": {
+    "tabs": 3000,
+    "req_s": 858.6,
+    "p95_ms": 109.1,
+    "p99_ms": 225.1,
+    "errors": {},
+    "commits_s": 3270,
+    "row_writes_s": 15,
+    "read_blocks": 543,
+    "buffer_hit_pct": 99.9922,
+    "wal_mib_s": 0.021,
+    "temp_bytes": 0,
+    "deadlocks": 0,
+    "max_connections": 9,
+    "max_active": 3,
+    "lock_samples": 0,
+    "pool_samples": 8,
+    "pool_waits": 164088,
+    "mean_wait_ms": 5.307,
+    "max_db_mib": 908,
+    "mean_db_cores": 0.972,
+    "sql_ms_including_ramp": 146670
+  },
+  "gateway": {
+    "ramp other": {
+      "409": 216
+    },
+    "ramp api": {
+      "200": 85452,
+      "204": 1811
+    },
+    "ramp stream": {
+      "200 canceled": 8600,
+      "503 canceled": 10,
+      "500 canceled": 1
+    },
+    "timed api": {
+      "200": 66944,
+      "204": 1882
+    },
+    "timed stream": {
+      "200 canceled": 11849,
+      "503 canceled": 39,
+      "500 canceled": 7
+    },
+    "timed other": {
+      "409": 152
+    },
+    "drain api": {
+      "200": 285,
+      "204": 14
+    },
+    "drain stream": {
+      "200 canceled": 3057
+    }
+  },
+  "overview": {
+    "label": "GET /api/learning/overview",
+    "count": 882,
+    "per_second": 9.382978723404255,
+    "p50_ms": 57.470566,
+    "p95_ms": 591.12775,
+    "p99_ms": 705.1408,
+    "max_ms": 846.8471,
+    "error_rate": 0
+  },
+  "host": {
+    "samples": 94,
+    "busy_pct": 70.28,
+    "available_min_mib": 5312,
+    "gateway_cores": 0.861
+  },
+  "ramp": {
+    "count": 978,
+    "queries": {
+      "18": 132,
+      "19": 846
+    },
+    "acquisitions": {
+      "p50": 19,
+      "p95": 19,
+      "p99": 19
+    },
+    "elapsed_ms": {
+      "p50": 32.024,
+      "p95": 209.505,
+      "p99": 332.586
+    },
+    "acquire_ms": {
+      "p50": 10.595,
+      "p95": 185.369,
+      "p99": 306.523
+    },
+    "query_ms": {
+      "p50": 19.891,
+      "p95": 29.52,
+      "p99": 36.588
+    },
+    "acquire_pct": 63.0,
+    "query_pct": 36.19,
+    "methods": {
+      "readStandings": {
+        "calls": 3912,
+        "ms": 7391.12
+      },
+      "materialSizes": {
+        "calls": 978,
+        "ms": 2502.76
+      },
+      "reviewPoolIn": {
+        "calls": 1956,
+        "ms": 1793.65
+      },
+      "itemCounts": {
+        "calls": 1956,
+        "ms": 1655.03
+      },
+      "learningStart": {
+        "calls": 978,
+        "ms": 1608.12
+      },
+      "cachedItems": {
+        "calls": 1824,
+        "ms": 1392.29
+      },
+      "historyRows": {
+        "calls": 978,
+        "ms": 1140.04
+      },
+      "reviewHistory": {
+        "calls": 1956,
+        "ms": 976.51
+      },
+      "learningScope": {
+        "calls": 978,
+        "ms": 660.11
+      },
+      "topicsIn": {
+        "calls": 978,
+        "ms": 434.42
+      },
+      "learningWeek": {
+        "calls": 978,
+        "ms": 368.21
+      },
+      "StudyPreferencesOf": {
+        "calls": 978,
+        "ms": 319.11
+      }
+    }
+  },
+  "timed": {
+    "count": 884,
+    "queries": {
+      "17": 3,
+      "18": 241,
+      "19": 640
+    },
+    "acquisitions": {
+      "p50": 19,
+      "p95": 19,
+      "p99": 19
+    },
+    "elapsed_ms": {
+      "p50": 42.031,
+      "p95": 552.217,
+      "p99": 664.428
+    },
+    "acquire_ms": {
+      "p50": 16.836,
+      "p95": 524.156,
+      "p99": 634.532
+    },
+    "query_ms": {
+      "p50": 22.022,
+      "p95": 31.887,
+      "p99": 42.552
+    },
+    "acquire_pct": 80.69,
+    "query_pct": 18.91,
+    "methods": {
+      "readStandings": {
+        "calls": 3536,
+        "ms": 7136.74
+      },
+      "materialSizes": {
+        "calls": 884,
+        "ms": 2392.21
+      },
+      "historyRows": {
+        "calls": 884,
+        "ms": 1780.72
+      },
+      "reviewPoolIn": {
+        "calls": 1768,
+        "ms": 1730.23
+      },
+      "learningStart": {
+        "calls": 884,
+        "ms": 1563.82
+      },
+      "itemCounts": {
+        "calls": 1768,
+        "ms": 1517.94
+      },
+      "cachedItems": {
+        "calls": 1521,
+        "ms": 1188.15
+      },
+      "reviewHistory": {
+        "calls": 1768,
+        "ms": 960.42
+      },
+      "learningScope": {
+        "calls": 884,
+        "ms": 634.09
+      },
+      "topicsIn": {
+        "calls": 884,
+        "ms": 386.33
+      },
+      "learningWeek": {
+        "calls": 884,
+        "ms": 386.02
+      },
+      "StudyPreferencesOf": {
+        "calls": 884,
+        "ms": 277.43
+      }
+    }
+  },
+  "intervals": [
+    {
+      "start_s": 0,
+      "duration_s": 10,
+      "count": 125,
+      "acquire_pct": 92.61,
+      "store_p95_ms": 571.602
+    },
+    {
+      "start_s": 10,
+      "duration_s": 10,
+      "count": 127,
+      "acquire_pct": 91.02,
+      "store_p95_ms": 670.648
+    },
+    {
+      "start_s": 20,
+      "duration_s": 10,
+      "count": 132,
+      "acquire_pct": 57.32,
+      "store_p95_ms": 141.793
+    },
+    {
+      "start_s": 30,
+      "duration_s": 10,
+      "count": 94,
+      "acquire_pct": 53.58,
+      "store_p95_ms": 107.991
+    },
+    {
+      "start_s": 40,
+      "duration_s": 10,
+      "count": 87,
+      "acquire_pct": 42.05,
+      "store_p95_ms": 113.71
+    },
+    {
+      "start_s": 50,
+      "duration_s": 10,
+      "count": 85,
+      "acquire_pct": 40.89,
+      "store_p95_ms": 90.371
+    },
+    {
+      "start_s": 60,
+      "duration_s": 10,
+      "count": 66,
+      "acquire_pct": 51.85,
+      "store_p95_ms": 137.108
+    },
+    {
+      "start_s": 70,
+      "duration_s": 10,
+      "count": 67,
+      "acquire_pct": 35.91,
+      "store_p95_ms": 84.464
+    },
+    {
+      "start_s": 80,
+      "duration_s": 10,
+      "count": 73,
+      "acquire_pct": 37.39,
+      "store_p95_ms": 87.51
+    },
+    {
+      "start_s": 90,
+      "duration_s": 4,
+      "count": 28,
+      "acquire_pct": 53.15,
+      "store_p95_ms": 131.763
+    }
+  ],
+  "slowest_5_pct": {
+    "count": 45,
+    "queries": {
+      "18": 3,
+      "19": 42
+    },
+    "acquisitions": {
+      "p50": 19,
+      "p95": 19,
+      "p99": 19
+    },
+    "elapsed_ms": {
+      "p50": 582.703,
+      "p95": 771.103,
+      "p99": 787.715
+    },
+    "acquire_ms": {
+      "p50": 555.019,
+      "p95": 743.59,
+      "p99": 759.861
+    },
+    "query_ms": {
+      "p50": 25.704,
+      "p95": 30.206,
+      "p99": 34.109
+    },
+    "acquire_pct": 95.7,
+    "query_pct": 4.2,
+    "methods": {
+      "readStandings": {
+        "calls": 180,
+        "ms": 403.08
+      },
+      "materialSizes": {
+        "calls": 45,
+        "ms": 141.48
+      },
+      "learningStart": {
+        "calls": 45,
+        "ms": 105.12
+      },
+      "reviewPoolIn": {
+        "calls": 90,
+        "ms": 104.56
+      },
+      "itemCounts": {
+        "calls": 90,
+        "ms": 85.84
+      },
+      "cachedItems": {
+        "calls": 87,
+        "ms": 84.35
+      },
+      "historyRows": {
+        "calls": 45,
+        "ms": 70.86
+      },
+      "reviewHistory": {
+        "calls": 90,
+        "ms": 66.98
+      },
+      "learningScope": {
+        "calls": 45,
+        "ms": 25.83
+      },
+      "topicsIn": {
+        "calls": 45,
+        "ms": 22.96
+      },
+      "learningWeek": {
+        "calls": 45,
+        "ms": 22.64
+      },
+      "StudyPreferencesOf": {
+        "calls": 45,
+        "ms": 20.68
+      }
+    }
+  },
+  "last_slowest_completion_s": 12.869
+}

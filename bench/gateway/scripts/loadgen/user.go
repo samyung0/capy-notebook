@@ -16,6 +16,7 @@ import (
 )
 
 type user struct {
+	group             *classroom
 	id, token, target string
 	api, streams      *http.Client
 	rec               *recorder

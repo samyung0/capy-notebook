@@ -291,3 +291,44 @@ func TestAllFilesAddsMemberWorkspacesWithEachRowsRights(t *testing.T) {
 		t.Fatalf("All files in workspaces = %+v, want the member workspace's two", inWorkspaces)
 	}
 }
+
+func TestMemberFilesPageAcrossWorkspaceAndStandalone(t *testing.T) {
+	f := newStudyFixture(t, "u_page_owner")
+	s, ctx := f.s, context.Background()
+	viewer := newBlobTestUser(t, s, "u_page_viewer")
+	if _, err := s.pool.Exec(ctx, `INSERT INTO workspace_members(workspace_id,user_id,role) VALUES ($1,$2,'viewer')`, f.ws.ID, viewer); err != nil {
+		t.Fatal(err)
+	}
+	shared := uploadWorkspaceFile(t, s, f.user, f.ws.ID)
+	own := uploadStandaloneFile(t, s, viewer, 1024)
+	hidden := uploadWorkspaceFile(t, s, f.user, f.ws.ID)
+	if _, err := s.pool.Exec(ctx, `UPDATE files SET name='Lecture', added_at='2026-01-01', hidden=(id=$1) WHERE id=ANY($2)`, hidden.ID, []string{shared.ID, own.ID, hidden.ID}); err != nil {
+		t.Fatal(err)
+	}
+	for _, sort := range []string{"added", "name", "workspace"} {
+		filter := FileListFilter{Member: true, Sort: sort, Query: "lect", Limit: 1, Ascending: true}
+		first, err := s.ListOwnedFiles(ctx, viewer, filter)
+		if err != nil || len(first.Items) != 1 || first.NextCursor == "" {
+			t.Fatalf("%s first: %+v %v", sort, first, err)
+		}
+		filter.Cursor = first.NextCursor
+		last, err := s.ListOwnedFiles(ctx, viewer, filter)
+		if err != nil || len(last.Items) != 1 || last.NextCursor != "" {
+			t.Fatalf("%s last: %+v %v", sort, last, err)
+		}
+		wantFirst, wantLast := own.ID, shared.ID
+		if sort != "workspace" && wantFirst > wantLast {
+			wantFirst, wantLast = wantLast, wantFirst
+		}
+		if first.Items[0].ID != wantFirst || last.Items[0].ID != wantLast {
+			t.Fatalf("%s: %s then %s", sort, first.Items[0].ID, last.Items[0].ID)
+		}
+	}
+	if _, err := s.pool.Exec(ctx, `UPDATE users SET suspended_at=now(), suspended_reason='test' WHERE id=$1`, f.user); err != nil {
+		t.Fatal(err)
+	}
+	page, err := s.ListOwnedFiles(ctx, viewer, FileListFilter{Member: true})
+	if err != nil || len(page.Items) != 1 || page.Items[0].ID != own.ID {
+		t.Fatalf("suspended owner: %+v %v", page, err)
+	}
+}

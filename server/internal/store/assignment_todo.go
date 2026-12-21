@@ -37,8 +37,8 @@ const (
 		OR (a.points IS NOT NULL AND EXISTS (SELECT 1 FROM assignment_done d WHERE d.assignment_id=a.id
 			AND NOT EXISTS (SELECT 1 FROM assignment_grades g WHERE g.assignment_id=a.id AND g.user_id=d.user_id))))`
 
-	todoStaffRows  = `a.workspace_id = ANY($1) AND (` + todoWaiting + ` OR (` + todoOpenRows + ` AND ` + todoNamed + `))`
-	todoMemberRows = `a.workspace_id = ANY($1) AND ` + todoOpenRows + ` AND (a.assign_all OR ` + todoNamed + `)`
+	todoStaffRows  = `(` + todoWaiting + ` OR (` + todoOpenRows + ` AND ` + todoNamed + `))`
+	todoMemberRows = todoOpenRows + ` AND (a.assign_all OR ` + todoNamed + `)`
 )
 
 // ListTodo is what each class's Dashboard lists under To do, across the classes
@@ -58,7 +58,9 @@ func (s *Store) ListTodo(ctx context.Context, userID string, now time.Time) (Tod
 		if len(group.ids) == 0 {
 			continue
 		}
-		list, err := s.readAssignments(ctx, userID, group.staff, now, group.where, group.ids, userID)
+		match, arg := firstIDMatch(group.ids)
+		where := "a.workspace_id " + match + " AND " + group.where
+		list, err := s.readAssignments(ctx, userID, group.staff, now, where, arg, userID)
 		if err != nil {
 			return out, err
 		}

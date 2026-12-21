@@ -4,7 +4,12 @@ import { common, createLowlight } from 'lowlight';
 import { createSlatePlugin, KEYS } from 'platejs';
 import { createPlateEditor } from 'platejs/react';
 import { describe, expect, it } from 'vitest';
-import { clearEditorFormatting, toggleEditorBlock } from './editorTransforms';
+import {
+  clearEditorFormatting,
+  toggleEditorBlock,
+  toggleNoteList,
+} from './editorTransforms';
+import { MaterialKit } from './plugins';
 import { VoidBlockBreakPlugin } from './voidBlockBreak';
 
 function createCodeEditor(text = 'console.log()') {
@@ -151,5 +156,51 @@ describe('VoidBlockBreakPlugin', () => {
       { children: [{ text: '' }], type: KEYS.p },
     ]);
     expect(editor.selection?.anchor.path).toEqual([1, 0]);
+  });
+});
+
+describe('the note kit', () => {
+  it('keeps a display formula’s indent and drops its list props', () => {
+    const editor = createPlateEditor({
+      plugins: MaterialKit,
+      value: [
+        {
+          checked: false,
+          children: [{ text: '' }],
+          indent: 1,
+          listStart: 2,
+          listStyleType: 'todo',
+          texExpression: 'x',
+          type: KEYS.equation,
+        },
+      ],
+    });
+    editor.tf.normalize({ force: true });
+    expect(editor.children[0]).toEqual({
+      children: [{ text: '' }],
+      indent: 1,
+      texExpression: 'x',
+      type: KEYS.equation,
+    });
+  });
+});
+
+describe('toggleNoteList', () => {
+  it('leaves a selected display formula as it is', () => {
+    const formula = {
+      children: [{ text: '' }],
+      indent: 1,
+      texExpression: 'x',
+      type: KEYS.equation,
+    };
+    const editor = createPlateEditor({
+      plugins: MaterialKit,
+      value: [{ children: [{ text: 'a' }], type: KEYS.p }, formula],
+    });
+    editor.tf.select([1]);
+
+    toggleNoteList(editor, { listStyleType: 'decimal' });
+
+    expect(editor.children[1]).toEqual(formula);
   });
 });

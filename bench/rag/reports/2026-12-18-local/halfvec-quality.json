@@ -1,0 +1,309 @@
+{
+  "pgvector": "0.8.7",
+  "passages": {
+    "vectors": 3277,
+    "components": 8389120,
+    "changed_vectors": 1663,
+    "changed_sign_codes": 0,
+    "changed_components": 14201,
+    "text_bytes": 90813326,
+    "binary_bytes": 16791348,
+    "encode_cpu_s": {
+      "text": [
+        1.5597,
+        1.8893,
+        1.7794
+      ],
+      "direct": [
+        0.168,
+        0.1899,
+        0.232
+      ],
+      "rounded": [
+        2.1279,
+        2.3185,
+        2.421
+      ],
+      "guarded": [
+        1.1381,
+        1.2468,
+        1.2954
+      ]
+    }
+  },
+  "queries": {
+    "vectors": 624,
+    "components": 1597440,
+    "changed_vectors": 301,
+    "changed_sign_codes": 0,
+    "changed_components": 2595,
+    "text_bytes": 17296198,
+    "binary_bytes": 3197376,
+    "encode_cpu_s": {
+      "text": [
+        0.3569,
+        0.3398,
+        0.3238
+      ],
+      "direct": [
+        0.0382,
+        0.0347,
+        0.0341
+      ],
+      "rounded": [
+        0.4759,
+        0.4541,
+        0.4542
+      ],
+      "guarded": [
+        0.2331,
+        0.231,
+        0.2292
+      ]
+    }
+  },
+  "midpoints": {
+    "vectors": 180,
+    "components": 460800,
+    "changed_vectors": 180,
+    "changed_sign_codes": 1,
+    "changed_components": 73886,
+    "text_bytes": 5091726,
+    "binary_bytes": 922320,
+    "encode_cpu_s": {
+      "text": [
+        0.0934,
+        0.0975,
+        0.0967
+      ],
+      "direct": [
+        0.0063,
+        0.0057,
+        0.0062
+      ],
+      "rounded": [
+        0.1245,
+        0.1347,
+        0.1338
+      ],
+      "guarded": [
+        0.1339,
+        0.1341,
+        0.1382
+      ]
+    }
+  },
+  "locale_sizes": {
+    "en": 499,
+    "es": 476,
+    "fr": 478,
+    "ja": 499,
+    "ko": 701,
+    "zh-CN": 480,
+    "zh-HK": 72,
+    "zh-TW": 72
+  },
+  "distinct_passage_texts": 3277,
+  "ranking": {
+    "ingest": {
+      "max_distance_delta": 1.0950495388906134e-05,
+      "by_locale": {
+        "order_1": 0,
+        "set_1": 0,
+        "order_5": 0,
+        "set_5": 0,
+        "order_10": 0,
+        "set_10": 0,
+        "order_20": 0,
+        "set_20": 0,
+        "order_40": 1,
+        "set_40": 0,
+        "grades_5": 0,
+        "hits_before": 615,
+        "hits_after": 615,
+        "changed_at_24": 1,
+        "changed_at_25": 1
+      },
+      "pooled": {
+        "order_1": 0,
+        "set_1": 0,
+        "order_5": 0,
+        "set_5": 0,
+        "order_10": 0,
+        "set_10": 0,
+        "order_20": 0,
+        "set_20": 0,
+        "order_40": 0,
+        "set_40": 0,
+        "grades_5": 0,
+        "hits_before": 520,
+        "hits_after": 520
+      },
+      "frozen_fusion": {
+        "order_1": 0,
+        "set_1": 0,
+        "order_5": 0,
+        "set_5": 0,
+        "order_10": 0,
+        "set_10": 0,
+        "order_20": 0,
+        "set_20": 0,
+        "order_40": 1,
+        "set_40": 0,
+        "grades_5": 0,
+        "hits_before": 604,
+        "hits_after": 604,
+        "changed_at_29": 1,
+        "changed_at_30": 1
+      }
+    },
+    "queries": {
+      "max_distance_delta": 6.994944473315279e-06,
+      "by_locale": {
+        "order_1": 0,
+        "set_1": 0,
+        "order_5": 0,
+        "set_5": 0,
+        "order_10": 0,
+        "set_10": 0,
+        "order_20": 0,
+        "set_20": 0,
+        "order_40": 0,
+        "set_40": 0,
+        "grades_5": 0,
+        "hits_before": 615,
+        "hits_after": 615
+      },
+      "pooled": {
+        "order_1": 0,
+        "set_1": 0,
+        "order_5": 0,
+        "set_5": 0,
+        "order_10": 0,
+        "set_10": 0,
+        "order_20": 0,
+        "set_20": 0,
+        "order_40": 0,
+        "set_40": 0,
+        "grades_5": 0,
+        "hits_before": 520,
+        "hits_after": 520
+      },
+      "frozen_fusion": {
+        "order_1": 0,
+        "set_1": 0,
+        "order_5": 0,
+        "set_5": 0,
+        "order_10": 0,
+        "set_10": 0,
+        "order_20": 0,
+        "set_20": 0,
+        "order_40": 0,
+        "set_40": 0,
+        "grades_5": 0,
+        "hits_before": 604,
+        "hits_after": 604
+      }
+    },
+    "both": {
+      "max_distance_delta": 1.0950495388906134e-05,
+      "by_locale": {
+        "order_1": 0,
+        "set_1": 0,
+        "order_5": 0,
+        "set_5": 0,
+        "order_10": 0,
+        "set_10": 0,
+        "order_20": 0,
+        "set_20": 0,
+        "order_40": 1,
+        "set_40": 0,
+        "grades_5": 0,
+        "hits_before": 615,
+        "hits_after": 615,
+        "changed_at_24": 1,
+        "changed_at_25": 1
+      },
+      "pooled": {
+        "order_1": 0,
+        "set_1": 0,
+        "order_5": 0,
+        "set_5": 0,
+        "order_10": 0,
+        "set_10": 0,
+        "order_20": 0,
+        "set_20": 0,
+        "order_40": 0,
+        "set_40": 0,
+        "grades_5": 0,
+        "hits_before": 520,
+        "hits_after": 520
+      },
+      "frozen_fusion": {
+        "order_1": 0,
+        "set_1": 0,
+        "order_5": 0,
+        "set_5": 0,
+        "order_10": 0,
+        "set_10": 0,
+        "order_20": 0,
+        "set_20": 0,
+        "order_40": 1,
+        "set_40": 0,
+        "grades_5": 0,
+        "hits_before": 604,
+        "hits_after": 604,
+        "changed_at_29": 1,
+        "changed_at_30": 1
+      }
+    },
+    "mixed": {
+      "max_distance_delta": 7.267063641624993e-06,
+      "by_locale": {
+        "order_1": 0,
+        "set_1": 0,
+        "order_5": 0,
+        "set_5": 0,
+        "order_10": 0,
+        "set_10": 0,
+        "order_20": 0,
+        "set_20": 0,
+        "order_40": 0,
+        "set_40": 0,
+        "grades_5": 0,
+        "hits_before": 615,
+        "hits_after": 615
+      },
+      "pooled": {
+        "order_1": 0,
+        "set_1": 0,
+        "order_5": 0,
+        "set_5": 0,
+        "order_10": 0,
+        "set_10": 0,
+        "order_20": 0,
+        "set_20": 0,
+        "order_40": 0,
+        "set_40": 0,
+        "grades_5": 0,
+        "hits_before": 520,
+        "hits_after": 520
+      },
+      "frozen_fusion": {
+        "order_1": 0,
+        "set_1": 0,
+        "order_5": 0,
+        "set_5": 0,
+        "order_10": 0,
+        "set_10": 0,
+        "order_20": 0,
+        "set_20": 0,
+        "order_40": 0,
+        "set_40": 0,
+        "grades_5": 0,
+        "hits_before": 604,
+        "hits_after": 604
+      }
+    }
+  }
+}

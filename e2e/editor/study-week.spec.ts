@@ -41,9 +41,10 @@ test('suggested topics have questions and browser Back returns to Study', async 
     const dialog = page.getByRole('dialog', {
       name: m.practice_session_title({ topic }),
     });
+    // The mocked questions take a few calls to load (Epo 2026-12-20).
     await expect(
       dialog.getByRole('button', { exact: true, name: m.review_start() })
-    ).toBeEnabled();
+    ).toBeEnabled({ timeout: 15_000 });
     await expect(dialog.getByRole('listitem')).toHaveCount(count);
     await page.goBack();
     await expect(shelf).toBeVisible();

@@ -76,6 +76,64 @@ func TestHiddenFromMembers(t *testing.T) {
 	}
 }
 
+func TestWorkspaceMaterialVisibility(t *testing.T) {
+	f := newStudyFixture(t, "workspace-visibility")
+	ctx := context.Background()
+	viewer := newBlobTestUser(t, f.s, "workspace-viewer")
+	editor := newBlobTestUser(t, f.s, "workspace-editor")
+	guest := newBlobTestUser(t, f.s, "workspace-guest")
+	if _, err := f.s.pool.Exec(ctx, `INSERT INTO workspace_members(workspace_id,user_id,role)
+		VALUES ($1,$2,'viewer'), ($1,$3,'editor')`, f.ws.ID, viewer, editor); err != nil {
+		t.Fatal(err)
+	}
+	quiz := f.quiz(t)
+	cards := f.set(t, [2]string{"front", "back"})
+	hide := func(id string) {
+		t.Helper()
+		if err := f.s.SetItemHidden(ctx, f.user, agenttools.KindMaterial, id, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(user string, wantQuiz, wantCards bool) {
+		t.Helper()
+		refs, err := f.s.ListMaterialRefs(ctx, user, f.ws.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		has := func(id string) bool {
+			return slices.ContainsFunc(refs, func(r MaterialRef) bool { return r.ID == id })
+		}
+		q, c, err := f.s.WorkspaceHolds(ctx, user, f.ws.ID)
+		if err != nil || q != wantQuiz || c != wantCards || q != has(quiz.ID) || c != has(cards[0].MaterialID) {
+			t.Fatalf("%s: quiz=%t cards=%t refs=%v err=%v", user, q, c, refs, err)
+		}
+	}
+	hide(quiz.ID)
+	check(viewer, false, true)
+	hide(cards[0].MaterialID)
+	check(viewer, false, false)
+	check(f.user, true, true)
+	check(editor, true, true)
+	if _, err := f.s.pool.Exec(ctx, `UPDATE workspaces SET privacy='link', share_role='editor' WHERE id=$1`, f.ws.ID); err != nil {
+		t.Fatal(err)
+	}
+	check(viewer, true, true)
+	check(guest, false, false)
+	if _, err := f.s.pool.Exec(ctx, `INSERT INTO workspace_link_grants(workspace_id,user_id) VALUES ($1,$2)`, f.ws.ID, guest); err != nil {
+		t.Fatal(err)
+	}
+	check(guest, true, true)
+	if _, err := f.s.pool.Exec(ctx, `UPDATE workspaces SET share_role='viewer' WHERE id=$1`, f.ws.ID); err != nil {
+		t.Fatal(err)
+	}
+	check(guest, false, false)
+	check(viewer, false, false)
+	if _, err := f.s.pool.Exec(ctx, `UPDATE workspaces SET privacy='public', share_role='editor' WHERE id=$1`, f.ws.ID); err != nil {
+		t.Fatal(err)
+	}
+	check(newBlobTestUser(t, f.s, "workspace-public"), true, true)
+}
+
 // TestUploadsStartHiddenWhenAsked: an upload sent with "Hidden from members"
 // (Epo 2026-11-04, V1) becomes a file that is hidden from its insert on: the
 // owner opens it and the viewer never can. One sent without it is visible.

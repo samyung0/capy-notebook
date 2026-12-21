@@ -64,6 +64,7 @@ type AnyPlugin = any;
 
 // Keep preview behavior aligned with the editor: code blocks are not list items.
 const listTargets = [...KEYS.heading, KEYS.p, KEYS.blockquote, KEYS.img];
+const indentTargets = [...listTargets, KEYS.equation];
 
 /** Persisted custom block node types (study blocks, diagrams, interactives). */
 const CUSTOM_BLOCK_TYPES = [
@@ -147,7 +148,7 @@ const StaticTransientPlugins = [
    All of this is plain render logic and static-safe. */
 const StaticListKit: AnyPlugin[] = [
   BaseIndentPlugin.configure({
-    inject: { nodeProps: INDENT_NODE_PROPS, targetPlugins: listTargets },
+    inject: { nodeProps: INDENT_NODE_PROPS, targetPlugins: indentTargets },
     options: { offset: 24 },
   }),
   BaseListPlugin.configure({

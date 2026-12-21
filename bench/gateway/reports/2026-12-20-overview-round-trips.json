@@ -1,0 +1,1370 @@
+{
+  "local": {
+    "before": {
+      "practised=false workspaces=1": {
+        "queries": {
+          "10": 10
+        },
+        "acquisitions": {
+          "p50": 10,
+          "p95": 10,
+          "p99": 10
+        },
+        "elapsed_ms": {
+          "p50": 5.459,
+          "p95": 9.365,
+          "p99": 9.365
+        }
+      },
+      "practised=false workspaces=2": {
+        "queries": {
+          "10": 10
+        },
+        "acquisitions": {
+          "p50": 10,
+          "p95": 10,
+          "p99": 10
+        },
+        "elapsed_ms": {
+          "p50": 5.368,
+          "p95": 5.783,
+          "p99": 5.783
+        }
+      },
+      "practised=false workspaces=5": {
+        "queries": {
+          "10": 10
+        },
+        "acquisitions": {
+          "p50": 10,
+          "p95": 10,
+          "p99": 10
+        },
+        "elapsed_ms": {
+          "p50": 5.168,
+          "p95": 5.746,
+          "p99": 5.746
+        }
+      },
+      "practised=false workspaces=10": {
+        "queries": {
+          "10": 10
+        },
+        "acquisitions": {
+          "p50": 10,
+          "p95": 10,
+          "p99": 10
+        },
+        "elapsed_ms": {
+          "p50": 5.467,
+          "p95": 5.746,
+          "p99": 5.746
+        }
+      },
+      "practised=true workspaces=1": {
+        "queries": {
+          "12": 10
+        },
+        "acquisitions": {
+          "p50": 12,
+          "p95": 12,
+          "p99": 12
+        },
+        "elapsed_ms": {
+          "p50": 6.048,
+          "p95": 7.025,
+          "p99": 7.025
+        }
+      },
+      "practised=true workspaces=2": {
+        "queries": {
+          "12": 10
+        },
+        "acquisitions": {
+          "p50": 12,
+          "p95": 12,
+          "p99": 12
+        },
+        "elapsed_ms": {
+          "p50": 6.488,
+          "p95": 6.826,
+          "p99": 6.826
+        }
+      },
+      "practised=true workspaces=5": {
+        "queries": {
+          "12": 10
+        },
+        "acquisitions": {
+          "p50": 12,
+          "p95": 12,
+          "p99": 12
+        },
+        "elapsed_ms": {
+          "p50": 8.779,
+          "p95": 9.564,
+          "p99": 9.564
+        }
+      },
+      "practised=true workspaces=10": {
+        "queries": {
+          "12": 10
+        },
+        "acquisitions": {
+          "p50": 12,
+          "p95": 12,
+          "p99": 12
+        },
+        "elapsed_ms": {
+          "p50": 9.466,
+          "p95": 9.728,
+          "p99": 9.728
+        }
+      }
+    },
+    "after": {
+      "practised=false workspaces=1": {
+        "queries": {
+          "10": 10
+        },
+        "acquisitions": {
+          "p50": 5,
+          "p95": 5,
+          "p99": 5
+        },
+        "elapsed_ms": {
+          "p50": 3.522,
+          "p95": 8.049,
+          "p99": 8.049
+        }
+      },
+      "practised=false workspaces=2": {
+        "queries": {
+          "10": 10
+        },
+        "acquisitions": {
+          "p50": 5,
+          "p95": 5,
+          "p99": 5
+        },
+        "elapsed_ms": {
+          "p50": 3.582,
+          "p95": 3.855,
+          "p99": 3.855
+        }
+      },
+      "practised=false workspaces=5": {
+        "queries": {
+          "10": 10
+        },
+        "acquisitions": {
+          "p50": 5,
+          "p95": 5,
+          "p99": 5
+        },
+        "elapsed_ms": {
+          "p50": 3.711,
+          "p95": 4.273,
+          "p99": 4.273
+        }
+      },
+      "practised=false workspaces=10": {
+        "queries": {
+          "10": 10
+        },
+        "acquisitions": {
+          "p50": 5,
+          "p95": 5,
+          "p99": 5
+        },
+        "elapsed_ms": {
+          "p50": 4.463,
+          "p95": 4.743,
+          "p99": 4.743
+        }
+      },
+      "practised=true workspaces=1": {
+        "queries": {
+          "12": 10
+        },
+        "acquisitions": {
+          "p50": 6,
+          "p95": 6,
+          "p99": 6
+        },
+        "elapsed_ms": {
+          "p50": 4.572,
+          "p95": 5.226,
+          "p99": 5.226
+        }
+      },
+      "practised=true workspaces=2": {
+        "queries": {
+          "12": 10
+        },
+        "acquisitions": {
+          "p50": 6,
+          "p95": 6,
+          "p99": 6
+        },
+        "elapsed_ms": {
+          "p50": 5.139,
+          "p95": 5.739,
+          "p99": 5.739
+        }
+      },
+      "practised=true workspaces=5": {
+        "queries": {
+          "12": 10
+        },
+        "acquisitions": {
+          "p50": 6,
+          "p95": 6,
+          "p99": 6
+        },
+        "elapsed_ms": {
+          "p50": 5.486,
+          "p95": 5.715,
+          "p99": 5.715
+        }
+      },
+      "practised=true workspaces=10": {
+        "queries": {
+          "12": 10
+        },
+        "acquisitions": {
+          "p50": 6,
+          "p95": 6,
+          "p99": 6
+        },
+        "elapsed_ms": {
+          "p50": 6.404,
+          "p95": 7.415,
+          "p99": 7.415
+        }
+      }
+    }
+  },
+  "runs": {
+    "before": {
+      "client": {
+        "label": "overall",
+        "count": 74293,
+        "per_second": 790.3510638297872,
+        "p50_ms": 87.49934,
+        "p95_ms": 614.9427,
+        "p99_ms": 1128.6195,
+        "max_ms": 2716.8567,
+        "error_rate": 0
+      },
+      "streams": {
+        "ended": 0,
+        "failed": 0,
+        "open_at_end": 0,
+        "opened": 22785,
+        "refused": 0
+      },
+      "search": {
+        "count": 1800,
+        "p50_ms": 98.83,
+        "p95_ms": 226.53,
+        "p99_ms": 312.41,
+        "max_ms": 480.59,
+        "over_500ms": 0
+      },
+      "search_offset_s": 0.101,
+      "verification": {
+        "inputs_sha256": "5a8940b1f04a7939fb1a5bd9bd4d0e08b875c7ae767df2efb57dd50c8c38c136",
+        "scheduled_sha256": "12504172f45f214e51a6da1a8d217747515c51dddc4a503f5e38661aec1a12e8",
+        "scheduled_short_results": 0,
+        "final_short_results": 0,
+        "scheduled_distinct_queries": 140,
+        "scheduled_replays_differing_from_final": 0,
+        "final_top10_sha256": "9ab9eb9aca536635d8e34942d5544c1cdcaac8b353c4aff5d920b4a6ec028fbf",
+        "final_latency": {
+          "count": 140,
+          "p50_ms": 56.92,
+          "p95_ms": 73.34,
+          "p99_ms": 80.01,
+          "max_ms": 87.29,
+          "over_500ms": 0
+        }
+      },
+      "first_40s": {
+        "duration_s": 40,
+        "api_count": 31216,
+        "api_errors": 183,
+        "api_rps": 780.4,
+        "api_p95_ms": 754,
+        "api_p99_ms": 1369,
+        "overview_count": 502,
+        "overview_store_p95_ms": 2320.11,
+        "overview_acquire_pct": 94.02,
+        "overview_query_p95_ms": 98.52,
+        "wait_windows": 3,
+        "mean_wait_if_busy_ms": 91.636,
+        "cpu_busy_pct": 98.0,
+        "db_cores": 1.7,
+        "gateway_cores": 0.83
+      },
+      "seconds_50_90": {
+        "duration_s": 40,
+        "api_count": 23168,
+        "api_errors": 154,
+        "api_rps": 579.2,
+        "api_p95_ms": 65,
+        "api_p99_ms": 118,
+        "overview_count": 276,
+        "overview_store_p95_ms": 247.91,
+        "overview_acquire_pct": 35.48,
+        "overview_query_p95_ms": 111.77,
+        "wait_windows": 3,
+        "mean_wait_if_busy_ms": 5.605,
+        "cpu_busy_pct": 93.6,
+        "db_cores": 1.82,
+        "gateway_cores": 0.64
+      },
+      "first_90s": {
+        "duration_s": 90,
+        "api_count": 60261,
+        "api_errors": 411,
+        "api_rps": 669.6,
+        "api_p95_ms": 600,
+        "api_p99_ms": 1161,
+        "overview_count": 882,
+        "overview_store_p95_ms": 2276.35,
+        "overview_acquire_pct": 90.41,
+        "overview_query_p95_ms": 105.96,
+        "wait_windows": 8,
+        "mean_wait_if_busy_ms": 54.03,
+        "cpu_busy_pct": 95.7,
+        "db_cores": 1.76,
+        "gateway_cores": 0.73
+      },
+      "pass": false,
+      "control": true,
+      "overview": {
+        "label": "GET /api/learning/overview",
+        "count": 916,
+        "per_second": 9.74468085106383,
+        "p50_ms": 313.90668,
+        "p95_ms": 2486.0012,
+        "p99_ms": 2615.9255,
+        "max_ms": 2716.8567,
+        "error_rate": 0
+      },
+      "timed": {
+        "count": 917,
+        "queries": {
+          "12": 42,
+          "13": 875
+        },
+        "acquisitions": {
+          "p50": 13,
+          "p95": 13,
+          "p99": 13
+        },
+        "elapsed_ms": {
+          "p50": 245.782,
+          "p95": 2260.25,
+          "p99": 2399.504
+        },
+        "acquire_ms": {
+          "p50": 169.128,
+          "p95": 2213.96,
+          "p99": 2328.871
+        },
+        "query_ms": {
+          "p50": 58.063,
+          "p95": 105.957,
+          "p99": 136.255
+        },
+        "acquire_pct": 90.11,
+        "query_pct": 9.81,
+        "batch_calls": 0
+      },
+      "slowest_5_pct": {
+        "count": 46,
+        "queries": {
+          "13": 46
+        },
+        "acquisitions": {
+          "p50": 13,
+          "p95": 13,
+          "p99": 13
+        },
+        "elapsed_ms": {
+          "p50": 2333.953,
+          "p95": 2445.807,
+          "p99": 2468.659
+        },
+        "acquire_ms": {
+          "p50": 2264.298,
+          "p95": 2358.843,
+          "p99": 2397.09
+        },
+        "query_ms": {
+          "p50": 67.573,
+          "p95": 99.161,
+          "p99": 113.878
+        },
+        "acquire_pct": 97.06,
+        "query_pct": 2.92,
+        "batch_calls": 0
+      },
+      "db": {
+        "tabs": 3000,
+        "req_s": 790.4,
+        "p95_ms": 614.9,
+        "p99_ms": 1128.6,
+        "errors": {},
+        "commits_s": 2704,
+        "row_writes_s": 16,
+        "read_blocks": 3883,
+        "buffer_hit_pct": 99.9488,
+        "wal_mib_s": 0.012,
+        "temp_bytes": 0,
+        "deadlocks": 0,
+        "max_connections": 9,
+        "max_active": 7,
+        "lock_samples": 0,
+        "pool_samples": 8,
+        "pool_waits": 156759,
+        "mean_wait_ms": 54.03,
+        "max_db_mib": 1459,
+        "mean_db_cores": 1.753,
+        "sql_ms_including_ramp": 313071
+      },
+      "statuses": {
+        "ramp api": {
+          "200": 80354,
+          "204": 4189,
+          "500 canceled": 55,
+          "503 canceled": 27,
+          "200 canceled": 1
+        },
+        "ramp stream": {
+          "200 canceled": 8268,
+          "503 canceled": 57,
+          "0 canceled": 7,
+          "500 canceled": 44
+        },
+        "timed api": {
+          "200": 59841,
+          "500 canceled": 280,
+          "204": 2529,
+          "503 canceled": 166,
+          "200 canceled": 4
+        },
+        "timed stream": {
+          "200 canceled": 12397,
+          "503 canceled": 136,
+          "500 canceled": 120,
+          "0 canceled": 2
+        },
+        "drain api": {
+          "200": 173,
+          "204": 15
+        },
+        "drain stream": {
+          "200 canceled": 3040,
+          "503 canceled": 2
+        }
+      },
+      "acquisitions_per_request": {
+        "13": 875,
+        "12": 42
+      },
+      "peak_gateway_mib": 462.8,
+      "oom_kills": 0,
+      "transport": {
+        "overflows": 0,
+        "peak_queue": 5,
+        "ssh_cores": 0.931
+      },
+      "routes": {
+        "GET /api/todo": {
+          "count": 14031,
+          "p50_ms": 67.15,
+          "p95_ms": 486.14,
+          "p99_ms": 612.4,
+          "error_rate": 0
+        },
+        "GET /api/stream (open)": {
+          "count": 12224,
+          "p50_ms": 81.13,
+          "p95_ms": 295.61,
+          "p99_ms": 436.65,
+          "error_rate": 0
+        },
+        "GET /api/workspaces/{id}/materials": {
+          "count": 2966,
+          "p50_ms": 119.08,
+          "p95_ms": 557.99,
+          "p99_ms": 653.16,
+          "error_rate": 0
+        },
+        "GET /api/items sort=added p1": {
+          "count": 1835,
+          "p50_ms": 87.84,
+          "p95_ms": 537.04,
+          "p99_ms": 669.93,
+          "error_rate": 0
+        },
+        "GET /api/learning/history p1": {
+          "count": 1832,
+          "p50_ms": 113.07,
+          "p95_ms": 556.2,
+          "p99_ms": 664.92,
+          "error_rate": 0
+        },
+        "GET /api/learning/continue": {
+          "count": 923,
+          "p50_ms": 197.64,
+          "p95_ms": 563.66,
+          "p99_ms": 656.56,
+          "error_rate": 0
+        }
+      }
+    },
+    "after": {
+      "client": {
+        "label": "overall",
+        "count": 74500,
+        "per_second": 792.5531914893617,
+        "p50_ms": 87.849625,
+        "p95_ms": 504.66833,
+        "p99_ms": 845.625,
+        "max_ms": 1914.9122,
+        "error_rate": 0
+      },
+      "streams": {
+        "ended": 0,
+        "failed": 0,
+        "open_at_end": 0,
+        "opened": 22794,
+        "refused": 0
+      },
+      "search": {
+        "count": 1800,
+        "p50_ms": 99.74,
+        "p95_ms": 210.52,
+        "p99_ms": 285.42,
+        "max_ms": 341.86,
+        "over_500ms": 0
+      },
+      "search_offset_s": 0.102,
+      "verification": {
+        "inputs_sha256": "5a8940b1f04a7939fb1a5bd9bd4d0e08b875c7ae767df2efb57dd50c8c38c136",
+        "scheduled_sha256": "12504172f45f214e51a6da1a8d217747515c51dddc4a503f5e38661aec1a12e8",
+        "scheduled_short_results": 0,
+        "final_short_results": 0,
+        "scheduled_distinct_queries": 140,
+        "scheduled_replays_differing_from_final": 0,
+        "final_top10_sha256": "9ab9eb9aca536635d8e34942d5544c1cdcaac8b353c4aff5d920b4a6ec028fbf",
+        "final_latency": {
+          "count": 140,
+          "p50_ms": 55.21,
+          "p95_ms": 69.72,
+          "p99_ms": 75.54,
+          "max_ms": 86.97,
+          "over_500ms": 0
+        }
+      },
+      "first_40s": {
+        "duration_s": 40,
+        "api_count": 31627,
+        "api_errors": 204,
+        "api_rps": 790.7,
+        "api_p95_ms": 624,
+        "api_p99_ms": 882,
+        "overview_count": 505,
+        "overview_store_p95_ms": 878.88,
+        "overview_acquire_pct": 88.62,
+        "overview_query_p95_ms": 87.71,
+        "wait_windows": 3,
+        "mean_wait_if_busy_ms": 63.654,
+        "cpu_busy_pct": 97.2,
+        "db_cores": 1.67,
+        "gateway_cores": 0.81
+      },
+      "seconds_50_90": {
+        "duration_s": 40,
+        "api_count": 23307,
+        "api_errors": 216,
+        "api_rps": 582.7,
+        "api_p95_ms": 90,
+        "api_p99_ms": 158,
+        "overview_count": 278,
+        "overview_store_p95_ms": 249.37,
+        "overview_acquire_pct": 37.28,
+        "overview_query_p95_ms": 121.49,
+        "wait_windows": 3,
+        "mean_wait_if_busy_ms": 8.775,
+        "cpu_busy_pct": 94.7,
+        "db_cores": 1.9,
+        "gateway_cores": 0.64
+      },
+      "first_90s": {
+        "duration_s": 90,
+        "api_count": 60684,
+        "api_errors": 468,
+        "api_rps": 674.3,
+        "api_p95_ms": 464,
+        "api_p99_ms": 801,
+        "overview_count": 880,
+        "overview_store_p95_ms": 837.41,
+        "overview_acquire_pct": 81.18,
+        "overview_query_p95_ms": 103.28,
+        "wait_windows": 8,
+        "mean_wait_if_busy_ms": 37.047,
+        "cpu_busy_pct": 96.0,
+        "db_cores": 1.81,
+        "gateway_cores": 0.72
+      },
+      "pass": false,
+      "control": false,
+      "overview": {
+        "label": "GET /api/learning/overview",
+        "count": 916,
+        "per_second": 9.74468085106383,
+        "p50_ms": 219.83626,
+        "p95_ms": 1017.97845,
+        "p99_ms": 1189.692,
+        "max_ms": 1556.5264,
+        "error_rate": 0
+      },
+      "timed": {
+        "count": 916,
+        "queries": {
+          "12": 41,
+          "13": 875
+        },
+        "acquisitions": {
+          "p50": 7,
+          "p95": 7,
+          "p99": 7
+        },
+        "elapsed_ms": {
+          "p50": 157.303,
+          "p95": 831.331,
+          "p99": 992.191
+        },
+        "acquire_ms": {
+          "p50": 80.647,
+          "p95": 780.728,
+          "p99": 931.703
+        },
+        "query_ms": {
+          "p50": 52.502,
+          "p95": 103.282,
+          "p99": 130.802
+        },
+        "acquire_pct": 80.72,
+        "query_pct": 19.16,
+        "batch_calls": 2748
+      },
+      "slowest_5_pct": {
+        "count": 46,
+        "queries": {
+          "12": 2,
+          "13": 44
+        },
+        "acquisitions": {
+          "p50": 7,
+          "p95": 7,
+          "p99": 7
+        },
+        "elapsed_ms": {
+          "p50": 890.515,
+          "p95": 1025.885,
+          "p99": 1047.534
+        },
+        "acquire_ms": {
+          "p50": 847.913,
+          "p95": 966.861,
+          "p99": 979.539
+        },
+        "query_ms": {
+          "p50": 48.861,
+          "p95": 73.001,
+          "p99": 120.799
+        },
+        "acquire_pct": 94.36,
+        "query_pct": 5.59,
+        "batch_calls": 138
+      },
+      "db": {
+        "tabs": 3000,
+        "req_s": 792.6,
+        "p95_ms": 504.7,
+        "p99_ms": 845.6,
+        "errors": {},
+        "commits_s": 2662,
+        "row_writes_s": 19,
+        "read_blocks": 3869,
+        "buffer_hit_pct": 99.9514,
+        "wal_mib_s": 0.009,
+        "temp_bytes": 0,
+        "deadlocks": 0,
+        "max_connections": 9,
+        "max_active": 6,
+        "lock_samples": 0,
+        "pool_samples": 8,
+        "pool_waits": 158011,
+        "mean_wait_ms": 37.047,
+        "max_db_mib": 1636,
+        "mean_db_cores": 1.798,
+        "sql_ms_including_ramp": 346358
+      },
+      "statuses": {
+        "ramp api": {
+          "200": 79951,
+          "204": 4173,
+          "500 canceled": 77,
+          "503 canceled": 50,
+          "200 canceled": 2
+        },
+        "ramp stream": {
+          "200 canceled": 8259,
+          "503 canceled": 52,
+          "500 canceled": 40,
+          "0 canceled": 4
+        },
+        "timed api": {
+          "200": 60202,
+          "204": 2552,
+          "500 canceled": 294,
+          "200 canceled": 4,
+          "503 canceled": 191
+        },
+        "timed stream": {
+          "200 canceled": 12424,
+          "503 canceled": 149,
+          "500 canceled": 98,
+          "0 canceled": 3
+        },
+        "drain stream": {
+          "200 canceled": 3031
+        },
+        "drain api": {
+          "200": 141,
+          "204": 10
+        }
+      },
+      "acquisitions_per_request": {
+        "7": 875,
+        "6": 41
+      },
+      "peak_gateway_mib": 448.7,
+      "oom_kills": 0,
+      "transport": {
+        "overflows": 0,
+        "peak_queue": 16,
+        "ssh_cores": 0.913
+      },
+      "routes": {
+        "GET /api/todo": {
+          "count": 14008,
+          "p50_ms": 69.97,
+          "p95_ms": 383.33,
+          "p99_ms": 479.2,
+          "error_rate": 0
+        },
+        "GET /api/stream (open)": {
+          "count": 12255,
+          "p50_ms": 84.38,
+          "p95_ms": 284.91,
+          "p99_ms": 387.38,
+          "error_rate": 0
+        },
+        "GET /api/workspaces/{id}/materials": {
+          "count": 2978,
+          "p50_ms": 103.43,
+          "p95_ms": 440.55,
+          "p99_ms": 532.65,
+          "error_rate": 0
+        },
+        "GET /api/items sort=added p1": {
+          "count": 1836,
+          "p50_ms": 90.0,
+          "p95_ms": 417.64,
+          "p99_ms": 514.3,
+          "error_rate": 0
+        },
+        "GET /api/learning/history p1": {
+          "count": 1825,
+          "p50_ms": 106.93,
+          "p95_ms": 425.96,
+          "p99_ms": 520.59,
+          "error_rate": 0
+        },
+        "GET /api/learning/continue": {
+          "count": 942,
+          "p50_ms": 188.81,
+          "p95_ms": 459.06,
+          "p99_ms": 589.74,
+          "error_rate": 0
+        }
+      }
+    },
+    "after2": {
+      "client": {
+        "label": "overall",
+        "count": 74184,
+        "per_second": 789.1914893617021,
+        "p50_ms": 83.72431,
+        "p95_ms": 345.24335,
+        "p99_ms": 569.3578,
+        "max_ms": 1289.8778,
+        "error_rate": 0
+      },
+      "streams": {
+        "ended": 0,
+        "failed": 0,
+        "open_at_end": 0,
+        "opened": 22970,
+        "refused": 0
+      },
+      "search": {
+        "count": 1800,
+        "p50_ms": 102.01,
+        "p95_ms": 213.45,
+        "p99_ms": 303.03,
+        "max_ms": 380.88,
+        "over_500ms": 0
+      },
+      "search_offset_s": 0.043,
+      "verification": {
+        "inputs_sha256": "5a8940b1f04a7939fb1a5bd9bd4d0e08b875c7ae767df2efb57dd50c8c38c136",
+        "scheduled_sha256": "12504172f45f214e51a6da1a8d217747515c51dddc4a503f5e38661aec1a12e8",
+        "scheduled_short_results": 0,
+        "final_short_results": 0,
+        "scheduled_distinct_queries": 140,
+        "scheduled_replays_differing_from_final": 0,
+        "final_top10_sha256": "9ab9eb9aca536635d8e34942d5544c1cdcaac8b353c4aff5d920b4a6ec028fbf",
+        "final_latency": {
+          "count": 140,
+          "p50_ms": 55.64,
+          "p95_ms": 74.9,
+          "p99_ms": 84.77,
+          "max_ms": 87.5,
+          "over_500ms": 0
+        }
+      },
+      "first_40s": {
+        "duration_s": 40,
+        "api_count": 31384,
+        "api_errors": 230,
+        "api_rps": 784.6,
+        "api_p95_ms": 409,
+        "api_p99_ms": 600,
+        "overview_count": 505,
+        "overview_store_p95_ms": 588.01,
+        "overview_acquire_pct": 83.19,
+        "overview_query_p95_ms": 92.97,
+        "wait_windows": 3,
+        "mean_wait_if_busy_ms": 37.53,
+        "cpu_busy_pct": 97.8,
+        "db_cores": 1.76,
+        "gateway_cores": 0.8
+      },
+      "seconds_50_90": {
+        "duration_s": 40,
+        "api_count": 23273,
+        "api_errors": 221,
+        "api_rps": 581.8,
+        "api_p95_ms": 92,
+        "api_p99_ms": 154,
+        "overview_count": 277,
+        "overview_store_p95_ms": 231.68,
+        "overview_acquire_pct": 36.53,
+        "overview_query_p95_ms": 117.33,
+        "wait_windows": 3,
+        "mean_wait_if_busy_ms": 9.592,
+        "cpu_busy_pct": 95.5,
+        "db_cores": 1.91,
+        "gateway_cores": 0.66
+      },
+      "first_90s": {
+        "duration_s": 90,
+        "api_count": 60441,
+        "api_errors": 530,
+        "api_rps": 671.6,
+        "api_p95_ms": 311,
+        "api_p99_ms": 542,
+        "overview_count": 881,
+        "overview_store_p95_ms": 561.12,
+        "overview_acquire_pct": 74.22,
+        "overview_query_p95_ms": 104.26,
+        "wait_windows": 8,
+        "mean_wait_if_busy_ms": 23.729,
+        "cpu_busy_pct": 96.6,
+        "db_cores": 1.85,
+        "gateway_cores": 0.72
+      },
+      "pass": true,
+      "control": false,
+      "overview": {
+        "label": "GET /api/learning/overview",
+        "count": 910,
+        "per_second": 9.680851063829786,
+        "p50_ms": 208.93015,
+        "p95_ms": 672.3652,
+        "p99_ms": 763.44666,
+        "max_ms": 963.5093,
+        "error_rate": 0
+      },
+      "timed": {
+        "count": 915,
+        "queries": {
+          "12": 43,
+          "13": 872
+        },
+        "acquisitions": {
+          "p50": 7,
+          "p95": 7,
+          "p99": 7
+        },
+        "elapsed_ms": {
+          "p50": 149.463,
+          "p95": 560.544,
+          "p99": 638.058
+        },
+        "acquire_ms": {
+          "p50": 71.152,
+          "p95": 511.626,
+          "p99": 592.106
+        },
+        "query_ms": {
+          "p50": 53.075,
+          "p95": 104.258,
+          "p99": 131.078
+        },
+        "acquire_pct": 73.72,
+        "query_pct": 26.13,
+        "batch_calls": 2745
+      },
+      "slowest_5_pct": {
+        "count": 46,
+        "queries": {
+          "13": 46
+        },
+        "acquisitions": {
+          "p50": 7,
+          "p95": 7,
+          "p99": 7
+        },
+        "elapsed_ms": {
+          "p50": 589.909,
+          "p95": 680.811,
+          "p99": 688.387
+        },
+        "acquire_ms": {
+          "p50": 537.767,
+          "p95": 631.066,
+          "p99": 642.693
+        },
+        "query_ms": {
+          "p50": 48.439,
+          "p95": 65.291,
+          "p99": 78.987
+        },
+        "acquire_pct": 91.74,
+        "query_pct": 8.18,
+        "batch_calls": 138
+      },
+      "db": {
+        "tabs": 3000,
+        "req_s": 789.2,
+        "p95_ms": 345.2,
+        "p99_ms": 569.4,
+        "errors": {},
+        "commits_s": 2657,
+        "row_writes_s": 18,
+        "read_blocks": 4424,
+        "buffer_hit_pct": 99.9459,
+        "wal_mib_s": 0.009,
+        "temp_bytes": 0,
+        "deadlocks": 0,
+        "max_connections": 9,
+        "max_active": 7,
+        "lock_samples": 0,
+        "pool_samples": 8,
+        "pool_waits": 159678,
+        "mean_wait_ms": 23.729,
+        "max_db_mib": 1802,
+        "mean_db_cores": 1.825,
+        "sql_ms_including_ramp": 341174
+      },
+      "statuses": {
+        "ramp api": {
+          "200": 80986,
+          "204": 4219,
+          "503 canceled": 44,
+          "500 canceled": 79
+        },
+        "ramp stream": {
+          "200 canceled": 8341,
+          "503 canceled": 62,
+          "500 canceled": 42,
+          "0 canceled": 3
+        },
+        "timed stream": {
+          "200 canceled": 12461,
+          "503 canceled": 161,
+          "500 canceled": 125,
+          "0 canceled": 4
+        },
+        "timed api": {
+          "200": 59866,
+          "500 canceled": 303,
+          "204": 2532,
+          "503 canceled": 236,
+          "200 canceled": 2
+        },
+        "drain api": {
+          "200": 107,
+          "204": 3
+        },
+        "drain stream": {
+          "200 canceled": 3028
+        }
+      },
+      "acquisitions_per_request": {
+        "7": 872,
+        "6": 43
+      },
+      "peak_gateway_mib": 445.3,
+      "oom_kills": 0,
+      "transport": {
+        "overflows": 0,
+        "peak_queue": 3,
+        "ssh_cores": 0.9
+      },
+      "routes": {
+        "GET /api/todo": {
+          "count": 14058,
+          "p50_ms": 69.16,
+          "p95_ms": 266.3,
+          "p99_ms": 338.82,
+          "error_rate": 0
+        },
+        "GET /api/stream (open)": {
+          "count": 12300,
+          "p50_ms": 78.36,
+          "p95_ms": 210.85,
+          "p99_ms": 281.08,
+          "error_rate": 0
+        },
+        "GET /api/workspaces/{id}/materials": {
+          "count": 2922,
+          "p50_ms": 96.16,
+          "p95_ms": 306.6,
+          "p99_ms": 369.7,
+          "error_rate": 0
+        },
+        "GET /api/items sort=added p1": {
+          "count": 1843,
+          "p50_ms": 87.22,
+          "p95_ms": 289.18,
+          "p99_ms": 377.18,
+          "error_rate": 0
+        },
+        "GET /api/learning/history p1": {
+          "count": 1823,
+          "p50_ms": 103.55,
+          "p95_ms": 294.03,
+          "p99_ms": 357.1,
+          "error_rate": 0
+        },
+        "GET /api/learning/continue": {
+          "count": 920,
+          "p50_ms": 145.84,
+          "p95_ms": 315.07,
+          "p99_ms": 367.94,
+          "error_rate": 0
+        }
+      }
+    },
+    "before2": {
+      "client": {
+        "label": "overall",
+        "count": 73962,
+        "per_second": 786.8297872340426,
+        "p50_ms": 85.24763,
+        "p95_ms": 383.93408,
+        "p99_ms": 659.92535,
+        "max_ms": 1771.7782,
+        "error_rate": 0
+      },
+      "streams": {
+        "ended": 0,
+        "failed": 0,
+        "open_at_end": 1,
+        "opened": 22961,
+        "refused": 0
+      },
+      "search": {
+        "count": 1800,
+        "p50_ms": 101.63,
+        "p95_ms": 212.11,
+        "p99_ms": 293.47,
+        "max_ms": 387.05,
+        "over_500ms": 0
+      },
+      "search_offset_s": 0.103,
+      "verification": {
+        "inputs_sha256": "5a8940b1f04a7939fb1a5bd9bd4d0e08b875c7ae767df2efb57dd50c8c38c136",
+        "scheduled_sha256": "12504172f45f214e51a6da1a8d217747515c51dddc4a503f5e38661aec1a12e8",
+        "scheduled_short_results": 0,
+        "final_short_results": 0,
+        "scheduled_distinct_queries": 140,
+        "scheduled_replays_differing_from_final": 0,
+        "final_top10_sha256": "9ab9eb9aca536635d8e34942d5544c1cdcaac8b353c4aff5d920b4a6ec028fbf",
+        "final_latency": {
+          "count": 140,
+          "p50_ms": 54.17,
+          "p95_ms": 70.14,
+          "p99_ms": 75.11,
+          "max_ms": 95.19,
+          "over_500ms": 0
+        }
+      },
+      "first_40s": {
+        "duration_s": 40,
+        "api_count": 31200,
+        "api_errors": 270,
+        "api_rps": 780.0,
+        "api_p95_ms": 451,
+        "api_p99_ms": 812,
+        "overview_count": 499,
+        "overview_store_p95_ms": 1181.37,
+        "overview_acquire_pct": 89.1,
+        "overview_query_p95_ms": 106.47,
+        "wait_windows": 3,
+        "mean_wait_if_busy_ms": 39.917,
+        "cpu_busy_pct": 97.9,
+        "db_cores": 1.77,
+        "gateway_cores": 0.81
+      },
+      "seconds_50_90": {
+        "duration_s": 40,
+        "api_count": 23312,
+        "api_errors": 258,
+        "api_rps": 582.8,
+        "api_p95_ms": 92,
+        "api_p99_ms": 157,
+        "overview_count": 275,
+        "overview_store_p95_ms": 296.76,
+        "overview_acquire_pct": 45.48,
+        "overview_query_p95_ms": 118.62,
+        "wait_windows": 3,
+        "mean_wait_if_busy_ms": 8.06,
+        "cpu_busy_pct": 94.7,
+        "db_cores": 1.87,
+        "gateway_cores": 0.66
+      },
+      "first_90s": {
+        "duration_s": 90,
+        "api_count": 60304,
+        "api_errors": 597,
+        "api_rps": 670.0,
+        "api_p95_ms": 353,
+        "api_p99_ms": 640,
+        "overview_count": 873,
+        "overview_store_p95_ms": 1084.72,
+        "overview_acquire_pct": 83.14,
+        "overview_query_p95_ms": 112.02,
+        "wait_windows": 8,
+        "mean_wait_if_busy_ms": 24.697,
+        "cpu_busy_pct": 96.4,
+        "db_cores": 1.84,
+        "gateway_cores": 0.73
+      },
+      "pass": true,
+      "control": true,
+      "overview": {
+        "label": "GET /api/learning/overview",
+        "count": 905,
+        "per_second": 9.627659574468085,
+        "p50_ms": 249.41536,
+        "p95_ms": 1208.4022,
+        "p99_ms": 1455.0067,
+        "max_ms": 1771.7782,
+        "error_rate": 0
+      },
+      "timed": {
+        "count": 910,
+        "queries": {
+          "12": 43,
+          "13": 867
+        },
+        "acquisitions": {
+          "p50": 13,
+          "p95": 13,
+          "p99": 13
+        },
+        "elapsed_ms": {
+          "p50": 197.435,
+          "p95": 1069.64,
+          "p99": 1308.89
+        },
+        "acquire_ms": {
+          "p50": 121.697,
+          "p95": 1014.582,
+          "p99": 1196.608
+        },
+        "query_ms": {
+          "p50": 60.731,
+          "p95": 111.313,
+          "p99": 136.256
+        },
+        "acquire_pct": 82.66,
+        "query_pct": 17.22,
+        "batch_calls": 0
+      },
+      "slowest_5_pct": {
+        "count": 46,
+        "queries": {
+          "12": 1,
+          "13": 45
+        },
+        "acquisitions": {
+          "p50": 13,
+          "p95": 13,
+          "p99": 13
+        },
+        "elapsed_ms": {
+          "p50": 1185.636,
+          "p95": 1409.789,
+          "p99": 1459.051
+        },
+        "acquire_ms": {
+          "p50": 1121.604,
+          "p95": 1352.676,
+          "p99": 1414.888
+        },
+        "query_ms": {
+          "p50": 57.093,
+          "p95": 94.061,
+          "p99": 112.024
+        },
+        "acquire_pct": 94.85,
+        "query_pct": 5.11,
+        "batch_calls": 0
+      },
+      "db": {
+        "tabs": 3000,
+        "req_s": 786.8,
+        "p95_ms": 383.9,
+        "p99_ms": 659.9,
+        "errors": {},
+        "commits_s": 2711,
+        "row_writes_s": 18,
+        "read_blocks": 4464,
+        "buffer_hit_pct": 99.9449,
+        "wal_mib_s": 0.009,
+        "temp_bytes": 0,
+        "deadlocks": 0,
+        "max_connections": 9,
+        "max_active": 7,
+        "lock_samples": 0,
+        "pool_samples": 8,
+        "pool_waits": 163986,
+        "mean_wait_ms": 24.697,
+        "max_db_mib": 2001,
+        "mean_db_cores": 1.833,
+        "sql_ms_including_ramp": 327364
+      },
+      "statuses": {
+        "ramp api": {
+          "200": 80959,
+          "204": 4222,
+          "503 canceled": 40,
+          "500 canceled": 70
+        },
+        "ramp stream": {
+          "200 canceled": 8362,
+          "503 canceled": 49,
+          "500 canceled": 50
+        },
+        "timed api": {
+          "200": 59719,
+          "204": 2529,
+          "503 canceled": 240,
+          "500 canceled": 376,
+          "200 canceled": 5
+        },
+        "timed stream": {
+          "200 canceled": 12487,
+          "500 canceled": 110,
+          "503 canceled": 116,
+          "0 canceled": 1
+        },
+        "drain api": {
+          "200": 162,
+          "204": 4
+        },
+        "drain stream": {
+          "200 canceled": 3041
+        }
+      },
+      "acquisitions_per_request": {
+        "13": 867,
+        "12": 43
+      },
+      "peak_gateway_mib": 449.4,
+      "oom_kills": 0,
+      "transport": {
+        "overflows": 0,
+        "peak_queue": 9,
+        "ssh_cores": 0.882
+      },
+      "routes": {
+        "GET /api/todo": {
+          "count": 14002,
+          "p50_ms": 69.45,
+          "p95_ms": 297.42,
+          "p99_ms": 380.5,
+          "error_rate": 0
+        },
+        "GET /api/stream (open)": {
+          "count": 12296,
+          "p50_ms": 80.82,
+          "p95_ms": 225.31,
+          "p99_ms": 294.34,
+          "error_rate": 0
+        },
+        "GET /api/workspaces/{id}/materials": {
+          "count": 2918,
+          "p50_ms": 96.99,
+          "p95_ms": 335.85,
+          "p99_ms": 444.94,
+          "error_rate": 0
+        },
+        "GET /api/items sort=added p1": {
+          "count": 1834,
+          "p50_ms": 91.4,
+          "p95_ms": 322.66,
+          "p99_ms": 422.49,
+          "error_rate": 0
+        },
+        "GET /api/learning/history p1": {
+          "count": 1816,
+          "p50_ms": 102.71,
+          "p95_ms": 322.57,
+          "p99_ms": 414.89,
+          "error_rate": 0
+        },
+        "GET /api/learning/continue": {
+          "count": 920,
+          "p50_ms": 144.33,
+          "p95_ms": 346.04,
+          "p99_ms": 433.39,
+          "error_rate": 0
+        }
+      }
+    }
+  }
+}

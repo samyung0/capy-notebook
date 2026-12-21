@@ -90,7 +90,7 @@ services:
     image: ${CAPY_SERVER_IMAGE:?set CAPY_SERVER_IMAGE}
     environment:
       <<: [*observability, *b2]
-      DATABASE_URL: *database-url
+      DATABASE_URL: ${GATEWAY_DATABASE_URL:?set the derived gateway database URL}
       ADDR: ":8080"
       MIGRATE: "false"
       SENTRY_DSN: ${SENTRY_DSN_GATEWAY:-}

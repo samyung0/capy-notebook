@@ -209,18 +209,23 @@ func (s *Store) topicsOf(ctx context.Context, wsID string) (workspaceTopics, err
 	return all[wsID], err
 }
 
-// topicsIn is topicsOf for several workspaces in one query; each holds an
-// entry, empty without topics.
+const studyTopicsSQL = `SELECT workspace_id, id, name FROM topics WHERE workspace_id = ANY($1) ORDER BY position, id`
+
 func (s *Store) topicsIn(ctx context.Context, wsIDs []string) (map[string]workspaceTopics, error) {
+	rows, err := s.pool.Query(ctx, studyTopicsSQL, wsIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return readStudyTopics(rows, wsIDs)
+}
+
+// Include an empty entry for every workspace without topics.
+func readStudyTopics(rows pgx.Rows, wsIDs []string) (map[string]workspaceTopics, error) {
 	out := make(map[string]workspaceTopics, len(wsIDs))
 	for _, id := range wsIDs {
 		out[id] = workspaceTopics{names: map[string]string{}}
 	}
-	rows, err := s.pool.Query(ctx, `SELECT workspace_id, id, name FROM topics WHERE workspace_id = ANY($1) ORDER BY position, id`, wsIDs)
-	if err != nil {
-		return out, err
-	}
-	defer rows.Close()
 	for rows.Next() {
 		var wsID, id, name string
 		if err := rows.Scan(&wsID, &id, &name); err != nil {
@@ -354,9 +359,11 @@ func (s *Store) SetStudyPreferences(ctx context.Context, userID string, prefs St
 	return err
 }
 
+const studyPreferencesSQL = `SELECT study_preferences FROM users WHERE id=$1`
+
 func (s *Store) StudyPreferencesOf(ctx context.Context, userID string) (StudyPreferences, error) {
 	var prefs StudyPreferences
-	err := s.pool.QueryRow(ctx, `SELECT study_preferences FROM users WHERE id=$1`, userID).Scan(&prefs)
+	err := s.pool.QueryRow(ctx, studyPreferencesSQL, userID).Scan(&prefs)
 	return prefs, err
 }
 
@@ -723,81 +730,102 @@ type ranked struct {
 	topicIDs []string
 }
 
-// reviewPool is every rated item of the quizzes and sets not trashed or
-// embedded whose content still matches what was rated, least retained first. Only rated materials are read, in one query, and a
-// document is loaded and parsed only when the cache misses its revision.
-func (s *Store) reviewPool(ctx context.Context, userID, wsID string, now time.Time) ([]ranked, error) {
-	return s.reviewPoolIn(ctx, userID, wsID, nil, now)
+const ratedMaterialsSQL = `SELECT w.id, m.id, m.title, m.revision, COALESCE(m.topic_id, m.practice_topic_id), rs.item_id, rs.item_hash,
+			rs.stability, rs.difficulty, rs.reps, rs.lapses, rs.fsrs_state, rs.last_review
+		FROM unnest($2::text[]) w(id)
+		JOIN materials m ON m.workspace_id=w.id OR (m.practice_workspace_id=w.id AND m.owner_user_id=$1)
+		JOIN review_states rs ON rs.material_id=m.id AND rs.user_id=$1
+		WHERE m.kind IN ('quiz','flashcards') AND m.trashed_at IS NULL
+			AND m.parent_material_id IS NULL AND m.assignment_id IS NULL
+			AND workspace_item_visible(` + materialHiddenSQL + `, m.workspace_id, $1)
+		ORDER BY m.position, m.created_at, m.id`
+
+type ratedMaterial struct {
+	workspace, id, title string
+	revision             int64
+	topicID              *string
+	states               map[string]storedState
 }
 
-// reviewPoolIn is reviewPool with the workspace's topics already read (nil:
-// read only when a question names one, topicsNamed).
-func (s *Store) reviewPoolIn(ctx context.Context, userID, wsID string, known *workspaceTopics, now time.Time) ([]ranked, error) {
-	rows, err := s.pool.Query(ctx, `SELECT m.id, m.title, m.revision, COALESCE(m.topic_id, m.practice_topic_id), rs.item_id, rs.item_hash,
-			rs.stability, rs.difficulty, rs.reps, rs.lapses, rs.fsrs_state, rs.last_review
-		FROM materials m
-		JOIN review_states rs ON rs.material_id=m.id AND rs.user_id=$1
-		WHERE (m.workspace_id=$2 OR (m.practice_workspace_id=$2 AND m.owner_user_id=$1)) AND m.kind IN ('quiz','flashcards') AND m.trashed_at IS NULL
-			AND m.parent_material_id IS NULL AND m.assignment_id IS NULL
-			AND workspace_item_visible(`+materialHiddenSQL+`, m.workspace_id, $1)
-		ORDER BY m.position, m.created_at, m.id`, userID, wsID)
-	if err != nil {
-		return nil, err
-	}
-	type ratedMaterial struct {
-		id, title string
-		revision  int64
-		topicID   *string
-		states    map[string]storedState
-	}
+func readRatedMaterials(rows pgx.Rows) ([]*ratedMaterial, error) {
 	var order []*ratedMaterial
-	byID := map[string]*ratedMaterial{}
+	byID := map[[2]string]*ratedMaterial{}
 	for rows.Next() {
-		var id, title, itemID string
+		var wsID, id, title, itemID string
 		var revision int64
 		var topicID *string
 		var st storedState
-		if err := rows.Scan(&id, &title, &revision, &topicID, &itemID, &st.hash, &st.Stability, &st.Difficulty, &st.Reps, &st.Lapses, &st.FSRSState, &st.LastReview); err != nil {
-			rows.Close()
+		if err := rows.Scan(&wsID, &id, &title, &revision, &topicID, &itemID, &st.hash, &st.Stability, &st.Difficulty, &st.Reps, &st.Lapses, &st.FSRSState, &st.LastReview); err != nil {
 			return nil, err
 		}
-		rm := byID[id]
+		key := [2]string{wsID, id}
+		rm := byID[key]
 		if rm == nil {
-			rm = &ratedMaterial{id: id, title: title, revision: revision, topicID: topicID, states: map[string]storedState{}}
-			byID[id] = rm
+			rm = &ratedMaterial{workspace: wsID, id: id, title: title, revision: revision, topicID: topicID, states: map[string]storedState{}}
+			byID[key] = rm
 			order = append(order, rm)
 		}
 		rm.states[itemID] = st
 	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
+	return order, rows.Err()
+}
+
+// reviewPool is every rated item of the quizzes and sets not trashed or
+// embedded whose content still matches what was rated, least retained first. Only rated materials are read, in one query, and a
+// document is loaded and parsed only when the cache misses its revision.
+func (s *Store) reviewPool(ctx context.Context, userID, wsID string, now time.Time) ([]ranked, error) {
+	rows, err := s.pool.Query(ctx, ratedMaterialsSQL, userID, []string{wsID})
+	if err != nil {
 		return nil, err
 	}
+	order, err := readRatedMaterials(rows)
+	rows.Close()
+	if err != nil {
+		return nil, err
+	}
+	docs, err := s.cachedItems(ctx, ratedRevisions(order))
+	if err != nil {
+		return nil, err
+	}
+	// One workspace reads its topics only when a question names its own.
+	topics, err := s.topicsNamed(ctx, wsID, docs)
+	if err != nil {
+		return nil, err
+	}
+	pools, err := reviewPools(map[string]workspaceTopics{wsID: topics}, now, order, docs)
+	return pools[wsID], err
+}
+
+func ratedRevisions(order []*ratedMaterial) map[string]int64 {
 	revisions := make(map[string]int64, len(order))
 	for _, rm := range order {
 		revisions[rm.id] = rm.revision
 	}
-	docs, err := s.cachedItems(ctx, revisions)
-	if err != nil {
-		return nil, err
-	}
-	var topics workspaceTopics
-	if known != nil {
-		topics = *known
-	} else if topics, err = s.topicsNamed(ctx, wsID, docs); err != nil {
-		return nil, err
-	}
-	var all []ranked
+	return revisions
+}
+
+// reviewPools ranks each workspace's rated items from documents already read.
+// The caller reads the topics of every workspace in order.
+func reviewPools(topicsByWS map[string]workspaceTopics, now time.Time, order []*ratedMaterial, docs map[string][]studyItem) (map[string][]ranked, error) {
+	out := map[string][]ranked{}
 	for _, rm := range order {
+		topics, ok := topicsByWS[rm.workspace]
+		if !ok {
+			return nil, fmt.Errorf("review pool: no topics read for workspace %s", rm.workspace)
+		}
+		all := out[rm.workspace]
 		for _, it := range docs[rm.id] {
 			if st, ok := rm.states[it.ItemID]; ok && st.hash == it.hash {
 				it.MaterialTitle = rm.title
 				all = append(all, ranked{studyItem: it, r: review.Retrievability(st.State, now), lapses: st.Lapses, reps: st.Reps, lastReview: st.LastReview, topicIDs: itemTopics(it, rm.topicID, topics)})
 			}
 		}
+		out[rm.workspace] = all
 	}
-	sort.SliceStable(all, func(i, j int) bool { return all[i].r < all[j].r })
-	return all, nil
+	for _, all := range out {
+		sort.SliceStable(all, func(i, j int) bool { return all[i].r < all[j].r })
+	}
+	return out, nil
 }
 
 // newPool is every item of the workspace's quizzes and sets (not trashed or
@@ -1015,41 +1043,62 @@ func (s *Store) WorkspaceAttempts(ctx context.Context, userID, wsID string) ([]I
 	return out, rows.Err()
 }
 
+const studyMaterialIDsSQL = `SELECT w.id, m.id, m.revision
+		FROM unnest($1::text[]) w(id)
+		JOIN materials m ON m.workspace_id=w.id OR (m.practice_workspace_id=w.id AND m.owner_user_id=$2)
+		WHERE m.kind IN ('quiz','flashcards') AND m.trashed_at IS NULL AND m.parent_material_id IS NULL AND m.assignment_id IS NULL
+			AND workspace_item_visible(` + materialHiddenSQL + `, m.workspace_id, $2)`
+
+type studyMaterialIDs struct {
+	ids       map[string][]string
+	revisions map[string]int64
+}
+
+func (m *studyMaterialIDs) scan(rows pgx.Rows) error {
+	m.ids = map[string][]string{}
+	m.revisions = map[string]int64{}
+	for rows.Next() {
+		var wsID, id string
+		var revision int64
+		if err := rows.Scan(&wsID, &id, &revision); err != nil {
+			return err
+		}
+		m.ids[wsID] = append(m.ids[wsID], id)
+		m.revisions[id] = revision
+	}
+	return rows.Err()
+}
+
 // itemCounts is each untrashed, non-embedded quiz's and set's question or
 // card count, parsing only documents whose revision
 // the item cache does not hold; hidden ones only for owners and editors.
 func (s *Store) itemCounts(ctx context.Context, userID, wsID string) ([]ItemAttempts, error) {
-	rows, err := s.pool.Query(ctx, `SELECT m.id, m.revision FROM materials m
-		WHERE (m.workspace_id=$1 OR (m.practice_workspace_id=$1 AND m.owner_user_id=$2)) AND m.kind IN ('quiz','flashcards') AND m.trashed_at IS NULL AND m.parent_material_id IS NULL AND m.assignment_id IS NULL
-			AND workspace_item_visible(`+materialHiddenSQL+`, m.workspace_id, $2)`, wsID, userID)
+	rows, err := s.pool.Query(ctx, studyMaterialIDsSQL, []string{wsID}, userID)
 	if err != nil {
 		return nil, err
 	}
-	var ids []string
-	revisions := map[string]int64{}
-	for rows.Next() {
-		var id string
-		var revision int64
-		if err := rows.Scan(&id, &revision); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		ids = append(ids, id)
-		revisions[id] = revision
-	}
+	var materials studyMaterialIDs
+	err = materials.scan(rows)
 	rows.Close()
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	docs, err := s.cachedItems(ctx, revisions)
 	if err != nil {
 		return nil, err
 	}
-	var out []ItemAttempts
-	for _, id := range ids {
-		if items, ok := docs[id]; ok {
-			out = append(out, ItemAttempts{MaterialID: id, Size: len(items), questionTopics: questionTopics(items)})
+	docs, err := s.cachedItems(ctx, materials.revisions)
+	if err != nil {
+		return nil, err
+	}
+	return itemCountsIn(materials, docs)[wsID], nil
+}
+
+// itemCountsIn is itemCounts per workspace, from documents already read.
+func itemCountsIn(materials studyMaterialIDs, docs map[string][]studyItem) map[string][]ItemAttempts {
+	out := make(map[string][]ItemAttempts, len(materials.ids))
+	for wsID, ids := range materials.ids {
+		for _, id := range ids {
+			if items, ok := docs[id]; ok {
+				out[wsID] = append(out[wsID], ItemAttempts{MaterialID: id, Size: len(items), questionTopics: questionTopics(items)})
+			}
 		}
 	}
-	return out, nil
+	return out
 }

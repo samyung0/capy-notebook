@@ -4,10 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/samyung0/capy-notebook/server/internal/review"
 )
 
@@ -437,5 +440,188 @@ func TestQuizCoversItsQuestionsTopics(t *testing.T) {
 	}
 	if got := ids(AssignmentListParams{Sort: "topic"}); !slices.Equal(got, []string{draft.ID, created.ID}) {
 		t.Fatalf("by topic descending = %v, want Genetics before Cells", got)
+	}
+}
+
+func TestLearningScopeKeepsReadablePracticeOnce(t *testing.T) {
+	f := newStudyFixture(t, "u_scope_owner")
+	ctx := context.Background()
+	learner := newBlobTestUser(t, f.s, "u_scope_learner")
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := f.s.pool.Exec(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO workspace_members(workspace_id,user_id,role) VALUES ($1,$2,'viewer')`, f.ws.ID, learner)
+	check := func(n int, joined bool) {
+		t.Helper()
+		scope, _, err := f.s.learningScope(ctx, learner)
+		if err != nil || len(scope) != n || n == 1 && (scope[0].id != f.ws.ID || scope[0].joined != joined) {
+			t.Fatalf("scope = %+v, want %d joined=%t, err=%v", scope, n, joined, err)
+		}
+	}
+	check(1, true)
+	quiz := f.quiz(t)
+	checkQuiz(t, f.s, learner, quiz.ID, []byte(studySnapshot), studyAnswers)
+	check(1, true)
+	exec(`UPDATE workspaces SET privacy='public' WHERE id=$1`, f.ws.ID)
+	exec(`DELETE FROM workspace_members WHERE workspace_id=$1 AND user_id=$2`, f.ws.ID, learner)
+	check(1, false)
+	exec(`UPDATE workspaces SET privacy='private' WHERE id=$1`, f.ws.ID)
+	check(0, false)
+}
+
+// A cache miss must be able to acquire the only connection after a batch.
+// Only the editor can use the hidden quiz for the item total and Start.
+func TestLearningOverviewSingleConnection(t *testing.T) {
+	f := newStudyFixture(t, "overview_one_conn")
+	viewer := newBlobTestUser(t, f.s, "overview_viewer")
+	editor := newBlobTestUser(t, f.s, "overview_editor")
+	itemCloneMember(t, f.s, f.ws.ID, viewer, "viewer")
+	itemCloneMember(t, f.s, f.ws.ID, editor, "editor")
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	quiz := f.quiz(t)
+	if _, err := f.s.pool.Exec(ctx, `UPDATE materials SET hidden=true WHERE id=$1`, quiz.ID); err != nil {
+		t.Fatal(err)
+	}
+	cfg := f.s.pool.Config().Copy()
+	cfg.MaxConns = 1
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	s := NewWithPool(pool)
+	for _, user := range []string{editor, viewer} {
+		if err := s.RecordWorkspaceVisit(ctx, user, f.ws.ID); err != nil {
+			t.Fatal(err)
+		}
+		start := pool.Stat().AcquireCount()
+		got, err := s.LearningOverview(ctx, user, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := pool.Stat().AcquireCount() - start; n > 6 {
+			t.Fatalf("Overview used %d acquisitions, want at most 6", n)
+		}
+		if user == editor {
+			if len(got.Workspaces) != 1 || got.Workspaces[0].Items != 2 || len(got.Next) != 1 || got.Next[0].MaterialID == nil || *got.Next[0].MaterialID != quiz.ID {
+				t.Fatalf("editor overview = %+v", got)
+			}
+		} else if len(got.Workspaces) != 0 || len(got.Next) != 0 {
+			t.Fatalf("viewer overview = %+v", got)
+		}
+	}
+}
+
+// contentLoads counts each material's content loads (cachedItems misses) and
+// empties the shared item cache after every query, as other requests filling
+// it would.
+type contentLoads struct {
+	sync.Mutex
+	n map[string]int
+}
+
+func (c *contentLoads) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
+	if data.SQL == `SELECT `+materialCols+` FROM materials WHERE id = ANY($1)` {
+		c.Lock()
+		for _, id := range data.Args[0].([]string) {
+			c.n[id]++
+		}
+		c.Unlock()
+	}
+	return ctx
+}
+
+func (c *contentLoads) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {
+	parsedItems.Lock()
+	parsedItems.m, parsedItems.bytes = map[string]parsedMaterial{}, 0
+	parsedItems.Unlock()
+}
+
+// A batch loads and parses each document once for its counts, review pools and
+// standings, even when the cache empties between them; standings load only the
+// trashed quiz the others leave out.
+func TestLearningOverviewParsesOnce(t *testing.T) {
+	f := newStudyFixture(t, "overview_parse_once")
+	ctx := context.Background()
+	quiz, trashed := f.quiz(t), f.quiz(t)
+	for _, id := range []string{quiz.ID, trashed.ID} {
+		checkQuiz(t, f.s, f.user, id, []byte(studySnapshot), studyAnswers)
+	}
+	if _, err := f.s.pool.Exec(ctx, `UPDATE materials SET trashed_at=now(), trash_episode_id=$2,
+		purge_after=now() + interval '1 day' WHERE id=$1`, trashed.ID, uid("trash")); err != nil {
+		t.Fatal(err)
+	}
+	loads := &contentLoads{n: map[string]int{}}
+	cfg := f.s.pool.Config().Copy()
+	cfg.ConnConfig.Tracer = loads
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	got, err := NewWithPool(pool).LearningOverview(ctx, f.user, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Workspaces) != 1 || got.Workspaces[0].Items != 2 || got.Workspaces[0].Tried != 2 {
+		t.Fatalf("workspaces = %+v", got.Workspaces)
+	}
+	if loads.n[quiz.ID] != 1 || loads.n[trashed.ID] != 1 {
+		t.Fatalf("content loads = %v, want one each for %s and %s", loads.n, quiz.ID, trashed.ID)
+	}
+}
+
+// A learner can belong to more workspaces than they can own. Compare each
+// row across the batch boundary, including quizzes with the same question IDs.
+func TestLearningOverviewAcrossBatches(t *testing.T) {
+	ctx := context.Background()
+	s := openAccessTestStore(t)
+	learner := newBlobTestUser(t, s, "overview_learner")
+	want := map[string]int{}
+	for i := range 11 {
+		owner := newBlobTestUser(t, s, "overview_owner")
+		ws, err := s.CreateWorkspace(ctx, owner, WorkspaceCreate{Name: uid("Workspace"), Tags: []TagRef{}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		f := studyFixture{s, owner, ws}
+		quiz := f.quiz(t)
+		itemCloneMember(t, s, ws.ID, learner, "viewer")
+		if i%2 == 0 {
+			checkQuiz(t, s, learner, quiz.ID, []byte(studySnapshot), studyAnswers)
+			want[ws.ID] = 2
+		} else {
+			want[ws.ID] = 0
+		}
+	}
+	got, err := s.LearningOverview(ctx, learner, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range got.Workspaces {
+		tried, ok := want[row.WorkspaceID]
+		if !ok || row.Items != 2 || row.Tried != tried || len(row.Labels) != 1 || (row.Labels[0].Label == review.LabelNotStarted) != (tried == 0) {
+			t.Fatalf("workspace %+v, expected %d tried", row, tried)
+		}
+		delete(want, row.WorkspaceID)
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing workspaces: %v", want)
+	}
+}
+
+func TestLearningBatches(t *testing.T) {
+	var scope []*learningWorkspace
+	for i, size := range []int64{12, 20, 1, 33, 0, 24, 9} {
+		scope = append(scope, &learningWorkspace{id: string(rune('a' + i)), studyBytes: size << 20})
+	}
+	got := learningBatches(scope)
+	want := [][]string{{"a", "b"}, {"c"}, {"d"}, {"e", "f"}, {"g"}}
+	if !slices.EqualFunc(got, want, slices.Equal[[]string]) {
+		t.Fatalf("batches = %v", got)
 	}
 }

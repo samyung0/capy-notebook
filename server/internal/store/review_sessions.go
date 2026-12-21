@@ -317,40 +317,53 @@ func pickItems(items []scored, g reviewGroup, due bool, size int) []ReviewItem {
 	return out
 }
 
+const reviewHistorySQL = `SELECT material_id, item_id, rating FROM (
+			SELECT material_id, item_id, rating,
+				row_number() OVER (PARTITION BY material_id, item_id ORDER BY reviewed_at DESC) AS n
+			FROM review_log WHERE user_id=$1 AND material_id = ANY($2)) h
+		WHERE n <= 8 ORDER BY material_id, item_id, n`
+
+func ratedIDs(pools [][]ranked) []string {
+	ids := map[string]bool{}
+	var materials []string
+	for _, pool := range pools {
+		for _, it := range pool {
+			if !ids[it.MaterialID] {
+				ids[it.MaterialID] = true
+				materials = append(materials, it.MaterialID)
+			}
+		}
+	}
+	return materials
+}
+
 // reviewHistory is each pool item's latest ratings, newest first, keyed
 // material/item.
 func (s *Store) reviewHistory(ctx context.Context, userID string, pool []ranked) (map[string][]review.Rating, error) {
 	out := map[string][]review.Rating{}
-	ids := map[string]bool{}
-	var materials []string
-	for _, it := range pool {
-		if !ids[it.MaterialID] {
-			ids[it.MaterialID] = true
-			materials = append(materials, it.MaterialID)
-		}
-	}
+	materials := ratedIDs([][]ranked{pool})
 	if len(materials) == 0 {
 		return out, nil
 	}
-	rows, err := s.pool.Query(ctx, `SELECT material_id, item_id, rating FROM (
-			SELECT material_id, item_id, rating,
-				row_number() OVER (PARTITION BY material_id, item_id ORDER BY reviewed_at DESC) AS n
-			FROM review_log WHERE user_id=$1 AND material_id = ANY($2)) h
-		WHERE n <= 8 ORDER BY material_id, item_id, n`, userID, materials)
+	rows, err := s.pool.Query(ctx, reviewHistorySQL, userID, materials)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
+	return out, readReviewHistory(rows, out)
+}
+
+func readReviewHistory(rows pgx.Rows, out map[string][]review.Rating) error {
 	for rows.Next() {
 		var materialID, itemID string
 		var rating int16
 		if err := rows.Scan(&materialID, &itemID, &rating); err != nil {
-			return nil, err
+			return err
 		}
 		key := materialID + "/" + itemID
 		out[key] = append(out[key], review.Rating(rating))
 	}
-	return out, rows.Err()
+	return rows.Err()
 }
 
 // scoredWorkspace is a workspace's review pool, scored with the user's

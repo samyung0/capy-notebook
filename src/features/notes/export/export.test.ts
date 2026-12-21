@@ -14,6 +14,7 @@ import {
 } from '@/features/questions/questionFixtures';
 import { bioNotes } from '@/mocks/noteContent/bio';
 import { embeddedSeeds } from '@/mocks/noteContent/helpers';
+import { markdownToDocument } from '../markdownConvert';
 import { tracker } from '../tableView/testFixtures';
 import { exportLabels } from './client';
 import { element, flattenStudyBlocks, paragraph } from './content';
@@ -244,6 +245,17 @@ describe('readable note exports', () => {
     ).rejects.toThrow('protocol');
   });
 
+  it('escapes text that reads as a list marker so Import returns it unchanged', async () => {
+    const texts = ['1. n', '2) m', '- dash', '+ plus'];
+    const { content } = await render(texts.map((text) => paragraph(text)));
+    expect(content).toContain('1\\. n');
+    expect(
+      markdownToDocument(String(content)).value.map((node) =>
+        (node.children as { text: string }[]).map((leaf) => leaf.text).join('')
+      )
+    ).toEqual(texts);
+  });
+
   it('renders static DOCX HTML with void dividers, blue callouts and video previews', async () => {
     const { content } = await render(
       [
@@ -337,6 +349,163 @@ describe('readable note exports', () => {
     expect(
       await exported(clip({ caption: [{ text: 'Tone' }] }), 'markdown')
     ).toBe('[Tone](<assets/1-Tone>)\n\n');
+  });
+
+  it('writes a formula in a list inside its item, so Import reads it back in the list', async () => {
+    const item = (text: string, listStart: number) => ({
+      children: [{ text }],
+      indent: 1,
+      listStart,
+      listStyleType: 'decimal',
+      type: 'p',
+    });
+    const formula = (tex: string) => ({
+      children: [{ text: '' }],
+      indent: 1,
+      texExpression: tex,
+      type: 'equation',
+    });
+    const value = [
+      item('a', 1),
+      formula('y'),
+      item('', 2),
+      formula('x'),
+      item('b', 3),
+    ] as MaterialValue;
+    const { content } = await render(value);
+    expect(content).toBe(
+      '1. a\n\n   $$\n   y\n   $$\n\n2.\n   $$\n   x\n   $$\n\n3. b\n\n'
+    );
+    const read = markdownToDocument(String(content)).value;
+    expect(read.slice(2).map(({ id: _, ...node }) => node)).toEqual(
+      value.slice(2)
+    );
+    expect(read[1]).toMatchObject({ texExpression: 'y', type: 'equation' });
+  });
+
+  it('keeps a formula after an item’s text in the list on every download and Import', async () => {
+    const value = [
+      {
+        children: [{ text: 'Step' }],
+        indent: 1,
+        listStart: 1,
+        listStyleType: 'decimal',
+        type: 'p',
+      },
+      {
+        children: [{ text: '' }],
+        indent: 1,
+        texExpression: 'x',
+        type: 'equation',
+      },
+      {
+        children: [{ text: 'Next' }],
+        indent: 1,
+        listStart: 2,
+        listStyleType: 'decimal',
+        type: 'p',
+      },
+    ] as MaterialValue;
+    const once = markdownToDocument(
+      String((await render(value)).content)
+    ).value;
+    const twice = markdownToDocument(
+      String((await render(once)).content)
+    ).value;
+    for (const read of [once, twice])
+      expect(read.map(({ id: _, ...node }) => node)).toMatchObject([
+        { children: [{ text: 'Step' }], listStart: 1 },
+        { indent: 2, texExpression: 'x', type: 'equation' },
+        { children: [{ text: 'Next' }], listStart: 2 },
+      ]);
+  });
+
+  it('keeps a formula after a nested list in its item on every download and Import', async () => {
+    const value = [
+      {
+        children: [{ text: 'a' }],
+        indent: 1,
+        listStart: 1,
+        listStyleType: 'decimal',
+        type: 'p',
+      },
+      {
+        children: [{ text: 'b' }],
+        indent: 2,
+        listStyleType: 'disc',
+        type: 'p',
+      },
+      {
+        children: [{ text: '' }],
+        indent: 1,
+        texExpression: 'x',
+        type: 'equation',
+      },
+      {
+        children: [{ text: 'c' }],
+        indent: 1,
+        listStart: 2,
+        listStyleType: 'decimal',
+        type: 'p',
+      },
+    ] as MaterialValue;
+    const strip = (read: MaterialValue) =>
+      read.map(({ id: _, ...node }) => node);
+    const once = markdownToDocument(
+      String((await render(value)).content)
+    ).value;
+    const twice = markdownToDocument(
+      String((await render(once)).content)
+    ).value;
+    expect(strip(once)).toMatchObject([
+      { children: [{ text: 'a' }], indent: 1 },
+      { children: [{ text: 'b' }], indent: 2 },
+      { indent: 2, texExpression: 'x', type: 'equation' },
+      { children: [{ text: 'c' }], indent: 1, listStart: 2 },
+    ]);
+    expect(strip(twice)).toEqual(strip(once));
+  });
+
+  it('keeps a paragraph with no marker in the list on every download and Import', async () => {
+    const value = [
+      {
+        children: [{ text: 'Solve' }],
+        indent: 1,
+        listStart: 1,
+        listStyleType: 'decimal',
+        type: 'p',
+      },
+      {
+        children: [{ text: '' }],
+        indent: 1,
+        texExpression: 'x',
+        type: 'equation',
+      },
+      { children: [{ text: 'for x' }], indent: 1, type: 'p' },
+      {
+        children: [{ text: 'C' }],
+        indent: 1,
+        listStart: 2,
+        listStyleType: 'decimal',
+        type: 'p',
+      },
+    ] as MaterialValue;
+    const strip = (read: MaterialValue) =>
+      read.map(({ id: _, ...node }) => node);
+    const once = markdownToDocument(
+      String((await render(value)).content)
+    ).value;
+    const twice = markdownToDocument(
+      String((await render(once)).content)
+    ).value;
+    expect(strip(once)).toMatchObject([
+      { children: [{ text: 'Solve' }], listStart: 1 },
+      { indent: 2, texExpression: 'x', type: 'equation' },
+      { children: [{ text: 'for x' }], indent: 2 },
+      { children: [{ text: 'C' }], indent: 1, listStart: 2 },
+    ]);
+    expect(once[3]).not.toHaveProperty('listRestartPolite');
+    expect(strip(twice)).toEqual(strip(once));
   });
 
   it('draws a graph from its elements, the one place it becomes a picture', async () => {

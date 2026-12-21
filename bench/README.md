@@ -445,6 +445,369 @@ cannot show, and `compact.mjs` and `pages-md.mjs` the tables. The
 [2026-12-01 run](gateway/reports/2026-12-01-browser-request-rates.md) set the
 general limit at 180 a minute.
 
+#### Combined gateway and collaboration
+
+Use the [mixed stack](gateway/scripts/mixed.yml) on an empty test host and
+a separate Linux generator. The two share a private link or a pair of
+loopback SSH forwards. No public ports, deployment secrets, real Clerk,
+external bucket, provider calls or ingest workers are needed. Keep the
+temporary key, raw results and mounts outside version control.
+
+1. From the repo root build Linux binaries for the hosts. Place `api-bin`
+   and `loadgen-bin` beside the compose files in a scratch copy of the
+   benchmark layout on the app host. Put a second copy of `loadgen-bin`
+   named `mixed`, the bundled peer and `mixed-step.sh` on the generator.
+
+   ```sh
+   out=$(mktemp -d)
+   (cd server && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags loadtest -o "$out/api-bin" ./cmd/api)
+   (cd bench/gateway/scripts/loadgen && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o "$out/loadgen-bin" .)
+   pnpm exec esbuild bench/gateway/scripts/peer.mjs --bundle --platform=node --format=esm --outfile="$out/peer.bundle.mjs"
+   ```
+
+2. On the app host, in `bench/gateway/scripts`, set `BENCH_IP` to the
+   loopback or private bind address and `BENCH_COLLAB_IMAGE` to a matching
+   local collaboration image including the picture fonts. Use a fresh
+   Compose project. These CPU and pool settings are for the four-core host.
+   The overlay uses production's collaboration memory settings as of
+   2026-12-18. Record any override of `BENCH_SOCKETS` for a single generator
+   above 500 simultaneous sockets. Leave per-user limits on.
+
+   ```sh
+   export COMPOSE_PROJECT_NAME=capy-mixed-bench COMPOSE_FILE=docker-compose.yml:mixed.yml
+   export DB_CPUSET=0-3 LOADGEN_CPUSET=0-3 SERVER_CPUSET=0-3 POOL_MAX_CONNS=4
+   export TEST_SIGNING_KEY=$(openssl rand -hex 32)
+   export TEST_METRICS_KEY=$(openssl rand -hex 32)
+   bash tls.sh
+   docker compose up -d
+   python3 mixed-sample.py >samples.jsonl &
+   sampler=$!
+   ```
+
+3. Copy only the bench-created `../.results/clerk-key.pem` over SSH into
+   the generator's private `results/`. Set `TARGET` and `MIXED_WS` to the
+   private HTTP and WebSocket endpoints (ports 18088 and 11234). Provision
+   once, check for zero setup errors and let the quiz burst allowance
+   replenish before timing a run. Checking two six-part quizzes draws 12
+   tokens from the slower bucket, which refills at one token per 18 seconds. Each tab has its own deterministic random
+   choices, workspace stream and query cache. The companion fetches initial
+   room state, checks ACKs and observes a subset of edits from a second
+   connection. `MIXED_TYPING=continuous` sustains five updates per second
+   per writer. Otherwise each writer sends six updates. Keep individual
+   visits below token expiry. No cursor or token refresh traffic is modeled.
+
+   ```sh
+   export ORIGIN=https://app.loadtest.test
+   docker run --rm --network host -v "$PWD/results:/results" -v "$PWD/mixed:/mixed:ro" \
+     -e TARGET -e MIXED_WS -e ORIGIN node:22-bookworm-slim /mixed setup -users 500 -parallel 16
+   sleep 220
+   bash mixed-step.sh run500 500 30s 90s
+   ```
+
+4. Check that the application host's room count drains, then collect
+   projected paragraphs from its disposable database. Copy `saved` and
+   `samples.jsonl` beside the generator results. `mixed-report.py` expects the
+   run name without an extension. It checks the stricter 0.1% HTTP error
+   budget, latency, live results, sample coverage and saved markers. Inspect
+   the generator log too, including ramp and transport failures. The older
+   gateway-only PASS line does not check the collaboration side.
+
+   ```sh
+   docker compose exec -T db psql -U capy -Atc "SELECT id, regexp_matches(content::text, '[[]load-([a-f0-9-]+)[]]([.]*)', 'g') FROM materials WHERE kind='note' AND content::text LIKE '%[load-%'" >saved
+   # After gathering all steps on the app host
+   kill "$sampler"
+   docker compose down -v
+   # On the analysis host
+   python3 bench/gateway/scripts/mixed-report.py results/run500
+   ```
+
+   Remove test mounts, the key on both hosts and any temporary forwards.
+
+#### Browsing, ink and PostgreSQL
+
+For the [database load study](gateway/reports/2026-12-18-database-load.md),
+append `:docker-compose.statements.yml` to the mixed Compose file list before
+startup. In the disposable database enable `CREATE EXTENSION pg_stat_statements`.
+Start both sampling processes before the ramp. Use the same provisioned
+accounts and gateway as above. For the full sequence, set up 3,000 users
+and raise the disposable stack's single-address `BENCH_SOCKETS` to 4,096.
+
+```sh
+# App host, after setup. The upload fixtures must be mounted in loadgen.
+docker compose exec -T loadgen /loadgen seed-library -from 4 -users 750 -parallel 4
+docker compose exec -T db psql -U capy -XAt <database-sample.sql >db.jsonl &
+docker compose exec -T db psql -U capy -XAt <database-cost.sql >library.start
+# Generator with TARGET and ORIGIN, without MIXED_WS
+docker run --rm --network host -v "$PWD/results:/results" -v "$PWD/mixed:/mixed:ro" \
+  -e TARGET -e ORIGIN node:22-bookworm-slim /mixed run -library -users 1500 -ramp 75s -duration 80s -name library
+# App host
+docker compose exec -T db psql -U capy -XAt <database-cost.sql >library.end
+```
+
+Keep structured gateway logs throughout the step, including the ramp and
+disconnects. Set the disposable log retention large enough to hold them.
+Collect the samples and snapshots beside `library.json`. With `started`
+set to the Unix time just before the ramp and `ended` just after drain,
+run the following before recreating the gateway. The first script reads
+the timed boundaries from `library.json` and writes `library.pool`.
+
+```sh
+docker compose logs --no-log-prefix --since "$started" --until "$ended" server 2>&1 |
+  python3 database-logs.py results/library >results/library.stream
+python3 database-report.py results/library
+```
+
+A canceled status means the gateway saw a canceled request context when
+logging the response. Separate those from failures received by a client.
+SQL costs include ramp-up. Host and database counters use the timed window.
+Keep snapshots local as they contain statement text.
+
+For the editing step, seed long notes with `docker compose exec -T loadgen
+/loadgen seed-notes -users 500 -parallel 4`. Use `MIXED_INK=1 bash mixed-step.sh
+boards 1500 70s 90s` on the generator. Repeat both SQL snapshots under the
+new step name. For the upload burst, run `docker compose exec -T loadgen
+/loadgen seed-library -from 760 -users 320 -parallel 1` on the app host
+three seconds into the timed window. After persistence, collect the note
+markers as above and run
+the additional ink check before mixed-report.py.
+
+```sh
+docker compose exec -T db psql -U capy -XAt <database-ink.sql >canvases.jsonl
+# On the analysis host, with the generator's boards.ink
+node peer.bundle.mjs verify-ink boards.ink <canvases.jsonl >boards.inkcheck
+```
+
+#### Learning Overview traces
+
+The [Overview breakdown](gateway/reports/2026-12-18-overview.md) separates
+pool acquisition from query time. The [batch comparison](gateway/reports/2026-12-18-overview-batches.md) repeats it with bounded workspace reads. Use the Go overlay only for the disposable
+stack. From the repo root, replace the gateway build step above with
+
+```sh
+out=$(mktemp -d)
+python3 bench/gateway/scripts/overview-overlay.py "$out"
+pnpm test:go -- -overlay="$out/overlay.json" ./internal/store -run '^TestOverviewTrace$' -v >"$out/fixture.log" 2>&1
+(cd server && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -overlay="$out/overlay.json" -tags loadtest -o "$out/api-bin" ./cmd/api)
+```
+
+Run the browsing step above as `trace`. Retain the entire gateway log
+including stderr from just before ramp through drain. With `trace.json`
+from the generator and `fixture.log` in the same scratch directory, run
+
+```sh
+awk '/^overview-trace / {print $2}' "$out/gateway.log" >"$out/overview.jsonl"
+python3 bench/gateway/scripts/overview-report.py "$out"
+```
+
+The local fixture can also run alone. Optional `busy.jsonl` and `idle.jsonl`
+contain the same filtered records from the smaller setup-pressure check.
+
+The [Overview round-trip comparison](gateway/reports/2026-12-20-overview-round-trips.md)
+uses this overlay on both builds and the [workspace journey setup](#comparing-workspace-journeys).
+For the control, use the server files from `3adab6fbe`. Build and run the
+fixture from each matching source tree, including its own generated overlay.
+Keep the same updated `overview_trace.go` throughout. The tracer counts
+queued SQL statements individually and measures each batch once, including
+row scanning. A batch with three statements contributes one acquisition,
+three queries and one call under `methods.batch`. Run `overview-report.py`
+per trial and `browsing-phases.py` on all four directories. Keep the raw
+gateway logs and SQL snapshots private.
+
+#### Workspace arrivals
+
+[Workspace arrivals](gateway/reports/2026-12-18-arrivals.md) compares
+material visibility costs and counts the browser's requests on entry.
+From the repository root, run the store comparison with Docker running.
+The Go overlay adds the probe and two copies of the store methods with
+the previous predicate to the disposable test build.
+
+```sh
+out="$PWD/bench/gateway/.results/arrivals"
+python3 bench/gateway/scripts/visibility-overlay.py "$out"
+pnpm test:go -- -overlay="$out/overlay.json" ./internal/store -run '^TestVisibilityCost$' -v
+```
+
+Each `visibility` row gives the workspace size, whether all but flashcards
+are hidden, role, visible count, then the median microseconds for the list
+(old, new) and presence checks (old, new). Every call checks its result.
+
+For request counts, serve the MSW app locally with a fresh empty env
+directory. Use production React to avoid development effect replays.
+The benchmark config replaces the stream transport in memory and keeps
+the app's own stream-open callback. It requires no gateway or credentials.
+
+```sh
+CAPY_ENV_DIR="$(mktemp -d)" NODE_ENV=production VITE_BENCH_MSW=true VITE_CLERK_PUBLISHABLE_KEY='' \
+  pnpm exec vite --mode production --config bench/gateway/scripts/browser-rates/vite.arrivals.config.mjs \
+  --host 127.0.0.1 --port 14631 --strictPort
+```
+
+With Playwright Chromium installed, run
+`node bench/gateway/scripts/browser-rates/arrivals.mjs` in another terminal
+and stop Vite afterwards. The JSON lines pair a stream that stays
+connecting with one that opens after 250 ms. A click from home records
+each stage separately. Direct visits record the whole page. Counts
+exclude the simulated stream. Use these for route coverage only. Which
+queries are active on open depends on module and response timing.
+
+#### Files and study query plans
+
+The [query comparison](gateway/reports/2026-12-19-query-plans.md) needs Docker.
+From the repository root, use the Go harness to start a disposable PostgreSQL 16
+instance with statement planning statistics. The overlay adds the benchmark to
+the store package and enables the extension only in that container.
+
+```sh
+out="$PWD/bench/gateway/.results/plans"
+python3 bench/gateway/scripts/plan-overlay.py "$out"
+GOFLAGS="-overlay=$out/overlay.json" pnpm test:go -- ./internal/store -run '^TestGatewayPlans$' -v
+```
+
+Each `plan` line gives the query, fixture, mode, pass, calls, plans, cumulative
+custom and generic plan uses on this connection, then mean planning and execution
+milliseconds per call. Compare `auto` (former SQL) with `current` (updated SQL)
+under automatic planning. The forced modes apply only to the former SQL on
+dedicated connections. The probe resets statement counters between blocks.
+Run it alone in the disposable harness.
+
+#### Comparing workspace journeys
+
+The [3,000-tab comparison](gateway/reports/2026-12-18-journeys.md) uses
+`run -library`. Half the seeded tabs start at home. The others go directly
+to a workspace, with half of those following the phone request pattern.
+A direct tab discovers its target through the workspace list. It omits
+home's tags, first stream and dwell. The router opens its dashboard,
+recent, scoped Continue, to-do and tree requests. Class staff also load
+pending assignments. A successful member visit marks the lists stale
+and suppresses another visit write for five minutes per workspace.
+
+The first stream open after a click chooses either the shell or the tree
+with equal probability. Direct visits and workspace reconnects refresh
+the tree. These are sensitivity-test weights based on the two browser
+captures. They do not estimate the actual distribution of users.
+Later actions retain the generator's scripted think times, paged lists
+and study actions. See [scenario.go](gateway/scripts/loadgen/scenario.go).
+Run `go test -race ./...` from `bench/gateway/scripts/loadgen` to
+check arrivals, roles, visits and stream refetches.
+
+1. Use the disposable [browsing setup](#browsing-ink-and-postgresql)
+   with the [Overview overlay](#learning-overview-traces) and eight gateway
+   connections. Start `docker compose up -d --wait server` and its
+   dependencies only. Use `python3 mixed-sample.py --gateway-only` instead
+   of starting collaboration. Enable statement tracking. Follow the
+   [shared index procedure](parsers/reports/2026-12-18-index-mixed.md#reproduction)
+   for its sentinel and separate index template before adding browser data.
+2. Use `setup -from 4 -users 3000` and `seed-library -from 4 -users 750`.
+   Apply [arrival-classes.sql](gateway/scripts/arrival-classes.sql) once
+   through psql to the disposable database. Stop the gateway and clone
+   that seed for every run. Give each run an empty benchmark Redis database.
+   Keep the same generator binary and private link throughout.
+3. Run `run -library -from 4 -users 3000 -ramp 134s -duration 94s`.
+   On ingest, run `bash index-arm.sh 0 "$ramp" without "$name"` as in the
+   [HNSW comparison](parsers/reports/2026-12-18-index-hnsw.md#reproduction).
+   The original graph must exist on the isolated index template. The
+   driver removes it in the clone and verifies the final rankings.
+4. Keep the [browsing phase inputs](#gateway-connection-pool-and-disk-placement),
+   `trace.start` and `trace.end` SQL snapshots, `trace.stream` status counts
+   and `trace.pg` database report for each arm. Copy ingest's raw
+   `results.jsonl` to `trial/results.jsonl` and run `browsing-phases.py`
+   on all arm directories. Check the search start offset, compare input
+   and ranking digests, and separate canceled requests from errors the
+   client recorded.
+
+When using SSH from one generator, monitor the forward's accept queue
+(`ss -lnt`), the host's `TcpExtListenOverflows` delta and per-process
+CPU. An overloaded connection can stall unrelated requests. Use independent
+SSH processes with one reverse loopback forward per process. With `TARGET`
+on port 18089, add `-forward-port 18090 -forward-port 18091 -forward-port 18092`
+to `run -library`. Each port must reach the **same disposable gateway**.
+The generator divides tabs round-robin and uses the assigned connection
+for every request and stream of that tab. Keep file descriptor limits high
+enough on both ends of each forward.
+
+The [Files and study replay](gateway/reports/2026-12-20-query-replay.md)
+uses the same four forwards and a fresh clone per trial. Build the current
+gateway twice with the Overview overlay. For the control only, extend its
+`Replace` map to point `items.go`, `listing.go`, `study_history.go` and
+`assignment_todo.go` in `server/internal/store` at temporary copies from
+`de5d31e7f` using absolute paths on both sides. Run the control, updated
+build, updated build and control in that order.
+
+For each query ID in `trace.end`, subtract its `trace.start` counters.
+Sum calls, plans, planning time and execution time by the SQL prefixes
+`SELECT u.type, u.id, u.key,`, `SELECT m.id, COALESCE(m.created_by,` and
+`SELECT a.id, a.workspace_id, a.kind, a.title,`. Check the statements when
+the underlying store queries change. Compare each family per call as
+well as in total because faster responses change how many actions fit.
+
+#### Gateway connection pool and disk placement
+
+The [browsing phases](gateway/reports/2026-12-18-browsing-phases.md) compare
+the first requests after ramp-up with later traffic for 3,000 tabs.
+Follow the Overview trace procedure with a 134 s ramp and a 154 s hold,
+changing `POOL_MAX_CONNS` on the disposable stack before recreating the
+gateway. Restart the host sampler after each recreation. Keep a separate
+folder per run with `trace.json`, `overview.jsonl`, `samples.jsonl`, one
+`*.pool` file from `database-logs.py` and the non-stream API timing rows.
+With one full gateway log per trial, run the following from the repo root.
+
+```sh
+python3 bench/parsers/scripts/index-traffic.py <"$run/gateway.log" >"$run/traffic.jsonl"
+python3 bench/gateway/scripts/browsing-phases.py "$four" "$eight"
+```
+
+For the concurrent search comparison, also run the [search-only
+driver](parsers/reports/2026-12-18-index-hnsw.md#reproduction) on the
+same seeded template with the graph removed from each clone. Include
+`trial/results.json` under each run directory. Compare the SHA-256 digests
+of inputs and rankings within each group cloned from the same seed.
+
+For [cache disk placement](gateway/reports/2026-12-18-cache-disk.md), run
+`python3 bench/gateway/scripts/cache-disk.py "$first" "$second"` on an idle
+Linux host with two different mounted filesystems supporting direct reads.
+Use existing directories with at least 70 MiB available on each disk.
+The script writes and removes private temporary files.
+
+#### Shared study groups
+
+See the [3,000-tab query comparison and shared study results](gateway/reports/2026-12-18-query-comparison.md).
+
+Use the same disposable stack and `setup` with `MIXED_WS` enabled. Create a
+sentinel table `public.bench_paths_1218(id int)` **only** in the new test
+database. Each consecutive group of 30 accounts uses the first member's
+Biology workspace. The other 29 are editors and each material type has a
+single shared target. The fixture also makes the group's private quiz visible. Personal workspace roles allow all members to use
+study actions. This does not model assessment permissions.
+
+```sh
+docker compose exec -T db psql -U capy -XqAt -v first=0 -v users=1500 <classrooms.sql >../.results/classes.json
+```
+
+To include eight small image assets per canvas, put the bundled peer at
+`/peer.mjs` in the existing Node-based loadgen container. Run a separate
+companion there during fixture creation. Start with new canvases and run
+the image seed once. It uses the existing upload flow and fake bucket.
+
+```sh
+docker compose exec -d -e COLLAB_ORIGIN=https://app.loadtest.test loadgen \
+  sh -c 'echo $$ >/peer.pid && exec node /peer.mjs'
+docker compose exec -T -e MIXED_WS=ws://collaboration:1234 -e MIXED_CLASSROOMS=/results/classes.json \
+  loadgen /loadgen seed-classroom-images -from 0 -users 1500
+docker compose exec -T loadgen sh -c 'kill "$(cat /peer.pid)"'
+```
+
+Transfer `classes.json` to the generator's `results/` with the test key.
+Use the same first account and number of users in both commands. Live
+visits at shutdown disperse across the following twelve seconds. Allow
+the documents to persist, then run the note and ink checks above.
+The companion reports overlapping primary connections and distinct
+participants by kind. Its additional observer sockets are excluded from
+these counts.
+
+```sh
+MIXED_CLASSROOMS=/results/classes.json MIXED_INK=1 bash mixed-step.sh groups 1500 65s 210s
+```
+
 ### parity
 
 One checklist per Office format in `parity/fixtures/` (`docx.tsv`, `xlsx.tsv`,
@@ -494,6 +857,16 @@ and the untested claims.
 - The generator's tests: `python3 -m unittest discover -s bench/parity/scripts -p 'test_*.py'`.
 
 ### parsers
+
+See the [corrected isolated and shared database runs](parsers/reports/2026-12-18-batched-index.md)
+for parser-to-search latency, stage costs and reproduction instructions.
+The [concurrency comparison](parsers/reports/2026-12-18-index-concurrency.md)
+measures four books with two and four writers alongside search.
+The [mixed index test](parsers/reports/2026-12-18-index-mixed.md) repeats
+with 3,000 browsing tabs and 20 hybrid searches per second. It includes
+a single-writer trial and a search-only control.
+The [HNSW comparison](parsers/reports/2026-12-18-index-hnsw.md) measures disk growth,
+search rankings and browsing latency with and without the global workspace vector index.
 
 Needs the dedicated ingest host. `scripts/accuracy_report.py` decides OCR mode
 by rendering pages with bounding boxes for side-by-side review; the `bench_*`
@@ -612,6 +985,9 @@ from their page reads.
 results.
 
 ### rag
+
+The [binary halfvec study](rag/reports/2026-12-18-halfvec-quality.md)
+compares encoding cost, precision and rankings on frozen multilingual embeddings.
 
 The pending-hints eval (`rag/scripts/hints_eval_*.py`, fixtures in
 `rag/fixtures/hints-eval/`, findings in

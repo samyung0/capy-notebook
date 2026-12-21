@@ -170,7 +170,7 @@ import { gateBoardWrites } from './boardGates';
 import { IMAGE_SIDE_MAX, QUESTION_FADE, type Vec } from './boardGeometry';
 import type { BoardImages } from './boardImages';
 import { boardJsonBytes, boardToJson } from './boardJson';
-import { boardMathPaste } from './boardMathPaste';
+import { boardMathPaste, formulaDelta } from './boardMathPaste';
 import { watchNoteLinks } from './boardNoteLinks';
 import {
   addPlane,
@@ -688,6 +688,7 @@ export function mountDrawingBoard(
   const storeExtensions = [
     ...stores.get('store'),
     ...unknownStore(options.board),
+    formulaDelta,
   ];
   const { close: closeStore, store } = options.room
     ? roomBoardStore(options.room.doc, blobs, storeExtensions, readOnly)

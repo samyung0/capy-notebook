@@ -14,6 +14,15 @@ import (
 // ErrInvalidCursor is a malformed or foreign page cursor: a client error.
 var ErrInvalidCursor = errors.New("invalid cursor")
 
+// firstIDMatch binds the first query argument. PostgreSQL can reuse a
+// simple equality plan where a one-element ANY array replans on every call.
+func firstIDMatch(ids []string) (string, any) {
+	if len(ids) == 1 {
+		return "= $1", ids[0]
+	}
+	return "= ANY($1)", ids
+}
+
 // Filtered, sorted, keyset-paginated listings behind the Files page (files,
 // blocks) and the dashboard's Recent. The Files page lists what the caller
 // pays for, wherever it sits, and is the storage breakdown; other people's
@@ -498,8 +507,7 @@ func (s *Store) ListOwnedFiles(ctx context.Context, ownerID string, f FileListFi
 	where := ` WHERE f.user_id=$1 AND f.trashed_at IS NULL`
 	switch {
 	case f.Member:
-		where = ` WHERE (f.workspace_id IN (` + visibleWorkspacesSQL("$1") + `)
-			OR (f.workspace_id IS NULL AND f.user_id=$1)) AND f.trashed_at IS NULL
+		where = ` WHERE f.trashed_at IS NULL
 			AND workspace_item_visible(f.hidden, f.workspace_id, $1)`
 	case f.All:
 		where = ` WHERE (f.user_id=$1 OR f.workspace_id IN (` + memberWorkspacesSQL("$1") + `)) AND f.trashed_at IS NULL
@@ -541,9 +549,23 @@ func (s *Store) ListOwnedFiles(ctx context.Context, ownerID string, f FileListFi
 	where += clause
 	args = append(args, cursorArgs...)
 	args = append(args, f.Limit+1)
-	rows, err := s.pool.Query(ctx, `SELECT `+fileListCols+`, `+fileWorkspaceNameSQL+`, `+lostAccessSQL("f.workspace_id", "$1")+`, `+fileRightsCols("$1")+
-		` FROM files f LEFT JOIN workspaces w ON w.id=f.workspace_id`+
-		where+orderClause(sort, "f.id", f.Ascending)+fmt.Sprintf(` LIMIT $%d`, len(args)), args...)
+	order := orderClause(sort, "f.id", f.Ascending)
+	limit := fmt.Sprintf(` LIMIT $%d`, len(args))
+	const workspace = ` LEFT JOIN workspaces w ON w.id=f.workspace_id`
+	cols := fileListCols + ", " + fileWorkspaceNameSQL + ", " + lostAccessSQL("f.workspace_id", "$1") + ", " + fileRightsCols("$1")
+	query := `SELECT ` + cols + ` FROM files f` + workspace + where + order + limit
+	if f.Member {
+		// The two disjoint branches can use their own indexes. Page visible
+		// rows together before evaluating the per-file rights subqueries.
+		query = `WITH page AS MATERIALIZED (
+			SELECT f.* FROM (
+				SELECT * FROM files WHERE workspace_id IN (` + visibleWorkspacesSQL("$1") + `)
+				UNION ALL
+				SELECT * FROM files WHERE workspace_id IS NULL AND user_id=$1
+			) f` + workspace + where + order + limit + `
+		) SELECT ` + cols + ` FROM page f` + workspace + order
+	}
+	rows, err := s.pool.Query(ctx, query, args...)
 	if err != nil {
 		return FilePage{}, err
 	}

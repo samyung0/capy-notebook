@@ -1,4 +1,5 @@
 import type { MathfieldElement } from 'mathlive';
+import { QUESTION_GRAPH_LATEX_MAX } from '@/api/limits.generated';
 import type { MathTextToken } from '@/features/questions/parseMathText';
 import { inertTex } from './inertTex';
 
@@ -13,16 +14,33 @@ function portableTex(tex: string) {
   );
 }
 
+/** A pasted formula holds at most what a typed one on a canvas or in a graph
+ * may (the catalogs' `LATEX_MAX`); a longer one stays its TeX as text
+ * (Epo 2026-12-20). */
+const fits = (tex: string) => tex.length <= QUESTION_GRAPH_LATEX_MAX;
+
 const DIGIT = /\d/;
 const SPACE = /\s/;
 const MATH_HTML =
   /data-(?:tex|latex)|katex|mathjax|mjx-container|<math\b|math\/tex/i;
 const DISPLAY = /mode\s*=\s*display/i;
-const BLOCK = 'p,div,li,blockquote,h1,h2,h3,h4,h5,h6,tr,pre';
 const TEX_OWNER =
   '[data-tex],[data-latex],.katex-display,.katex,mjx-container,.MathJax,math,script[type^="math/tex"]';
 const TEX_SOURCE =
   'annotation[encoding="application/x-tex" i],annotation[encoding="application/x-latex" i]';
+// MathJax 2 output (HTML-CSS, SVG, CommonHTML) beside its source script.
+const MATHJAX2_VIEW =
+  '.MathJax,.MathJax_Display,.MathJax_SVG,.MathJax_SVG_Display,.MathJax_CHTML,.MJXc-display';
+
+// MediaWiki keeps a formula's MathML beside a picture of the same formula,
+// both of which Firefox copies: once the TeX is read, the picture goes too
+// (Epo 2026-12-20).
+const RENDERED_WITH_PICTURE = '.mwe-math-element';
+
+/** The attribute of the `<data value="TeX">` element a pasted formula
+ * becomes, holding `inline` or `display`; the note, question and Canvas HTML
+ * readers take the TeX from `value`, never from its text. */
+export const FORMULA = 'data-formula';
 
 /** A selection can contain the visual glyphs, accessible MathML and source
  * for the same formula. Read the outer renderer once, never its layout spans. */
@@ -51,6 +69,44 @@ function rendered(element: Element): MathTextToken | undefined {
   return { type: display ? 'display' : 'inline', value };
 }
 
+/** Pasted HTML parsed with each rendered formula (MathJax 2 to 4, KaTeX,
+ * MathML with TeX, Capy's `data-tex`) replaced by its FORMULA element, or by
+ * its delimited TeX as text when too long; undefined when it holds none.
+ * Everything else stays for the editor's own HTML reader. */
+export function formulaDocument(html: string): Document | undefined {
+  if (!MATH_HTML.test(html)) return;
+  const page = new DOMParser().parseFromString(html, 'text/html');
+  const body = page.body;
+  for (const script of body.querySelectorAll('script[type^="math/tex"]')) {
+    const view = script.previousElementSibling;
+    if (view?.matches(MATHJAX2_VIEW)) view.remove();
+    const preview = script.previousElementSibling;
+    if (preview?.matches('.MathJax_Preview')) preview.remove();
+  }
+  let found = false;
+  for (const element of body.querySelectorAll(TEX_OWNER)) {
+    if (!body.contains(element) || element.closest('pre,code:not([data-tex])'))
+      continue;
+    const formula = rendered(element);
+    if (!formula) continue;
+    found = true;
+    const owner = element.closest(RENDERED_WITH_PICTURE) ?? element;
+    const tex = portableTex(formula.value);
+    if (fits(tex)) {
+      const marker = page.createElement('data');
+      marker.setAttribute(FORMULA, formula.type);
+      marker.setAttribute('value', tex);
+      // Text, so the HTML readers keep the spaces on both of its sides.
+      marker.textContent = formula.value;
+      owner.replaceWith(marker);
+    } else {
+      const fence = formula.type === 'display' ? '$$' : '$';
+      owner.replaceWith(fence + formula.value + fence);
+    }
+  }
+  return found ? page : undefined;
+}
+
 const DELIMITERS = new Map([
   ['$', '$'],
   ['$$', '$$'],
@@ -59,8 +115,9 @@ const DELIMITERS = new Map([
 ]);
 
 /** Read explicit pairs only. A price, an escaped dollar or an unfinished
- * command should still paste as ordinary text. */
-function delimited(text: string): MathTextToken[] {
+ * command should still paste as ordinary text, and so does a formula past
+ * the length cap, delimiters and all. Undefined without a pair. */
+function delimited(text: string): MathTextToken[] | undefined {
   const tokens: MathTextToken[] = [];
   let start = 0;
   let open = '';
@@ -77,14 +134,18 @@ function delimited(text: string): MathTextToken[] {
         marker !== '$' ||
         !(SPACE.test(text[i - 1]) || DIGIT.test(text[end] ?? ''))
       ) {
-        const value = text.slice(from + open.length, i).trim();
+        const value = portableTex(text.slice(from + open.length, i).trim());
         if (value) {
           if (start < from)
             tokens.push({ type: 'text', value: text.slice(start, from) });
-          tokens.push({
-            type: open === '$$' || open === '\\[' ? 'display' : 'inline',
-            value,
-          });
+          tokens.push(
+            fits(value)
+              ? {
+                  type: open === '$$' || open === '\\[' ? 'display' : 'inline',
+                  value,
+                }
+              : { type: 'text', value: text.slice(from, end) }
+          );
           start = end;
         }
         open = '';
@@ -103,82 +164,24 @@ function delimited(text: string): MathTextToken[] {
     }
     i += marker.length - 1;
   }
+  if (!tokens.length) return;
   if (start < text.length)
     tokens.push({ type: 'text', value: text.slice(start) });
   return tokens;
 }
 
-function htmlMath(html: string) {
-  const root = document.createElement('template');
-  root.innerHTML = html;
-  const content = root.content;
-  const formulas = new Map<Element, MathTextToken>();
-  // MathJax 2 leaves the source script *beside* its rendered output.
-  for (const script of content.querySelectorAll('script[type^="math/tex"]')) {
-    const view = script.previousElementSibling;
-    if (
-      view?.matches(
-        '.MathJax,.MathJax_Display,.MathJax_SVG,.MathJax_SVG_Display'
-      )
-    )
-      view.remove();
-    const preview = script.previousElementSibling;
-    if (preview?.matches('.MathJax_Preview')) preview.remove();
-  }
-  for (const element of content.querySelectorAll(TEX_OWNER)) {
-    if (
-      !content.contains(element) ||
-      element.closest('pre,code:not([data-tex])')
-    )
-      continue;
-    const formula = rendered(element);
-    if (!formula) continue;
-    const marker = document.createElement('span');
-    formulas.set(marker, formula);
-    element.replaceWith(marker);
-  }
-  if (!formulas.size) return;
-  const tokens: MathTextToken[] = [];
-  let newline = false;
-  function append(token: MathTextToken) {
-    if (newline && tokens.length) tokens.push({ type: 'text', value: '\n' });
-    newline = false;
-    tokens.push(token);
-  }
-  const visit = (node: Node) => {
-    if (node.nodeType === Node.TEXT_NODE) {
-      const value = node.textContent?.replaceAll('\u00a0', ' ') ?? '';
-      if (value && !(newline && !value.trim())) append({ type: 'text', value });
-    } else if (node instanceof Element) {
-      const formula = formulas.get(node);
-      if (formula) return append(formula);
-      if (node.matches('script,style,meta,link,br.Apple-interchange-newline'))
-        return;
-      if (node.matches('br')) return append({ type: 'text', value: '\n' });
-      const block = node.matches(BLOCK);
-      if (block) newline = true;
-      node.childNodes.forEach(visit);
-      if (block) newline = true;
-    }
-  };
-  content.childNodes.forEach(visit);
-  return tokens;
-}
-
-function read(data: DataTransfer): MathTextToken[] | undefined {
-  const html = data.getData('text/html');
-  if (html && MATH_HTML.test(html)) {
-    const tokens = htmlMath(html);
-    if (tokens) return tokens;
-  }
+/** The formulas in a clipboard's text: TeX delimiters, or a MathLive copy's
+ * own format. */
+function textFormulas(data: DataTransfer): MathTextToken[] | undefined {
   const text = data.getData('text/plain');
-  const latex = data.getData('application/x-latex').trim();
+  const latex = portableTex(data.getData('application/x-latex').trim());
   if (latex) {
+    if (!fits(latex)) return [{ type: 'text', value: text }];
     const wrapped = delimited(text.trim());
     return [
       {
         type:
-          wrapped.length === 1 && wrapped[0].type === 'display'
+          wrapped?.length === 1 && wrapped[0].type === 'display'
             ? 'display'
             : 'inline',
         value: latex,
@@ -190,16 +193,16 @@ function read(data: DataTransfer): MathTextToken[] | undefined {
     text.includes('`')
   )
     return;
-  const tokens = delimited(text);
-  if (tokens.some((t) => t.type !== 'text')) return tokens;
+  return delimited(text);
 }
 
-export function formulaClipboard(data: DataTransfer) {
-  const tokens = read(data);
-  if (!tokens) return;
-  for (const token of tokens)
-    if (token.type !== 'text') token.value = portableTex(token.value);
-  return tokens;
+/** A plain-text paste's formulas. Pasted HTML goes to the editor's own HTML
+ * reader, which takes its formulas from formulaDocument, so the rest of the
+ * paste (images, links, marks, lists, tables) is kept. */
+export function formulaClipboard(
+  data: DataTransfer
+): MathTextToken[] | undefined {
+  if (!data.getData('text/html')) return textFormulas(data);
 }
 
 /** An already-open MathLive field takes only a single expression. Leave its
@@ -208,12 +211,20 @@ export function pasteIntoMathField(this: MathfieldElement, event: Event) {
   if (!(event instanceof ClipboardEvent)) return;
   const data = event.clipboardData;
   if (this.readOnly || !data || data.getData('application/x-latex')) return;
-  const tokens = formulaClipboard(data)?.filter((token) => token.value.trim());
-  if (tokens?.length !== 1 || tokens[0].type === 'text') return;
+  let tex: string | null | undefined;
+  const body = formulaDocument(data.getData('text/html'))?.body;
+  if (body) {
+    const markers = body.querySelectorAll(`data[${FORMULA}]`);
+    tex = markers[0]?.getAttribute('value');
+    for (const marker of markers) marker.remove();
+    if (markers.length !== 1 || body.textContent?.trim()) return;
+  } else {
+    const tokens = textFormulas(data)?.filter((token) => token.value.trim());
+    if (tokens?.length === 1 && tokens[0].type !== 'text')
+      tex = tokens[0].value;
+  }
+  if (!tex) return;
   event.preventDefault();
   event.stopImmediatePropagation();
-  this.insert(inertTex(tokens[0].value), {
-    format: 'latex',
-    selectionMode: 'after',
-  });
+  this.insert(inertTex(tex), { format: 'latex', selectionMode: 'after' });
 }

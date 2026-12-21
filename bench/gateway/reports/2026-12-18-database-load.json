@@ -1,0 +1,875 @@
+{
+  "library": {
+    "from": 1797568319,
+    "to": 1797568399,
+    "measured_seconds": 80,
+    "overall": {
+      "label": "overall",
+      "count": 33439,
+      "per_second": 417.9875,
+      "p50_ms": 15.976158,
+      "p95_ms": 29.895655,
+      "p99_ms": 64.32525,
+      "max_ms": 181.05678,
+      "error_rate": 0
+    },
+    "streams": {
+      "ended": 0,
+      "failed": 0,
+      "open_at_end": 623,
+      "opened": 8841,
+      "refused": 0
+    },
+    "pass": true,
+    "host": {
+      "cpu_pct": 44.82,
+      "min_available_mib": 5790,
+      "swap_pages_in_out": [
+        7,
+        0
+      ],
+      "cores": {
+        "db": 0.739,
+        "server": 0.491,
+        "redis": 0.046,
+        "collaboration": 0.003
+      },
+      "app_side_transport_cores": [
+        0.162,
+        0.071
+      ]
+    },
+    "database": {
+      "tabs": 1500,
+      "req_s": 418.0,
+      "p95_ms": 29.9,
+      "p99_ms": 64.3,
+      "errors": {},
+      "commits_s": 1679,
+      "row_writes_s": 11,
+      "read_blocks": 769,
+      "buffer_hit_pct": 99.9756,
+      "wal_mib_s": 0.024,
+      "temp_bytes": 0,
+      "deadlocks": 0,
+      "max_connections": 9,
+      "max_active": 3,
+      "lock_samples": 0,
+      "pool_samples": 7,
+      "pool_waits": 32928,
+      "mean_wait_ms": 0.919,
+      "max_db_mib": 899,
+      "mean_db_cores": 0.739,
+      "sql_ms_including_ramp": 103478
+    },
+    "slowest_by_p95": [
+      {
+        "route": "GET /api/learning/overview",
+        "count": 467,
+        "p95_ms": 112.39
+      },
+      {
+        "route": "GET /api/workspaces/{id}/study",
+        "count": 377,
+        "p95_ms": 45.37
+      },
+      {
+        "route": "GET /api/workspaces",
+        "count": 113,
+        "p95_ms": 43.41
+      },
+      {
+        "route": "GET /api/files?scope=member",
+        "count": 113,
+        "p95_ms": 41.22
+      },
+      {
+        "route": "GET /api/learning/continue",
+        "count": 113,
+        "p95_ms": 39.2
+      },
+      {
+        "route": "GET /api/bank/progress",
+        "count": 113,
+        "p95_ms": 38.55
+      }
+    ]
+  },
+  "boards": {
+    "from": 1797568520,
+    "to": 1797568610,
+    "measured_seconds": 90,
+    "overall": {
+      "label": "overall",
+      "count": 29368,
+      "per_second": 326.31111111111113,
+      "p50_ms": 18.546255,
+      "p95_ms": 37.26443,
+      "p99_ms": 64.65262,
+      "max_ms": 183.31062,
+      "error_rate": 0
+    },
+    "streams": {
+      "ended": 0,
+      "failed": 0,
+      "open_at_end": 1050,
+      "opened": 3904,
+      "refused": 0
+    },
+    "pass": true,
+    "host": {
+      "cpu_pct": 65.91,
+      "min_available_mib": 5373,
+      "swap_pages_in_out": [
+        0,
+        0
+      ],
+      "cores": {
+        "db": 1.004,
+        "server": 0.744,
+        "redis": 0.047,
+        "collaboration": 0.154
+      },
+      "app_side_transport_cores": [
+        0.196,
+        0.092
+      ]
+    },
+    "database": {
+      "tabs": 1500,
+      "req_s": 326.3,
+      "p95_ms": 37.3,
+      "p99_ms": 64.7,
+      "errors": {},
+      "commits_s": 2956,
+      "row_writes_s": 740,
+      "read_blocks": 2011,
+      "buffer_hit_pct": 99.9535,
+      "wal_mib_s": 1.153,
+      "temp_bytes": 0,
+      "deadlocks": 0,
+      "max_connections": 15,
+      "max_active": 4,
+      "lock_samples": 1,
+      "pool_samples": 8,
+      "pool_waits": 86285,
+      "mean_wait_ms": 1.112,
+      "max_db_mib": 1034,
+      "mean_db_cores": 1.004,
+      "sql_ms_including_ramp": 106580
+    },
+    "slowest_by_p95": [
+      {
+        "route": "GET /api/learning/overview",
+        "count": 211,
+        "p95_ms": 132.59
+      },
+      {
+        "route": "GET /api/files/{id}",
+        "count": 128,
+        "p95_ms": 58.57
+      },
+      {
+        "route": "GET /api/items sort=name p1",
+        "count": 5,
+        "p95_ms": 51.56
+      },
+      {
+        "route": "GET /api/quizzes/{id}",
+        "count": 695,
+        "p95_ms": 50.28
+      },
+      {
+        "route": "GET /api/flashcards/{id}",
+        "count": 752,
+        "p95_ms": 50.22
+      },
+      {
+        "route": "GET /api/items scope=all p1",
+        "count": 13,
+        "p95_ms": 50.02
+      }
+    ],
+    "live": {
+      "host": {
+        "busy_pct": 65.91,
+        "available_min_mib": 5373,
+        "swap_in_out_pages": [
+          0,
+          0
+        ],
+        "memory_full_stall_us": 37365,
+        "rooms_peak": 1031.0,
+        "connections_peak": 1151.0,
+        "collab_rss_peak_mib": 135.5,
+        "refusals_24h": 0.0,
+        "store_failures_total": 0.0
+      },
+      "peer": {
+        "continuous": false,
+        "active": 0,
+        "joins": 3478,
+        "edits": 6606,
+        "acked": 6606,
+        "errors": 0,
+        "completed": 3101,
+        "writeAttempts": 1101,
+        "completedWrites": 1101,
+        "observerAttempts": 377,
+        "observed": 2262,
+        "errorsByReason": {},
+        "joinedByKind": {
+          "canvas": 433,
+          "quiz": 597,
+          "note": 1852,
+          "flashcards": 596
+        },
+        "joinMs": {
+          "count": 3478,
+          "p50": 44,
+          "p95": 83,
+          "p99": 98,
+          "max": 157
+        },
+        "ackMs": {
+          "count": 6606,
+          "p50": 44,
+          "p95": 71,
+          "p99": 74,
+          "max": 127
+        },
+        "peerMs": {
+          "count": 2262,
+          "p50": 45,
+          "p95": 55,
+          "p99": 64,
+          "max": 114
+        },
+        "ink": {
+          "writeAttempts": 433,
+          "completedWrites": 433,
+          "edits": 2598,
+          "acked": 2598,
+          "ackMs": {
+            "count": 2598,
+            "p50": 44,
+            "p95": 50,
+            "p99": 71,
+            "max": 111
+          }
+        }
+      },
+      "saved_once": 1101,
+      "markers": 1101,
+      "failed_visits": 0,
+      "ink_verified": true
+    },
+    "ink": {
+      "visits": 433,
+      "saved": 2598
+    }
+  },
+  "large": {
+    "from": 1797568752,
+    "to": 1797568846,
+    "measured_seconds": 94,
+    "overall": {
+      "label": "overall",
+      "count": 79355,
+      "per_second": 844.2021276595744,
+      "p50_ms": 112.43262,
+      "p95_ms": 1789.5381,
+      "p99_ms": 2685.2334,
+      "max_ms": 6761.1406,
+      "error_rate": 0
+    },
+    "streams": {
+      "ended": 0,
+      "failed": 0,
+      "open_at_end": 0,
+      "opened": 22365,
+      "refused": 0
+    },
+    "pass": false,
+    "host": {
+      "cpu_pct": 78.74,
+      "min_available_mib": 4996,
+      "swap_pages_in_out": [
+        0,
+        0
+      ],
+      "cores": {
+        "db": 1.267,
+        "server": 0.857,
+        "redis": 0.068,
+        "collaboration": 0.003
+      },
+      "app_side_transport_cores": [
+        0.3,
+        0.139
+      ]
+    },
+    "database": {
+      "tabs": 3000,
+      "req_s": 844.2,
+      "p95_ms": 1789.5,
+      "p99_ms": 2685.2,
+      "errors": {},
+      "commits_s": 3197,
+      "row_writes_s": 14,
+      "read_blocks": 6922,
+      "buffer_hit_pct": 99.8983,
+      "wal_mib_s": 0.035,
+      "temp_bytes": 0,
+      "deadlocks": 0,
+      "max_connections": 15,
+      "max_active": 3,
+      "lock_samples": 0,
+      "pool_samples": 9,
+      "pool_waits": 245869,
+      "mean_wait_ms": 126.941,
+      "max_db_mib": 1047,
+      "mean_db_cores": 1.267,
+      "sql_ms_including_ramp": 277457
+    },
+    "slowest_by_p95": [
+      {
+        "route": "GET /api/learning/overview",
+        "count": 926,
+        "p95_ms": 6140.17
+      },
+      {
+        "route": "GET /api/files/{id}",
+        "count": 775,
+        "p95_ms": 4381.76
+      },
+      {
+        "route": "GET /api/workspaces/{id}",
+        "count": 7122,
+        "p95_ms": 2634.25
+      },
+      {
+        "route": "GET /api/workspaces/{id}/study",
+        "count": 926,
+        "p95_ms": 2402.31
+      },
+      {
+        "route": "GET /api/me",
+        "count": 3523,
+        "p95_ms": 2311.32
+      },
+      {
+        "route": "GET /api/files/{id}/links",
+        "count": 477,
+        "p95_ms": 2255.75
+      }
+    ],
+    "pool_windows": [
+      {
+        "t": 1797568764.956048,
+        "waits": 34116,
+        "wait_ms": 9726927,
+        "acquired": 4
+      },
+      {
+        "t": 1797568774.955978,
+        "waits": 35208,
+        "wait_ms": 10249548,
+        "acquired": 4
+      },
+      {
+        "t": 1797568784.955966,
+        "waits": 34101,
+        "wait_ms": 7847947,
+        "acquired": 4
+      },
+      {
+        "t": 1797568794.955998,
+        "waits": 34618,
+        "wait_ms": 2665909,
+        "acquired": 3
+      },
+      {
+        "t": 1797568804.955962,
+        "waits": 19837,
+        "wait_ms": 50127,
+        "acquired": 1
+      },
+      {
+        "t": 1797568814.95604,
+        "waits": 22568,
+        "wait_ms": 215256,
+        "acquired": 4
+      },
+      {
+        "t": 1797568824.955929,
+        "waits": 25507,
+        "wait_ms": 331262,
+        "acquired": 1
+      },
+      {
+        "t": 1797568834.955944,
+        "waits": 19696,
+        "wait_ms": 56991,
+        "acquired": 2
+      },
+      {
+        "t": 1797568844.956548,
+        "waits": 20218,
+        "wait_ms": 66898,
+        "acquired": 1
+      }
+    ],
+    "sql_including_ramp": {
+      "learning_scope": {
+        "total_ms": 66496,
+        "plan_pct": 1,
+        "mean_ms": 36.617,
+        "calls": 1816
+      },
+      "file_list": {
+        "total_ms": 51518,
+        "plan_pct": 53,
+        "mean_ms": 17.173,
+        "calls": 3000
+      }
+    },
+    "per_second_p95_ms": [
+      1923.61,
+      1921.98,
+      1836.05,
+      1836.93,
+      1857.47,
+      2148.88,
+      2218.95,
+      2221.75,
+      2147.4,
+      2320.23,
+      2402.95,
+      2397.4,
+      2485.41,
+      2702.31,
+      2676.74,
+      2685.23,
+      2707.91,
+      2633.52,
+      2307.22,
+      2239.2,
+      2142.21,
+      2037.09,
+      2070.76,
+      2391.25,
+      2663.28,
+      2508.21,
+      1890.37,
+      2034.61,
+      1982.93,
+      1664.94,
+      1592.1,
+      1642.71,
+      1448.96,
+      1222.32,
+      898.3,
+      749.31,
+      731.46,
+      925.31,
+      873.53,
+      685.15,
+      635.46,
+      383.62,
+      267.46,
+      41.91,
+      33.79,
+      35.26,
+      30.78,
+      37.23,
+      73.48,
+      81.77,
+      56.51,
+      33.17,
+      47.8,
+      33.02,
+      180.6,
+      41.0,
+      67.84,
+      36.81,
+      71.06,
+      73.3,
+      42.38,
+      172.54,
+      364.5,
+      397.74,
+      250.92,
+      273.76,
+      41.15,
+      58.86,
+      67.08,
+      52.5,
+      30.12,
+      44.96,
+      37.77,
+      68.17,
+      36.88,
+      44.85,
+      34.14,
+      53.91,
+      86.64,
+      32.43,
+      40.64,
+      32.87,
+      65.35,
+      100.19,
+      87.17,
+      31.32,
+      39.41,
+      34.83,
+      70.53,
+      36.23,
+      47.8,
+      37.55,
+      55.77,
+      27.1,
+      185.3
+    ]
+  },
+  "shared": {
+    "from": 1797568918,
+    "to": 1797569098,
+    "measured_seconds": 180,
+    "overall": {
+      "label": "overall",
+      "count": 46213,
+      "per_second": 256.7388888888889,
+      "p50_ms": 18.21049,
+      "p95_ms": 46.591705,
+      "p99_ms": 97.30069,
+      "max_ms": 548.9221,
+      "error_rate": 0
+    },
+    "streams": {
+      "ended": 0,
+      "failed": 0,
+      "open_at_end": 0,
+      "opened": 4960,
+      "refused": 0
+    },
+    "pass": true,
+    "host": {
+      "cpu_pct": 64.14,
+      "min_available_mib": 5229,
+      "swap_pages_in_out": [
+        0,
+        0
+      ],
+      "cores": {
+        "db": 1.352,
+        "server": 0.468,
+        "redis": 0.037,
+        "collaboration": 0.14
+      },
+      "app_side_transport_cores": [
+        0.171,
+        0.085
+      ]
+    },
+    "database": {
+      "tabs": 1500,
+      "req_s": 256.7,
+      "p95_ms": 46.6,
+      "p99_ms": 97.3,
+      "errors": {},
+      "commits_s": 2269,
+      "row_writes_s": 675,
+      "read_blocks": 58989,
+      "buffer_hit_pct": 99.8732,
+      "wal_mib_s": 1.026,
+      "temp_bytes": 5726208,
+      "deadlocks": 0,
+      "max_connections": 36,
+      "max_active": 7,
+      "lock_samples": 0,
+      "pool_samples": 17,
+      "pool_waits": 84931,
+      "mean_wait_ms": 1.467,
+      "max_db_mib": 1193,
+      "mean_db_cores": 1.352,
+      "sql_ms_including_ramp": 274094
+    },
+    "slowest_by_p95": [
+      {
+        "route": "GET /api/learning/overview",
+        "count": 377,
+        "p95_ms": 174.5
+      },
+      {
+        "route": "GET /api/workspaces",
+        "count": 134,
+        "p95_ms": 72.02
+      },
+      {
+        "route": "POST /api/workspaces/{id}/materials",
+        "count": 287,
+        "p95_ms": 63.99
+      },
+      {
+        "route": "GET /api/learning/continue",
+        "count": 134,
+        "p95_ms": 62.73
+      },
+      {
+        "route": "GET /api/materials/{id}",
+        "count": 1564,
+        "p95_ms": 61.35
+      },
+      {
+        "route": "GET /api/workspaces/{id}",
+        "count": 1191,
+        "p95_ms": 60.57
+      }
+    ],
+    "live": {
+      "host": {
+        "busy_pct": 64.14,
+        "available_min_mib": 5229,
+        "swap_in_out_pages": [
+          0,
+          0
+        ],
+        "memory_full_stall_us": 1012,
+        "rooms_peak": 1002.0,
+        "connections_peak": 1110.0,
+        "collab_rss_peak_mib": 134.0,
+        "refusals_24h": 0.0,
+        "store_failures_total": 0.0
+      },
+      "peer": {
+        "continuous": false,
+        "active": 0,
+        "joins": 5341,
+        "edits": 9996,
+        "acked": 9996,
+        "errors": 0,
+        "completed": 4790,
+        "writeAttempts": 1666,
+        "completedWrites": 1666,
+        "observerAttempts": 551,
+        "observed": 3306,
+        "errorsByReason": {},
+        "joinedByKind": {
+          "canvas": 665,
+          "note": 2796,
+          "quiz": 939,
+          "flashcards": 941
+        },
+        "joinMs": {
+          "count": 5341,
+          "p50": 41,
+          "p95": 71,
+          "p99": 86,
+          "max": 161
+        },
+        "ackMs": {
+          "count": 9996,
+          "p50": 44,
+          "p95": 71,
+          "p99": 73,
+          "max": 105
+        },
+        "peerMs": {
+          "count": 3306,
+          "p50": 45,
+          "p95": 54,
+          "p99": 63,
+          "max": 96
+        },
+        "ink": {
+          "writeAttempts": 665,
+          "completedWrites": 665,
+          "edits": 3990,
+          "acked": 3990,
+          "ackMs": {
+            "count": 3990,
+            "p50": 44,
+            "p95": 71,
+            "p99": 73,
+            "max": 88
+          }
+        }
+      },
+      "saved_once": 1666,
+      "markers": 1666,
+      "failed_visits": 0,
+      "ink_verified": true
+    },
+    "ink": {
+      "visits": 665,
+      "saved": 3990
+    }
+  },
+  "idle_probes": {
+    "custom_learning": {
+      "planning_ms": 0.75,
+      "execution_ms": 27.797,
+      "scans": [
+        [
+          "workspaces",
+          6037,
+          1,
+          0
+        ],
+        [
+          "users",
+          3001,
+          1,
+          0
+        ]
+      ]
+    },
+    "custom_candidate": {
+      "planning_ms": 0.985,
+      "execution_ms": 0.233,
+      "scans": []
+    },
+    "custom_files": {
+      "planning_ms": 7.762,
+      "execution_ms": 18.778,
+      "scans": [
+        [
+          "files",
+          6,
+          1,
+          6469
+        ],
+        [
+          "workspaces",
+          6037,
+          1,
+          0
+        ],
+        [
+          "workspaces",
+          6037,
+          1,
+          0
+        ],
+        [
+          "users",
+          3001,
+          1,
+          0
+        ],
+        [
+          "workspaces",
+          6037,
+          1,
+          0
+        ],
+        [
+          "users",
+          3001,
+          1,
+          0
+        ],
+        [
+          "workspaces",
+          6037,
+          1,
+          0
+        ],
+        [
+          "users",
+          3001,
+          1,
+          0
+        ]
+      ]
+    },
+    "custom_fast": {
+      "planning_ms": 6.725,
+      "execution_ms": 1.143,
+      "scans": []
+    },
+    "generic_learning": {
+      "planning_ms": 0.015,
+      "execution_ms": 29.723,
+      "scans": [
+        [
+          "workspaces",
+          6037,
+          1,
+          0
+        ],
+        [
+          "users",
+          3001,
+          1,
+          0
+        ]
+      ]
+    },
+    "generic_candidate": {
+      "planning_ms": 0.025,
+      "execution_ms": 0.244,
+      "scans": []
+    },
+    "generic_files": {
+      "planning_ms": 0.053,
+      "execution_ms": 17.888,
+      "scans": [
+        [
+          "files",
+          6,
+          1,
+          6469
+        ],
+        [
+          "workspaces",
+          6037,
+          1,
+          0
+        ],
+        [
+          "workspaces",
+          6037,
+          1,
+          0
+        ],
+        [
+          "users",
+          3001,
+          1,
+          0
+        ],
+        [
+          "workspaces",
+          6037,
+          1,
+          0
+        ],
+        [
+          "users",
+          3001,
+          1,
+          0
+        ],
+        [
+          "workspaces",
+          6037,
+          1,
+          0
+        ],
+        [
+          "users",
+          3001,
+          1,
+          0
+        ]
+      ]
+    },
+    "generic_fast": {
+      "planning_ms": 0.056,
+      "execution_ms": 1.253,
+      "scans": []
+    }
+  }
+}

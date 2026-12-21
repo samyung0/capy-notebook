@@ -1,3 +1,4 @@
+import { createPlateEditor } from 'platejs/react';
 import { describe, expect, it, vi } from 'vitest';
 import { blockIssues } from '@/features/questions/issues';
 import type { NoteBlockDialogsApi } from './blocks/dialogContext';
@@ -7,6 +8,7 @@ import {
   EDITOR_COMMANDS,
   insertInlineEquation,
 } from './editorCommands';
+import { EquationPlugin } from './equationPlugins';
 import { COLUMN_LAYOUTS } from './richBlockConfig';
 
 describe('editor insertion command catalog', () => {
@@ -24,6 +26,36 @@ describe('editor insertion command catalog', () => {
     selection: null,
     tf: { focus: vi.fn(), insertNodes: vi.fn() },
   });
+
+  it.each([
+    ['in a list item', 'a', [{ text: 'a' }]],
+    ['in an empty item, keeping it as its marker', '', [{ text: '' }]],
+  ])(
+    'puts a block formula after the caret %s, at its indent',
+    (_, text, children) => {
+      const target = createPlateEditor({
+        plugins: [EquationPlugin],
+        value: [
+          { children: [{ text }], indent: 2, listStyleType: 'disc', type: 'p' },
+        ],
+      });
+      target.tf.focus = vi.fn();
+      target.tf.select({ offset: text.length, path: [0, 0] });
+      EDITOR_COMMANDS.find((item) => item.id === 'equation')!.run(
+        target,
+        dialogs()
+      );
+      expect(target.children).toEqual([
+        { children, indent: 2, listStyleType: 'disc', type: 'p' },
+        {
+          children: [{ text: '' }],
+          indent: 2,
+          texExpression: '',
+          type: 'equation',
+        },
+      ]);
+    }
+  );
 
   it.each(['chart', 'graph'])(
     'inserts a %s at once and opens its live dialog on it',

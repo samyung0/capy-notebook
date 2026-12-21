@@ -93,17 +93,17 @@ def _space(workspace_id: str | None, pin: dict[str, Any] | None) -> dict[str, An
     return {} if workspace_id else {"pin": pin}
 
 
-async def _embed_literals(texts: list[str], spec: ModelConfig) -> list[str]:
-    """Keep just one provider batch of Python floats alongside the SQL literals."""
-    literals = []
+async def _embed_vectors(texts: list[str], spec: ModelConfig) -> list[store.HalfVector]:
+    """Keep just one provider batch of floats alongside the packed vectors."""
+    packed = []
     for start in range(0, len(texts), cfg.embedding_batch):
         batch = texts[start : start + cfg.embedding_batch]
         vectors = await models.embed(batch, spec=spec)
         if len(vectors) != len(batch):
             raise RuntimeError("embedding response count differs from input count")
-        literals.extend(store.vector_literal(v) for v in vectors)
+        packed.extend(store.pack_vector(v) for v in vectors)
         del vectors
-    return literals
+    return packed
 
 
 async def index_file(
@@ -163,7 +163,7 @@ async def index_file(
         inputs=indexed,
     )
     missing = list(dict.fromkeys(text for text in indexed if text not in reusable))
-    reusable.update(zip(missing, await _embed_literals(missing, spec), strict=True))
+    reusable.update(zip(missing, await _embed_vectors(missing, spec), strict=True))
     if on_progress:
         on_progress(70)
 
@@ -326,7 +326,7 @@ async def index_material(
         else {}
     )
     missing = list(dict.fromkeys(text for text in indexed if text not in reusable))
-    reusable.update(zip(missing, await _embed_literals(missing, spec), strict=True))
+    reusable.update(zip(missing, await _embed_vectors(missing, spec), strict=True))
     regions = note_block_regions(chunks, blocks)
     rows = [
         {
@@ -384,7 +384,7 @@ async def embed_copied_chunks(
     if not chunks:
         return {"chunks": 0, "reembedded": True}
     texts = [str(row["indexed_text"] or row["text"]) for row in chunks]
-    vectors = await _embed_literals(texts, embedding_spec())
+    vectors = await _embed_vectors(texts, embedding_spec())
     rows = []
     for row, text, vector in zip(chunks, texts, vectors):
         rows.append(

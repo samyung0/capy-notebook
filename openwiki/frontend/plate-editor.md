@@ -1346,20 +1346,81 @@ and display equations use MathLive: the formula being edited is its field, every
 ### Pasting formulas
 
 Notes, question text, long answers and Canvas share `materials/formulaClipboard.ts`.
-Read one source per rendered expression (MathJax’s `data-latex`, KaTeX’s TeX
-annotation or Capy’s `data-tex`). Ignore the repeated visual and accessibility
-layers. A MathJax display flag, block MathML or KaTeX display wrapper marks
-a display. For plain TeX, `$…$` and `\(…\)` are inline, `$$…$$` and `\[…\]`
-are displays. A copy of glyphs without source cannot reliably reconstruct
-the formula. The clipboard reader expands repeated array columns such as
-`*{20}{r}` for MathLive and KaTeX.
+A paste holding formulas keeps everything a paste without them keeps (images
+upload or become links, links, marks, headings, lists, tables, paragraphs,
+table cells), with each formula read in place as editable math (Epo
+2026-12-20). Pasted HTML goes to the editor's own HTML reader:
+`formulaDocument` first replaces each rendered expression with
+`<data data-formula="inline|display" value="TeX">`, reading one source per
+expression (MathJax 3/4's `data-latex`, MathJax 2's `math/tex` script, whose
+rendered frame and preview it drops, KaTeX's TeX annotation, a MathML
+`alttext` or Capy's `data-tex`) and ignoring the repeated visual and
+accessibility layers. MediaWiki keeps a formula's MathML beside a picture
+of it (`.mwe-math-element`, both copied by Firefox): once its TeX is read
+the whole wrapper becomes the formula, so the picture is not pasted too.
+A MathJax display flag, block MathML, KaTeX's display
+wrapper, MathJax 2's `mode=display` or `data-display` marks a display.
+Chrome and Safari copy no `<script>` and probably no hidden KaTeX
+annotation, so there MathJax 2 and KaTeX copies may hold no TeX; such a
+copy pastes as before. A copy of glyphs without source cannot reliably
+reconstruct the formula. The reader expands repeated array columns such as
+`*{20}{r}` for MathLive and KaTeX. A formula whose TeX is longer than a
+typed one may be on a canvas or in a graph (`QUESTION_GRAPH_LATEX_MAX`, the
+board catalog's `LATEX_MAX`, 2,000 UTF-16 units) stays its TeX as text with
+its `$`/`$$` delimiters.
 
-`notes/formulaPaste.ts` inserts the existing Plate equation nodes. A long
-answer or marking point takes a display as editable inline math. An open
-MathLive field accepts a single pasted expression at the selection. A
-Canvas note uses BlockSuite’s inline LaTeX runs and a separate paragraph
-for each display (`blocksuite/boardMathPaste.ts`). Canvas snapshots retain
-their native paste path. No document format or typing shortcut changes.
+In notes and question editors `notes/formulaPaste.ts` hooks Plate's HTML
+parser: its `transformData` marks the formulas, its deserializer turns each
+`<data data-formula>` into the existing equation or inline equation node, so
+the rest takes Plate's normal path, the pasted-image upload included. Plate
+reads a display inside a pasted paragraph as a block inside it; the plugin's
+`transformFragment` cuts the paragraph around each display, the parts
+keeping the paragraph's props. A cut list item keeps its marker on its first
+text only; the formula and the text after it keep the item's indent (the
+indent plugin takes `equation` for this), and Plate's indent list numbers an
+item from the last one at its indent, stepping over indented blocks, so the
+list and its numbering continue. An item that opens with a display keeps its
+marker on an empty line before it. The text beside a display starts and ends
+without a space in every block that holds it, the fragment root included (a
+copy of a paragraph's inside has no `<p>`), and whitespace alone between two
+displays, or after one in a cut paragraph, leaves no paragraph, Epo
+2026-12-20, "Fix after landing". A display formula holds indent only, never
+list props: the toolbar's and the commands' list toggle (`toggleNoteList` in
+`notes/editorTransforms.ts`) leaves a selected formula as it is, and a
+ranged toggle passes over formulas, which are no list targets. A paste
+holding a display at an indented block gives its top-level blocks that
+block's indent (`indentPaste`); into an empty list item its leading text or
+picture takes the item's marker, a leading formula or embed follows the
+item, kept as an empty marker line, and a pasted list keeps its own markers.
+It applies also when the caret is on a selected formula or picture
+(`VoidBlockPastePlugin` runs inside the formula paste); a display put in
+with `$$` then Enter or the Equation command takes the block's indent, and
+in an empty list item keeps the item as an empty marker line before it
+(`displayAfterEmptyItem` in `notes/equationPlugins.ts`), so a list goes on
+past it. Markdown pasted as text keeps a display that opens a list item in
+the item (`LIST_MARKER`), as Import does (Epo 2026-12-20). A picture or any
+other block inside a pasted paragraph stays as Plate reads it, and a paste
+holding no display keeps Plate's fragment untouched (Epo 2026-12-20,
+"Formulas only"). A long answer or marking point takes a display as editable
+inline math, a copied display (a native fragment) as inline math on its own
+line. Only a plain-text paste (no HTML) reads TeX delimiters: `$…$` and
+`\(…\)` are inline, `$$…$$` and `\[…\]` displays, and a price or an escaped
+`\$` stays text. Text and formulas pasted in a note go through the Markdown
+reader with the text's own `$` escaped, so `costs $5. Solve \(x^2=4\).`
+keeps `$5.` as text. An open MathLive field accepts a single pasted
+expression at the selection.
+
+On Canvas (`blocksuite/boardMathPaste.ts`) a board note holds inline LaTeX
+runs. A caret in a note keeps BlockSuite's own HTML paste (images, links,
+marks, lists): the board's clipboard marks the formulas and puts a line
+break on each side of a display that has text beside it, so BlockSuite
+splits its paragraph there, and `formulaDelta` reads each marker as an
+inline LaTeX run (a store extension in `drawingBoard.ts`: the clipboard's
+adapters read the store's matchers, not the editor's). A paste onto the canvas itself makes a text note, as
+BlockSuite does of any HTML there (only its text), now with the formulas
+as LaTeX runs and each display in its own paragraph; a plain-text paste
+does the same. Canvas snapshots retain their native paste path. No document
+format or typing shortcut changes.
 
 ### Picking an existing quiz, set or film
 
@@ -1491,67 +1552,80 @@ at the selection does; otherwise it goes after the last of those lines and
 deletes nothing, so text typed into them while the file was read stays. It
 takes the caret only if the caret has not moved.
 
-Every markdown import (a paste of text, the toolbar's Import, an agent's note)
-runs the same rules (`noteMarkdownPlugin`, `markdown.ts`). An agent's note
-runs them in the collaboration service, ported to Rust (Epo 2026-12-11,
-`collaboration-rs/crates/notes/src/markdown.rs`; no V8 since): markdown-rs
-parses (its mdast is remark's, with GFM and math, without MDX; vendored with
-linear-time parsing and fixes, `collaboration-rs/vendor/markdown-rs/README.md`),
-and Plate's deserializer rules, these and `convertAgentMarkdown`'s steps are
-ported. Each conversion runs in a child process of the service's binary
+Every markdown import (a paste of text, the toolbar's Import, an agent's
+note) runs the same rules (`noteMarkdownPlugin`, `markdown.ts`). Plate's
+list rule is ported (`listItems`): an item that opens with display math
+keeps its marker on an empty line and the formula after it at the item's
+indent, and a nested list as the item's first block that opens so gives one
+marker. The Markdown download (`export/render.ts`) writes a display, or an
+indented paragraph with no marker, inside the open list item above it: the
+item one level up first (Import reads an item's later blocks one level in,
+in line with the item's text), else the item at its own level; a display
+that opens an empty item goes on the marker's next line. Import keeps them
+in the list, and the note stays the same after its first download (Epo
+2026-12-20). An indented paragraph right after an empty item, and indented
+headings, quotes and pictures, still download at column 0, outside the list;
+text that would read as a list marker is escaped after its number (`1\. n`),
+so Import returns it unchanged. A display formula holds indent only: the
+note kit's `ListPropsCleanupPlugin` drops any list props one gets. An
+agent's note runs them in the collaboration service, ported to Rust (Epo
+2026-12-11, `collaboration-rs/crates/notes/src/markdown.rs`; no V8 since):
+markdown-rs parses (its mdast is remark's, with GFM and math, without MDX;
+vendored with linear-time parsing and fixes,
+`collaboration-rs/vendor/markdown-rs/README.md`), and Plate's deserializer
+rules, these and `convertAgentMarkdown`'s steps are ported. Each conversion
+runs in a child process of the service's binary
 (`crates/server/src/markdown.rs`), one for all of an edit's markdown
 commands, each answered or refused on its own (Epo 2026-12-11), at most
 `COLLABORATION_MARKDOWN_PROCESSES` at once, killed at its deadline or when
 its request goes, its data capped on Linux and at nice 19, below the rooms,
 inside the Office engines' sandbox (no network, no file but its own `/proc`
 entries, no new process), with none of the service's environment but the
-allocator's tuning; a child that cannot apply its limits or sandbox
-converts nothing, and a crash, stall or blow-up fails only that edit, as a
-refusal ("Could not edit the document: markdown conversion failed;
-nothing was changed", Epo 2026-12-11): converting saves nothing, so the
-outcome is never unknown. A command's markdown past 1 MiB is refused
-before it waits (each command's limit; the child's cap guards an edit's
-total, Epo 2026-12-11). One that finds no free child within 5 s gets
-memory admission's busy refusal (503 `collaboration_busy`;
-todo-collab-memory.md)
-and nothing is applied; once started it has its full 10 s, so "stopped
-after 10 s" always means the markdown itself (Epo 2026-12-11).
-A parity corpus holds the port to the browser's import
-(`crates/notes/fixtures/markdown`: synthetic sources of every node, mark,
-fence, URL rule and emoji, hostile ones, and frozen repository pages);
-`pnpm run gen:markdown-parity` rewrites its answers and remark-emoji's
-shortcode table (`emoji_names.rs`), `markdownParity.test.ts` fails when they
-are stale and `crates/notes/tests/markdown.rs` when the port differs, so a
-change to Plate, remark or these rules is made on both sides. Only errors
-worded by another parser differ (YAML, `JSON.parse`, zod), a tab after `>`
-stays in the quote's text (the vendor README lists the junk-input edges
-left), and the port refuses some sources the browser takes: the
+allocator's tuning; a child that cannot apply its limits or sandbox converts
+nothing, and a crash, stall or blow-up fails only that edit, as a refusal
+("Could not edit the document: markdown conversion failed; nothing was
+changed", Epo 2026-12-11): converting saves nothing, so the outcome is never
+unknown. A command's markdown past 1 MiB is refused before it waits (each
+command's limit; the child's cap guards an edit's total, Epo 2026-12-11).
+One that finds no free child within 5 s gets memory admission's busy refusal
+(503 `collaboration_busy`; todo-collab-memory.md) and nothing is applied;
+once started it has its full 10 s, so "stopped after 10 s" always means the
+markdown itself (Epo 2026-12-11). A parity corpus holds the port to the
+browser's import (`crates/notes/fixtures/markdown`: synthetic sources of
+every node, mark, fence, URL rule and emoji, hostile ones, and frozen
+repository pages); `pnpm run gen:markdown-parity` rewrites its answers and
+remark-emoji's shortcode table (`emoji_names.rs`), `markdownParity.test.ts`
+fails when they are stale and `crates/notes/tests/markdown.rs` when the port
+differs, so a change to Plate, remark or these rules is made on both sides.
+Only errors worded by another parser differ (YAML, `JSON.parse`, zod), a tab
+after `>` stays in the quote's text (the vendor README lists the junk-input
+edges left), and the port refuses some sources the browser takes: the
 pre-scan's (`prescan.rs`) upper-bound counts, taken on every line, code
-included (more than 32 lists, quotes or footnotes nested on a line,
-10,000 list items and footnotes), a parsed tree nesting past 128 (before
-the rules recurse through it), and more inline nodes than a note holds
-(before the document is built). The pre-scan's node count takes each table
-row with every cell it holds, pipes or not. The parse is linear in time;
-its memory, set by markdown-rs's 32-byte events, is 1–15 MiB for real pages
-and 180–395 MiB for the worst 1 MiB sources inside those bounds, which the
-child's 32 MiB cap refuses with "markdown conversion stopped at the 32 MiB
-memory limit; send the markdown in smaller parts" (Epo 2026-12-11: 15
-children at 32 MiB, 10 s; todo-markdown-rust.md). The cap also refuses about
-1 MiB of short-line text in one block, which the browser converts to a note
-of one or two nodes: a paragraph of 25–35 columns a line (45–60 columns
-need 28–30 MiB), a quote of 25–50 (55 needs exactly 32 MiB), a list item of
-25–35 (45 needs 31 MiB); the cost follows lines, not bytes (a 727 KB
-paragraph of 40,000 vocabulary lines needs 27 MiB). Such text is rare (a
-pasted poem, word list or log in one block), and the refusal asks for
-smaller parts. Footnotes become
-text, as no block draws them (Epo 2026-10-14): a reference `[^1]` is its label
-in superscript where it stood, and a definition `[^1]: …` its paragraphs, the
-first led by the same superscript label. A ```` ```flashcards ```` fence carries
-fronts and backs only: a card `image` or `backImage` in one names another
-document's asset, which nothing can upload, so it is dropped, as an image
-without an asset of this document becomes an upload or a link everywhere
-else; a card's film is dropped too. Card visuals travel by copying the set's
-block, which copies the set with its pictures and keeps its film links.
+included (more than 32 lists, quotes or footnotes nested on a line, 10,000
+list items and footnotes), a parsed tree nesting past 128 (before the rules
+recurse through it), and more inline nodes than a note holds (before the
+document is built). The pre-scan's node count takes each table row with
+every cell it holds, pipes or not. The parse is linear in time; its memory,
+set by markdown-rs's 32-byte events, is 1–15 MiB for real pages and 180–395
+MiB for the worst 1 MiB sources inside those bounds, which the child's 32
+MiB cap refuses with "markdown conversion stopped at the 32 MiB memory
+limit; send the markdown in smaller parts" (Epo 2026-12-11: 15 children at
+32 MiB, 10 s; todo-markdown-rust.md). The cap also refuses about 1 MiB of
+short-line text in one block, which the browser converts to a note of one or
+two nodes: a paragraph of 25–35 columns a line (45–60 columns need 28–30
+MiB), a quote of 25–50 (55 needs exactly 32 MiB), a list item of 25–35 (45
+needs 31 MiB); the cost follows lines, not bytes (a 727 KB paragraph of
+40,000 vocabulary lines needs 27 MiB). Such text is rare (a pasted poem,
+word list or log in one block), and the refusal asks for smaller parts.
+Footnotes become text, as no block draws them (Epo 2026-10-14): a reference
+`[^1]` is its label in superscript where it stood, and a definition `[^1]:
+…` its paragraphs, the first led by the same superscript label. A ````
+```flashcards ```` fence carries fronts and backs only: a card `image` or
+`backImage` in one names another document's asset, which nothing can upload,
+so it is dropped, as an image without an asset of this document becomes an
+upload or a link everywhere else; a card's film is dropped too. Card visuals
+travel by copying the set's block, which copies the set with its pictures
+and keeps its film links.
 
 ## Readable note exports
 
@@ -5923,12 +5997,18 @@ before React replaces the editor with its preview.
 MathLive 0.110 does not perform that cleanup itself; leaving it open makes the
 next field's menu call `showPopover()` on a disconnected element.
 The MathLive 0.111.1 pnpm patch backports [#3175](https://github.com/arnog/mathlive/pull/3175).
-An `array` inside visible `\left` and `\right` delimiters centers on the math axis.
-A bare inline array keeps its first row on the text baseline. The patch supplies
-the rule for the development module. Vite applies that same rule to the minified
-browser and share bundles at build time (`vite-mathlive.ts`). Remove the patch,
-the transform and the local SSR `noExternal` entry together when upgrading to
-a release that includes the fix.
+An `array` inside a `\left…\right` (or `\mleft…\mright`) pair with at least one
+visible delimiter centers on the math axis, so `\left\{…\right.` does too; one
+between plain or `\Bigl(` parentheses does not. A bare inline array keeps its
+first row on the text baseline. The patch supplies the rule for the development
+module. Vite's `mathlive` plugin (`vite-mathlive.ts`) applies that same rule to
+the minified browser and server bundles, in builds, in dev share pages and in
+Vitest (the `ssr.noExternal: ['mathlive']` entry in `vite.config.ts` sends the
+server module through it), and its `generateBundle` fails the app's and the site
+Worker's build when an output file still holds the unpatched rule (Epo
+2026-12-20). Remove the patch, the transform, the check and that
+`ssr.noExternal` entry together when upgrading to a release that includes the
+fix.
 
 The formula being edited is a MathLive field (MathField). Every other one
 (note equations in the editor and View, question and quiz views, question-editor

@@ -12,11 +12,14 @@ import json
 import logging
 import re
 import secrets
+import struct
 import time
 from collections.abc import Iterable
 from datetime import datetime
 from typing import Any
 
+from psycopg.adapt import Dumper
+from psycopg.pq import Format
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
@@ -87,6 +90,24 @@ def vector_literal(values: list[float]) -> str:
     return "[" + ",".join(f"{v:.6g}" for v in values) + "]"
 
 
+class HalfVector(bytes):
+    """A pgvector halfvec parameter, distinct from ordinary bytea."""
+
+
+def pack_vector(values: list[float]) -> HalfVector:
+    # Network order: dimension, reserved zero, then IEEE binary16 coordinates.
+    return HalfVector(struct.pack(f"!HH{len(values)}e", len(values), 0, *values))
+
+
+class HalfVectorDumper(Dumper):
+    # Leave the type OID unspecified. The explicit ::halfvec cast resolves it
+    # in this database, without an extra lookup on each connection.
+    format = Format.BINARY
+
+    def dump(self, value: HalfVector) -> bytes:
+        return value
+
+
 # Per pin, not per width. rag_chunk_vectors_2560 is the historical name for
 # qwen-embed v1. A later model, including another 2560-d one, gets its own
 # table and a new entry here.
@@ -145,14 +166,14 @@ async def workspace_embedding_pin(workspace_id: str) -> dict[str, Any]:
 
 async def existing_file_vectors(
     *, workspace_id: str | None, file_id: str, spec, inputs: list[str]
-) -> dict[str, str]:
+) -> dict[str, HalfVector]:
     """Reuse only exact embedding input in this file's immutable model space."""
     table = vector_table(spec.provider_slug, spec.model_slug, spec.version)
     db = await pool()
     async with db.connection() as conn:
         cur = await conn.execute(
             f"""
-            SELECT c.indexed_text, v.embedding::text AS embedding
+            SELECT c.indexed_text, halfvec_send(v.embedding) AS embedding
             FROM rag_file_contents fc
             JOIN rag_contents rc ON rc.id = fc.content_id AND rc.status = 'ready'
             JOIN rag_chunks c ON c.content_id = rc.id
@@ -170,13 +191,17 @@ async def existing_file_vectors(
                 spec.version,
                 inputs,
             ),
+            binary=True,
         )
-        return {row["indexed_text"]: row["embedding"] for row in await cur.fetchall()}
+        return {
+            row["indexed_text"]: HalfVector(row["embedding"])
+            for row in await cur.fetchall()
+        }
 
 
 async def existing_content_vectors(
     *, workspace_id: str, content_id: str, spec, inputs: list[str]
-) -> dict[str, str]:
+) -> dict[str, HalfVector]:
     """Reuse exact embedding input from one ready content row: a note's
     previous index, read before the alias moves and the orphan trigger drops it."""
     table = vector_table(spec.provider_slug, spec.model_slug, spec.version)
@@ -184,7 +209,7 @@ async def existing_content_vectors(
     async with db.connection() as conn:
         cur = await conn.execute(
             f"""
-            SELECT c.indexed_text, v.embedding::text AS embedding
+            SELECT c.indexed_text, halfvec_send(v.embedding) AS embedding
             FROM rag_contents rc
             JOIN rag_chunks c ON c.content_id = rc.id
             JOIN {table} v ON v.chunk_id = c.id
@@ -201,8 +226,12 @@ async def existing_content_vectors(
                 spec.version,
                 inputs,
             ),
+            binary=True,
         )
-        return {row["indexed_text"]: row["embedding"] for row in await cur.fetchall()}
+        return {
+            row["indexed_text"]: HalfVector(row["embedding"])
+            for row in await cur.fetchall()
+        }
 
 
 async def attach_material_content(
@@ -1038,6 +1067,7 @@ async def replace_content_chunks(
                     for row in rows
                 ),
             )
+            cursor.adapters.register_dumper(HalfVector, HalfVectorDumper)
             # A vector of the wrong width is rejected by the column type, which
             # is the point of splitting these tables: a same-width model from a
             # different space is not detectable here, and is prevented instead by
