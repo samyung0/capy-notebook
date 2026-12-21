@@ -173,7 +173,7 @@ function QuizEditorBody({
   );
   const after = openIndex < 0 ? questions.length - 1 : openIndex;
   const calculated = (existing?: Question) => {
-    const example = calculate(garden).apply(existing ?? blankQuestion());
+    const example = calculate(garden()).apply(existing ?? blankQuestion());
     if (existing) write(example);
     else place(example, after);
   };

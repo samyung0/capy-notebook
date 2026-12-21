@@ -1,10 +1,11 @@
+import { zodResolver } from '@hookform/resolvers/zod';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Controller, useFieldArray, useForm, useWatch } from 'react-hook-form';
 import { Button } from '@/components/ui/Button';
 
 import { Icon } from '@/components/ui/Icon';
-import { Input } from '@/components/ui/Input';
+import { Input, InputError } from '@/components/ui/Input';
 import {
   Popover,
   PopoverContent,
@@ -24,7 +25,7 @@ import { TextView } from '@/features/questions/TextView';
 import type { Question } from '@/features/questions/types';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
-import { calculate, readForm, variable } from './calculation';
+import { calculate, formulaDraft, readForm, variable } from './calculation';
 
 function FormulaInput({
   label,
@@ -132,9 +133,12 @@ export function CalculatedFields({
 }) {
   const [index, select] = useState(0);
   const [defaults] = useState(() => readForm(raw));
-  const { register, control, setValue, reset } = useForm({
+  const { register, control, setValue, reset, formState } = useForm({
     defaultValues: defaults,
+    mode: 'onChange',
+    resolver: zodResolver(formulaDraft),
   });
+  const { errors } = formState;
   const variables = useFieldArray({ control, name: 'variables' });
   const choices = useFieldArray({ control, name: 'choices' });
   const fields = useWatch({ control }) as typeof defaults;
@@ -232,6 +236,7 @@ export function CalculatedFields({
           </div>
           {variables.fields.map((v, i) => {
             const kind = fields.variables[i]?.kind;
+            const failed = errors.variables?.[i];
             return (
               <div
                 className="grid min-w-0 @min-[36rem]:grid-cols-[4rem_7.5rem_minmax(0,1fr)_auto] grid-cols-[3rem_minmax(0,1fr)_auto] items-center gap-2"
@@ -246,6 +251,7 @@ export function CalculatedFields({
                   placeholder={m.calc_name()}
                   wrapperClassName="px-1"
                   {...register(`variables.${i}.name`)}
+                  aria-invalid={Boolean(failed?.name)}
                 />
                 <Controller
                   control={control}
@@ -279,6 +285,7 @@ export function CalculatedFields({
                         ][j];
                         return (
                           <Input
+                            aria-invalid={Boolean(failed?.[key])}
                             aria-label={label}
                             inputMode="decimal"
                             key={key}
@@ -291,6 +298,7 @@ export function CalculatedFields({
                     </div>
                   ) : kind === 'list' ? (
                     <Input
+                      aria-invalid={Boolean(failed?.values)}
                       aria-label={m.calc_list_hint()}
                       placeholder={m.calc_list_hint()}
                       {...register(`variables.${i}.values`)}
@@ -317,6 +325,16 @@ export function CalculatedFields({
                 >
                   <Icon name="x" />
                 </ToolbarButton>
+                <InputError
+                  className="col-span-full"
+                  errors={[
+                    failed?.name,
+                    failed?.start,
+                    failed?.end,
+                    failed?.step,
+                    failed?.values,
+                  ].filter(Boolean)}
+                />
               </div>
             );
           })}
@@ -338,6 +356,7 @@ export function CalculatedFields({
             />
             <div className="grid grid-cols-[1fr_auto_auto] items-center gap-2">
               <Input
+                aria-invalid={Boolean(errors.tolerance)}
                 aria-label={m.calc_tolerance()}
                 inputMode="decimal"
                 startText="±"
@@ -357,6 +376,7 @@ export function CalculatedFields({
                 </Button>
               ))}
             </div>
+            <InputError errors={[errors.tolerance]} />
           </div>
         ) : (
           <fieldset className="grid min-w-0 gap-2">

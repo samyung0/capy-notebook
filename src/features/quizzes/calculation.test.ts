@@ -3,8 +3,10 @@ import { expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { blankQuestion } from '@/features/questions/types';
 import { validateQuestion } from '@/features/questions/validation';
+import { m } from '@/i18n';
 import {
   calculate,
+  formulaDraft,
   garden,
   mockVariant,
   readForm,
@@ -13,7 +15,7 @@ import {
 import { readLearnerQuestions, readQuestions, seedQuiz } from './liveQuiz';
 
 it('skips the ambiguous 6 by 3 garden and keeps one version throughout a try', () => {
-  const { rows, total, apply } = calculate(garden);
+  const { rows, total, apply } = calculate(garden());
   expect(total).toBe(21);
   expect(rows).toHaveLength(20);
   const q = apply(blankQuestion());
@@ -28,7 +30,7 @@ it('skips the ambiguous 6 by 3 garden and keeps one version throughout a try', (
 it('keeps calculations in the editor key and round trips the generated question', () => {
   const content = new Y.Doc(),
     keys = new Y.Doc();
-  const q = calculate(garden).apply(blankQuestion());
+  const q = calculate(garden()).apply(blankQuestion());
   seedQuiz(content, keys, [q]);
   const [saved] = readQuestions(content, keys);
   expect(validateQuestion(saved)).toEqual(q);
@@ -41,7 +43,7 @@ it('keeps calculations in the editor key and round trips the generated question'
 });
 it('calculates roots, powers, decimals, lists, percentage tolerance and rounded explanations', () => {
   const form = {
-    ...garden,
+    ...garden(),
     answer: 'z',
     numeric: true,
     percent: true,
@@ -70,20 +72,20 @@ it('refuses excessive, invalid or indistinguishable pools', () => {
   for (const answer of ['window.alert(1)', 'x/0', 'unknown', 'w*h', 'w+'])
     expect(() =>
       calculate({
-        ...garden,
-        choices: [{ formula: answer }, ...garden.choices.slice(1)],
+        ...garden(),
+        choices: [{ formula: answer }, ...garden().choices.slice(1)],
       })
     ).toThrow();
   expect(() =>
     calculate({
-      ...garden,
+      ...garden(),
       variables: [
         variable('w', 'range', '1', '1000'),
-        ...garden.variables.slice(1),
+        ...garden().variables.slice(1),
       ],
     })
   ).toThrow();
-  expect(() => calculate({ ...garden, prompt: 'Only {w}' })).toThrow();
+  expect(() => calculate({ ...garden(), prompt: 'Only {w}' })).toThrow();
 });
 // Go and the editor pick and print the same examples (Epo 2026-12-21): the
 // fixture is read by server/internal/questions/calculation_test.go too.
@@ -133,4 +135,30 @@ it('picks and prints the shared examples as Go does', () => {
     });
     expect(mockVariant(q, examples.length)).toEqual(mockVariant(q, 0));
   }
+});
+
+it('marks the typed field that is wrong', () => {
+  const { error } = formulaDraft.safeParse({
+    ...garden(),
+    numeric: true,
+    tolerance: '-1',
+    variables: [
+      variable('w', 'range', '6', '2'),
+      variable('w', 'list', '1, x'),
+      variable('sqrt', 'range', '1', '3', '0'),
+      variable('2h', 'formula', 'w'),
+    ],
+  });
+  expect(
+    error?.issues.map(({ message, path }) => [path.join('.'), message])
+  ).toEqual([
+    ['variables.0.end', m.calc_range_error()],
+    ['variables.1.name', m.calc_name_taken()],
+    ['variables.1.values', m.calc_list_error()],
+    ['variables.2.name', m.calc_name_reserved({ name: 'sqrt' })],
+    ['variables.2.step', m.calc_step_error()],
+    ['variables.3.name', m.calc_name_error()],
+    ['tolerance', m.calc_tolerance_error()],
+  ]);
+  expect(formulaDraft.safeParse(garden()).success).toBe(true);
 });

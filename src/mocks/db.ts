@@ -3653,9 +3653,9 @@ seedQuizzes.push({
   name: 'Geometry · Calculated questions',
   privacy: 'private',
   questions: [
-    garden,
+    garden(),
     {
-      ...garden,
+      ...garden(),
       answer: 'c',
       numeric: true,
       prompt:

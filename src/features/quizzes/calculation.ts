@@ -1,5 +1,7 @@
+import { z } from 'zod';
 import { QUESTION_TEXT_MAX } from '@/api/limits.generated';
 import type { Question, QuestionPart } from '@/features/questions/types';
+import { m } from '@/i18n';
 
 // The key holds bounded lists and postfix arithmetic. Neither runtime executes author code.
 type Variable = { name: string; values?: number[]; expr?: string[] };
@@ -29,38 +31,91 @@ export function variable(
     values: kind === 'list' ? value : '',
   };
 }
-export type FormulaForm = {
-  prompt: string;
-  solution: string;
-  variables: ReturnType<typeof variable>[];
-  answer: string;
-  choices: { formula: string }[];
-  correct: number;
-  numeric: boolean;
-  tolerance: string;
-  percent: boolean;
-};
-export const garden: FormulaForm = {
+const identifier = /^[a-zA-Z][a-zA-Z0-9_]{0,23}$/;
+const decimal = /^-?(?:\d+(?:\.\d+)?|\.\d+)$/;
+const functions = ['sqrt', 'round', 'abs'];
+const reserved = [...functions, 'neg'];
+
+/** The editor's form. Its field errors cover what is typed in a row (a
+ * variable's name, a range's or list's numbers) and the tolerance;
+ * `calculate` still judges formulas and the examples they make. */
+export const formulaDraft = z
+  .object({
+    answer: z.string(),
+    choices: z.array(z.object({ formula: z.string() })),
+    correct: z.number(),
+    numeric: z.boolean(),
+    percent: z.boolean(),
+    prompt: z.string(),
+    solution: z.string(),
+    tolerance: z.string(),
+    variables: z.array(
+      z.object({
+        end: z.string(),
+        expression: z.string(),
+        kind: z.enum(['range', 'list', 'formula']),
+        name: z.string(),
+        start: z.string(),
+        step: z.string(),
+        values: z.string(),
+      })
+    ),
+  })
+  .superRefine(({ numeric, tolerance, variables }, ctx) => {
+    const seen = new Set<string>();
+    variables.forEach(({ name, kind, start, end, step, values }, i) => {
+      const fail = (key: string, message: string) =>
+        ctx.addIssue({ code: 'custom', message, path: ['variables', i, key] });
+      if (!identifier.test(name)) fail('name', m.calc_name_error());
+      else if (reserved.includes(name))
+        fail('name', m.calc_name_reserved({ name }));
+      else if (seen.has(name)) fail('name', m.calc_name_taken());
+      seen.add(name);
+      if (kind === 'range') {
+        const typed = { end, start, step };
+        const bad = (['start', 'end', 'step'] as const).filter(
+          (key) => !decimal.test(typed[key])
+        );
+        for (const key of bad) fail(key, m.calc_number_error());
+        if (bad.length) return;
+        if (+step <= 0) fail('step', m.calc_step_error());
+        else {
+          const count = Math.floor((+end - +start) / +step + 1e-9) + 1;
+          if (count < 1 || count > 256) fail('end', m.calc_range_error());
+        }
+      } else if (
+        kind === 'list' &&
+        !values.split(',').every((x) => decimal.test(x.trim()))
+      )
+        fail('values', m.calc_list_error());
+    });
+    if (numeric && !(decimal.test(tolerance) && +tolerance >= 0))
+      ctx.addIssue({
+        code: 'custom',
+        message: m.calc_tolerance_error(),
+        path: ['tolerance'],
+      });
+  });
+export type FormulaForm = z.input<typeof formulaDraft>;
+/** The starter a new calculated question opens with, in the editor's
+ * language (Epo 2026-12-21): its slots pass through the messages as text. */
+export const garden = (): FormulaForm => ({
   answer: 'p',
   choices: ['p', 'w*h', 'w+h', '2*w+h'].map((formula) => ({ formula })),
   correct: 0,
   numeric: false,
   percent: false,
-  prompt:
-    'A garden measures {w} m by {h} m. How much fencing is needed to enclose it, in metres?',
-  solution: 'Add the four sides. $2({w}+{h})={p}$ m.',
+  prompt: m.calc_starter_prompt({ h: '{h}', w: '{w}' }),
+  solution: m.calc_starter_solution({ h: '{h}', p: '{p}', w: '{w}' }),
   tolerance: '0',
   variables: [
     variable('w', 'range', '6', '12'),
     variable('h', 'range', '3', '5'),
     variable('p', 'formula', '2*(w+h)'),
   ],
-};
-const identifier = /^[a-zA-Z][a-zA-Z0-9_]{0,23}$/;
-const decimal = /^-?(?:\d+(?:\.\d+)?|\.\d+)$/;
+});
 const trailingZeros = /\.?0+$/;
 const slot = /\{([a-zA-Z][a-zA-Z0-9_]{0,23})\}/g;
-const functions = ['sqrt', 'round', 'abs'];
 function requireValid(ok: unknown): asserts ok {
   if (!ok) throw new Error('invalid');
 }
@@ -166,10 +221,7 @@ function parse(form: FormulaForm): Spec {
   const variables = form.variables.map(
     ({ name, kind, start, end, step, expression, values }): Variable => {
       requireValid(
-        identifier.test(name) &&
-          !names.has(name) &&
-          !functions.includes(name) &&
-          name !== 'neg'
+        identifier.test(name) && !names.has(name) && !reserved.includes(name)
       );
       const v: Variable = { name };
       if (kind === 'range') {
