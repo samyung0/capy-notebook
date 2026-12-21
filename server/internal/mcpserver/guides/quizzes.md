@@ -14,7 +14,7 @@ Text that only some parts share, such as data that parts b(i) and b(ii) both use
 
 ## Calculated questions
 
-A part whose answer key holds `calculation` (a calculated question made in Capy's editor) takes its text, explanation and answer from that template, so each learner's numbers differ; its `blocks` and `solution` are the template's first example. Send them back as fetch shows them. A write that changes that part's blocks or solution, such as adding an image, chart or film there, is refused: put figures and films in the question's stem instead.
+A part whose answer key holds `calculation` (a calculated question made in Capy's editor) takes its text, explanation and answer from that template, so each learner's numbers differ; its `blocks` and `solution` are the template's first example. Send them back as fetch shows them. A write that changes that part's blocks or solution, such as adding an image, chart or film there, is refused, in a quiz or a question bank alike: put figures and films in the question's stem instead.
 
 ## Ids
 

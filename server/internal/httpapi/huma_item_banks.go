@@ -647,12 +647,17 @@ func (a *api) insertBankCopies(ctx context.Context, quiz store.Material, copies 
 }
 
 // checkBankQuestion validates the question as a quiz holds it, a calculated
-// template included, without the topics or films a bank cannot hold, and
+// template included and its part held to the template's first example as
+// agents' quiz writes are (Epo 2026-12-21, "Bank template check"), without
+// the topics or films a bank cannot hold, and
 // returns its tags trimmed, without blanks or repeats (case-insensitive, first
 // spelling kept). A comma would split the Tags filter, so a tag holds none.
 func checkBankQuestion(req ItemBankQuestionReq) ([]string, error) {
 	delete(req.Question, "topicIds")
 	if err := questions.Validate(req.Question, questions.Policy{ItemBank: true}); err != nil {
+		return nil, huma.Error422UnprocessableEntity(err.Error())
+	}
+	if err := questions.CheckCalculatedParts(req.Question); err != nil {
 		return nil, huma.Error422UnprocessableEntity(err.Error())
 	}
 	raw := make([]string, len(req.Tags))

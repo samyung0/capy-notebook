@@ -1016,3 +1016,47 @@ fn a_calculated_question_is_one_part() {
         questions::validate_question(&question(vec![part("a"), plain]), &Policy::quiz()).is_err()
     );
 }
+
+/// A calculated part's answer type follows its template, as Go reads it (Epo
+/// 2026-12-21): one answer formula is a short answer, several an mcq.
+#[test]
+fn a_calculated_part_answers_as_its_template_does() {
+    let template = |answers: &str| {
+        format!(
+            r#"{{"prompt":"Square {{x}}","solution":"","variables":[{{"name":"x","values":[2,3]}}],"answers":{answers},"tolerance":0,"percent":false}}"#
+        )
+    };
+    let question = |calculation: String, answer: Value| {
+        json!({
+            "id": "q", "labels": "letters", "layout": "paper", "stem": [],
+            "parts": [{
+                "answer": answer, "blocks": [{ "text": "Square 2", "type": "text" }],
+                "calculation": calculation, "id": "a", "marks": 1, "solution": [],
+            }],
+        })
+    };
+    let short = json!({ "accepted": ["4"], "type": "short" });
+    let mcq = json!({ "correct": [0], "options": ["4", "6"], "type": "mcq" });
+    let one = template(r#"[["x","2","^"]]"#);
+    let two = template(r#"[["x","2","^"],["x","3","*"]]"#);
+    let check = |calculation: &String, answer: &Value| {
+        questions::validate_question(
+            &question(calculation.clone(), answer.clone()),
+            &Policy::quiz(),
+        )
+    };
+    check(&one, &short).unwrap();
+    check(&two, &mcq).unwrap();
+    assert_eq!(
+        check(&one, &mcq).err().unwrap(),
+        "invalid calculated question"
+    );
+    assert_eq!(
+        check(&two, &short).err().unwrap(),
+        "invalid calculated question"
+    );
+    assert_eq!(
+        check(&template("[]"), &short).err().unwrap(),
+        "invalid calculation"
+    );
+}

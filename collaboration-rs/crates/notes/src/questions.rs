@@ -1722,12 +1722,17 @@ fn part(value: &Value, policy: &Policy) -> Result<Part, String> {
         ],
     )?;
     let calculated = present(map, "calculation").is_some();
+    // How many answer formulas the template holds: one makes a short answer,
+    // several an mcq, as Go reads it (Epo 2026-12-21, "Rust answer-type check").
+    let mut formulas = None;
     if let Some(raw) = present(map, "calculation") {
         let spec = text(raw, what, 4096)?;
-        if spec.len() > 4096
-            || !matches!(serde_json::from_str::<Value>(&spec), Ok(Value::Object(_)))
-        {
+        let Ok(Value::Object(spec)) = serde_json::from_str::<Value>(&spec) else {
             return fail("invalid calculation".to_string());
+        };
+        match spec.get("answers").and_then(Value::as_array).map(Vec::len) {
+            Some(n) if n > 0 => formulas = Some(n),
+            _ => return fail("invalid calculation".to_string()),
         }
     }
     let group = match present(map, "group") {
@@ -1741,6 +1746,11 @@ fn part(value: &Value, policy: &Policy) -> Result<Part, String> {
         shared,
         sample,
     } = answer(&map["answer"], policy)?;
+    if let Some(n) = formulas
+        && answer != if n == 1 { "short" } else { "mcq" }
+    {
+        return fail("invalid calculated question");
+    }
     let awarded = match present(map, "awarded") {
         Some(v) => {
             let n = number(v, what)?;

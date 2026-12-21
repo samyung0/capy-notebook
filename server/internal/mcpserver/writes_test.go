@@ -231,6 +231,15 @@ func TestBankQuestionRefusalNamesItOnce(t *testing.T) {
 		// A bank holds no film yet (Epo 2026-12-21), in Rust's words.
 		{func(q map[string]any) { q["stem"] = []any{map[string]any{"type": "film", "fileId": "f1"}} },
 			"invalid question: question lvl: bank questions can't hold a film"},
+		// A calculated part's text comes from its template, as in a quiz
+		// (Epo 2026-12-21, "Bank template check").
+		{func(q map[string]any) {
+			p := q["parts"].([]any)[0].(map[string]any)
+			p["calculation"] = `{"prompt":"Add {a}","variables":[{"name":"a","values":[1,2]}],"answers":[["a"]],"tolerance":0}`
+			p["answer"] = map[string]any{"type": "short", "accepted": []any{"1"}}
+			p["blocks"] = []any{map[string]any{"type": "text", "text": "Add 1"}, map[string]any{"type": "text", "text": "See the figure"}}
+		}, "invalid question: part p1: a calculated part's text and explanation come from its calculation; " +
+			"put figures, films and other content in the question's opening text (stem)"},
 	} {
 		if _, err := checkBankQuestion(question(tc.edit), 2); err == nil || err.Error() != tc.want {
 			t.Errorf("got %v, want %q", err, tc.want)

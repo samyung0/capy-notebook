@@ -694,8 +694,9 @@ func (t *tools) saveBankQuestions(ctx context.Context, c *call, bankID string, a
 // checkBankQuestion is one question of a bank write as the route checks it,
 // before anything is written: its tags (a list of text, cleaned as the route
 // cleans them, store.CleanBankTags) and the browse_bank row's dates taken out,
-// then the question format (a calculated template included) without the
-// topics a bank drops or a film it cannot hold. A refusal names
+// then the question format (a calculated template included, its part held to
+// the template's first example as quiz writes are, Epo 2026-12-21) without
+// the topics a bank drops or a film it cannot hold. A refusal names
 // the question once, as questions.Validate does: by its id, or else by its
 // place in the write (i).
 func checkBankQuestion(item any, i int) (bankQuestion, error) {
@@ -736,14 +737,15 @@ func checkBankQuestion(item any, i int) (bankQuestion, error) {
 	for _, key := range []string{"tags", "created_at", "updated_at", "topicIds"} {
 		delete(q.question, key)
 	}
-	if err := questions.Validate(q.question, questions.Policy{ItemBank: true}); err != nil {
-		if id == "" {
-			// Validate names a question by its id; this one has none.
-			return bankQuestion{}, errors.New(whose + err.Error())
-		}
-		return bankQuestion{}, err
+	err := questions.Validate(q.question, questions.Policy{ItemBank: true})
+	if err == nil {
+		err = questions.CheckCalculatedParts(q.question)
 	}
-	return q, nil
+	if err != nil && id == "" {
+		// Validate names a question by its id; this one has none.
+		return bankQuestion{}, errors.New(whose + err.Error())
+	}
+	return q, err
 }
 
 // heldBackAssets refuses a bank write naming an image of what heldBack holds
