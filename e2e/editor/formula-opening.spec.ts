@@ -37,9 +37,16 @@ test('inline editing overlays its control without moving a formula near the line
       suffix: suffix.getBoundingClientRect().toJSON(),
     };
   });
+  const previewBox = (await preview.boundingBox())!;
   await preview.dblclick();
   const field = editor.locator('math-field:not([read-only])');
   await expect(field).toBeFocused();
+  // The outline wraps the formula, with the menu outside the box.
+  const editing = field.locator('../..');
+  await expect(editing).toHaveCSS('padding', '0px');
+  const editBox = (await editing.boundingBox())!;
+  expect(Math.abs(editBox.width - previewBox.width)).toBeLessThan(1);
+  expect(Math.abs(editBox.height - previewBox.height)).toBeLessThan(1);
   const after = await field.evaluate((el) => ({
     formula: el
       .shadowRoot!.querySelector('.ML__base')!

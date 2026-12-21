@@ -3,6 +3,52 @@ import type { MathfieldElement } from 'mathlive';
 import { m } from '../i18n';
 import { hideScenarioPanel, openEditorNote } from './helpers';
 
+test('Outline formula toggles the whole note formula and follows its text colour', async ({
+  page,
+}) => {
+  await page.addInitScript(() => localStorage.setItem('capy.theme', 'mocha'));
+  const editor = await openEditorNote(
+    page,
+    'mat_note_bio_feature_matrix',
+    'Editor feature matrix'
+  );
+  const previews = editor.getByRole('button', {
+    exact: true,
+    name: m.editor_equation(),
+  });
+  const field = editor.locator('math-field:not([read-only])');
+  const menu = editor.getByRole('button', {
+    name: m.question_ui_formula_menu(),
+  });
+  const outline = field.getByRole('menuitemcheckbox', {
+    name: m.editor_outline_formula(),
+  });
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'mocha');
+  for (const button of [previews.last(), previews.first()]) {
+    const ink = await button.evaluate((el) => getComputedStyle(el).color);
+    await button.dblclick();
+    const tex = await field.evaluate((el) => (el as MathfieldElement).value);
+    await menu.click();
+    await outline.click();
+    await expect(field).toHaveJSProperty('value', `\\boxed{${tex}}`);
+    await expect(field.locator('.ML__box')).toHaveCSS('border-top-color', ink);
+    await field.press('Enter');
+    const preview = button.locator('[data-math-preview]');
+    await expect(preview).toHaveAttribute('data-tex', `\\boxed{${tex}}`);
+    await expect(preview.locator('.ML__box')).toHaveCSS(
+      'border-top-color',
+      ink
+    );
+    await button.dblclick();
+    await menu.click();
+    await expect(outline).toHaveAttribute('aria-checked', 'true');
+    await outline.click();
+    await expect(field).toHaveJSProperty('value', tex);
+    await field.press('Enter');
+    await expect(preview).toHaveAttribute('data-tex', tex);
+  }
+});
+
 test('formula menus reopen after outside dismissal and replacing the editor', async ({
   page,
 }) => {
@@ -291,10 +337,9 @@ for (const kind of ['block', 'inline'] as const) {
     const menuBox = await wrapper
       .getByRole('button', { name: m.question_ui_formula_menu() })
       .boundingBox();
-    expect(
-      wrapperBox!.x + wrapperBox!.width - menuBox!.x - menuBox!.width
-    ).toBe(8);
+    const right = wrapperBox!.x + wrapperBox!.width;
     if (kind === 'inline') {
+      expect(menuBox!.x - right).toBe(8);
       await expect(keyboard).toHaveCount(0);
       expect(
         Math.abs(
@@ -304,11 +349,8 @@ for (const kind of ['block', 'inline'] as const) {
             wrapperBox!.height / 2
         )
       ).toBeLessThanOrEqual(1);
-      const fieldBox = await field.boundingBox();
-      expect(menuBox!.x - fieldBox!.x - fieldBox!.width).toBeGreaterThanOrEqual(
-        8
-      );
     } else {
+      expect(right - menuBox!.x - menuBox!.width).toBe(8);
       const keyboardBox = await keyboard.boundingBox();
       expect(menuBox!.x).toBe(keyboardBox!.x);
       expect(menuBox!.y).toBeGreaterThanOrEqual(

@@ -2409,6 +2409,7 @@
   "quiz_remove_question_confirm_title": "Remove this question?",
   "quiz_remove_question_confirm_body": "It will be removed from this quiz.",
   "question_ui_find_a_topic": "Find a topic",
+  "editor_outline_formula": "Outline formula",
   "question_ui_formula_menu": "Formula menu",
   "question_ui_formula_keyboard": "Formula keyboard",
   "editor_export_question": "Question",

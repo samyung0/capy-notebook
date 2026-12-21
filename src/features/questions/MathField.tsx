@@ -42,6 +42,22 @@ export interface MathFieldProps {
   value: string;
 }
 
+// Unwrap only a whole formula, keeping inner boxes and the original TeX.
+// Reading the body by MathLive offsets can rewrite spacing and subscripts.
+function outlinedBody(tex: string) {
+  const prefix = '\\boxed{';
+  if (!tex.startsWith(prefix) || !tex.endsWith('}')) return;
+  let depth = 1;
+  for (let i = prefix.length; i < tex.length; i++) {
+    if (tex[i] === '\\') i++;
+    else if (tex[i] === '{') depth++;
+    else if (tex[i] === '}' && --depth === 0) {
+      if (i === tex.length - 1) return tex.slice(prefix.length, i);
+      return;
+    }
+  }
+}
+
 /** Shared by the small question editor and the note equation voids. */
 export function MathField({
   value,
@@ -283,6 +299,29 @@ export function MathField({
         },
         ...element.menuItems,
       ];
+      // Notes keep their controls beside the formula. Question fields use
+      // their own toolbar and menu.
+      if (!callbacks.current.onControlsReady) {
+        element.menuItems = [
+          {
+            checked: () => outlinedBody(element.value) !== undefined,
+            id: 'outline-formula',
+            label: m.editor_outline_formula(),
+            onMenuSelect: () => {
+              const body = outlinedBody(element.value);
+              const tex =
+                body ?? `\\boxed{${element.value || '\\placeholder{}'}}`;
+              element.insert(tex, {
+                focus: true,
+                format: 'latex',
+                insertionMode: 'replaceAll',
+                selectionMode: element.value ? 'after' : 'placeholder',
+              });
+            },
+          },
+          ...element.menuItems,
+        ];
+      }
       const styles = document.createElement('style');
       styles.textContent = mathFieldStyles;
       element.shadowRoot?.append(styles);
@@ -390,9 +429,9 @@ export function MathField({
           ? // At the field's foot, over the ruled line it sits on.
             'min-w-4 after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-action-accent'
           : 'rounded-sm outline-2 outline-action-accent outline-offset-2',
-        !onControlsReady &&
-          !displayMode &&
-          'z-10 -my-2 -mr-10.5 -ml-2 py-2 pr-10.5 pl-2',
+        // Match MathPreview's inline line box. The menu overlays the next
+        // words outside the field's outline.
+        !onControlsReady && !displayMode && 'z-10 [&_math-field]:-my-[0.25em]',
         // Its controls in a toolbar: the field, a touch taller than a tight
         // line, still leaves the line's height alone.
         onControlsReady && !displayMode && '-my-1',
@@ -409,12 +448,12 @@ export function MathField({
       {!onControlsReady && (
         <span
           className={cn(
-            'absolute right-2 flex -translate-y-1/2 flex-col gap-0.5',
+            'absolute flex -translate-y-1/2 flex-col gap-0.5',
             displayMode
-              ? 'top-1/2'
+              ? 'top-1/2 right-2'
               : // A pixel up to sit on the formula's line; frosted pages keep
                 // the blur the block field shows while still covering text.
-                'top-[calc(50%-1px)] rounded bg-surface frosted:bg-transparent frosted:backdrop-blur-sm'
+                'top-[calc(50%-1px)] left-full ml-2 rounded bg-surface frosted:bg-transparent frosted:backdrop-blur-sm'
           )}
         >
           {displayMode && (

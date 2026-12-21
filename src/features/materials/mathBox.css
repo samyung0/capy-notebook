@@ -1,0 +1,5 @@
+/* MathLive hardcodes black for \boxed. Follow the ink in both themes,
+   leaving explicitly coloured frames alone. */
+.ML__box[style*="border:0.04em solid #000000"] {
+  border-color: currentColor !important;
+}

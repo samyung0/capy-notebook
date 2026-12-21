@@ -2712,7 +2712,7 @@ export function NoteEditorCore({
                     ref={setScrollArea}
                   >
                     <NoteToolbarToggleContext.Provider value={toolbarToggle}>
-                      <div className="mx-auto flex min-h-full w-full max-w-7xl flex-col">
+                      <div className="flex min-h-full w-full flex-col">
                         {/* The static paint in front (NoteBody) shows the note while
                          * this builds: painting the projection here too would render
                          * the whole document twice, seconds of it on a near-limit

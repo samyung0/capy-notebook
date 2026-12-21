@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { cn } from '@/lib/cn';
 import { inertTex } from './inertTex';
+import boxStyles from './mathBox.css?inline';
 import { loadedMathLive, loadMathLive, loadMathLiveModule } from './mathLive';
 import { markupIsInert } from './mathTripwire';
 
@@ -159,6 +160,11 @@ function FieldPreview({
       // The initial render reads this attribute synchronously on connection.
       element.setAttribute('value', drawn(tex));
       host.current.append(element);
+      if (tex.includes('\\boxed')) {
+        const style = document.createElement('style');
+        style.textContent = boxStyles;
+        element.shadowRoot?.append(style);
+      }
       cleanup = () => element.remove();
       host.current.setAttribute('aria-label', element.getValue('spoken-text'));
     };

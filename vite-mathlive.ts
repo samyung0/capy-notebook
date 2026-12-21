@@ -59,7 +59,8 @@ export function mathliveFonts(): Plugin {
         'utf8'
       )
         .replaceAll('font-display:"swap"', 'font-display:swap')
-        .replaceAll('url(fonts/', 'url(/mathlive/fonts/')
+        .replaceAll('url(fonts/', 'url(/mathlive/fonts/') +
+        readFileSync(path.resolve('src/features/materials/mathBox.css'), 'utf8')
     )
   );
   return {

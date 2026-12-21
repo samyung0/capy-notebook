@@ -5984,7 +5984,10 @@ lands such a click in the formula's hidden spacer, which selects the formula and
 drops typed text. It checks on the click and on the selection change, since Slate
 throttles DOM selection and an already-selected formula sends no change.
 The formula menu filters MathLive's native items to Insert Matrix, Insert, Mode,
-Copy and Paste. Its shadow-root CSS matches ToolbarPopover's tokens, row spacing,
+Copy and Paste. In notes, **Outline formula** toggles a single outer
+`\boxed{…}` around the entire inline or display formula. The box follows the
+text colour in editing, previews and shared pages.
+The menu's shadow-root CSS matches ToolbarPopover's tokens, row spacing,
 border and shadow, retaining native matrix grids, templates and clipboard formats.
 Checkmarks are 12px, vertically centered, with an 8px gap before aligned labels.
 Menu keyboard events remain inside MathLive; Escape closes the menu without

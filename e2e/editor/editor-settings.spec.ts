@@ -26,6 +26,13 @@ test('editor settings keep drafts until Apply, persist the width and keep margin
     await displaySize.click();
     await page.getByRole('option', { exact: true, name: width }).click();
   };
+  // The room takes over from the pane-wide painted banner. Only the text
+  // column follows the width preference.
+  const scroll = page.locator('[data-note-scroll]').filter({ has: editor });
+  const paneWidth = await scroll.evaluate((node) => node.clientWidth);
+  expect(paneWidth).toBeGreaterThan(1280);
+  const banner = scroll.locator('[data-item-banner]');
+  await expect(banner).toHaveCSS('width', `${paneWidth}px`);
   const outer = (await editor.boundingBox())!;
   const paragraph = editor.getByText(EDITOR_NOTE.firstParagraph, {
     exact: true,
@@ -61,6 +68,7 @@ test('editor settings keep drafts until Apply, persist the width and keep margin
     .getByRole('button', { exact: true, name: m.action_apply() })
     .click();
   await expect(dialog).toHaveCount(0);
+  await expect(banner).toHaveCSS('width', `${paneWidth}px`);
   await page.reload();
   await expectEditorLive(page);
   await showNoteToolbar(page);
