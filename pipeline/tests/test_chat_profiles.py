@@ -64,7 +64,10 @@ from pipeline.retrieval.usage_extract import NormalizedUsage
 # 2026-12-11, "Yes, both"; schemas/owner and schemas/owner_office alone)
 # and grouping related material edits (Epo 2026-12-12, skills/editing alone),
 # and the capture rule's `[OCR estimate]` sentence (Epo 2026-12-15, "Shown +
-# prompt clause"; the messages keys alone).
+# prompt clause"; the messages keys alone), and agents linking uploaded Manim
+# films with the note format's film clause after the flashcards one (Sam and
+# Epo 2026-12-21; schemas/owner, schemas/owner_office, skills/editing and
+# skills/note_building alone).
 GOLDEN = Path(__file__).parent / "fixtures" / "workspace_chat_golden.json"
 
 # Hashes of what the in-app chat agent is sent in both chats (D17,
@@ -79,7 +82,9 @@ GOLDEN = Path(__file__).parent / "fixtures" / "workspace_chat_golden.json"
 # tools keys alone), and create_material's cards at most 500 (Epo 2026-12-11,
 # "Yes, both"; tools/*_skills_read alone), and the capture rule's
 # `[OCR estimate]` sentence (Epo 2026-12-15, "Shown + prompt clause"; the
-# system keys alone).
+# system keys alone), and agents linking uploaded Manim films with the note
+# format's film clause after the flashcards one (Sam and Epo 2026-12-21;
+# tools/*_skills_read alone).
 SENT = Path(__file__).parent / "fixtures" / "chat_agent_sent.json"
 
 OWNER = frozenset(
