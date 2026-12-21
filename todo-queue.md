@@ -143,6 +143,13 @@ quiz Undo fix 779c114fa, canvas-enrich to 2b1fc744f. On the PC's opening train: 
 
 ## Next, in order (Epo, 2026-11-06)
 
+### Next after the ui-design-lab landing: films travel with copies
+
+Epo 2026-12-21: "Templates now, films follow", then "next after this". A copy of an item that links a film gets its own file row on the same stored object, billed to the copier through the clone gate, as workspace clones and bank images already are. Covers:
+- single note, set and quiz clones, items outside a workspace included (today the copy keeps the original's link, and the cloner sees "This film can't be shown");
+- bank add and copy (banks refuse films until then);
+- films in PowerPoint decks (Epo: "the place where it will probably break nonetheless"). A slide's film is a picture whose `a:hlinkClick` is `/files/<id>` inside the deck's bytes, and every clone, whole-workspace ones included, keeps the old id, so the cloner gets only the still. To decide when it starts: rewrite the link in the copied deck, or resolve the old id through the copy.
+
 ### 1. Drawing answers: the canvas for submitting an answer
 
 Started 2026-11-06. Plan: `todo-study-tracking.md`, "Drawing answers" (agreed 2026-11-03),
