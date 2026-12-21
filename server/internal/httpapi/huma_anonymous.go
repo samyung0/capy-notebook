@@ -106,7 +106,7 @@ func (a *api) getAnonymousQuiz(ctx context.Context, in *shareTokenInput) (*anony
 		return nil, storedContentError(ctx, id, err)
 	}
 	if quiz.Questions, err = learnerQuestions(quiz.Questions); err != nil {
-		return nil, hErr(err)
+		return nil, storedContentError(ctx, id, err)
 	}
 	return &anonymousQuizOutput{CacheControl: "no-store", Body: quiz}, nil
 }
@@ -152,7 +152,7 @@ func (a *api) getAnonymousNote(ctx context.Context, in *shareTokenInput) (*anony
 			continue
 		}
 		if note.Embeds[i].Questions, err = learnerQuestions(embed.Questions); err != nil {
-			return nil, hErr(err)
+			return nil, storedContentError(ctx, embed.ID, err)
 		}
 	}
 	return &anonymousNoteOutput{CacheControl: "no-store", Body: note}, nil
