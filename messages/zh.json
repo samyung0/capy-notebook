@@ -24,6 +24,7 @@
   "calc_next": "下一个示例",
   "calc_count": "{count} 个有效 · 跳过 {skipped} 个",
   "calc_invalid": "更改尚未保存。请检查每个公式，并使用 2 至 256 组题目互不相同的组合。",
+  "calc_cannot_show": "无法显示这道计算题。",
   "calc_skip": "跳过结果未定义或选项重复的组合。",
   "calc_prompt_help": "在文字或 $公式$ 中用大括号写名称，例如 {example}。",
   "calc_total": "示例 {current} / {total}",

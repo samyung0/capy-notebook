@@ -24,6 +24,7 @@
   "calc_next": "Next example",
   "calc_count": "{count} valid · {skipped} skipped",
   "calc_invalid": "Changes are pending. Check each formula and use 2–256 combinations with distinct prompts.",
+  "calc_cannot_show": "This calculated question can't be shown.",
   "calc_skip": "Examples with undefined results or repeated choices are skipped.",
   "calc_prompt_help": "Use a name in braces, like {example}, in text or $math$.",
   "calc_total": "Example {current} of {total}",

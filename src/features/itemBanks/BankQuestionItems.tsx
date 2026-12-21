@@ -158,15 +158,11 @@ interface ItemProps {
   selected: boolean;
 }
 
-/** In place of a calculated question whose template the editor cannot
- * compute: the calculated form's own error, never its stored example (Epo
- * 2026-12-21, "Show the error"). */
+/** In place of a calculated question whose template the app cannot compute,
+ * never its stored example (Epo 2026-12-21, "Show the error"): plain text in
+ * its list, in the card's own words ("Own card message"). */
 export function CalculationError() {
-  return (
-    <p className="text-sm text-tint-error-fg" role="alert">
-      {m.calc_invalid()}
-    </p>
-  );
+  return <p className="text-sm text-tint-error-fg">{m.calc_cannot_show()}</p>;
 }
 
 /** A bank question's title: a calculated one that cannot be computed is

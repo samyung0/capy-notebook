@@ -39,25 +39,27 @@ const shown = async (question: ItemBankQuestion['question']) => {
     )
   );
   const text = host.textContent ?? '';
+  const alerts = host.querySelectorAll('[role="alert"]').length;
   await act(async () => root.unmount());
-  return text;
+  return { alerts, text };
 };
 
-// Epo 2026-12-21 ("Show the error"): a calculated bank question shows its
-// first example, and one whose template cannot be computed the calculated
-// form's error, never its stored example.
-it("shows a calculated question's first example, or the form's error", async () => {
+// Epo 2026-12-21 ("Show the error", "Own card message"): a calculated bank
+// question shows its first example, and one whose template cannot be
+// computed says it can't be shown, as plain text, never its stored example.
+it("shows a calculated question's first example, or that it can't", async () => {
   const calculated = calculate(garden()).apply(blankQuestion());
   const [part] = calculated.parts;
   const stored = part.blocks[0]?.type === 'text' ? part.blocks[0].text : '';
-  expect(await shown(calculated)).toContain(stored);
+  expect((await shown(calculated)).text).toContain(stored);
   const broken = {
     ...calculated,
     parts: [
       { ...part, calculation: part.calculation?.replace('"answers"', '"x"') },
     ],
   };
-  const text = await shown(broken);
-  expect(text).toContain(m.calc_invalid());
+  const { alerts, text } = await shown(broken);
+  expect(text).toContain(m.calc_cannot_show());
   expect(text).not.toContain(stored);
+  expect(alerts).toBe(0);
 });
