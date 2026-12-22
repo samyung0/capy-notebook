@@ -41,7 +41,7 @@ import { m } from '@/i18n';
 import { unexpectedErrorId } from '@/lib/errors';
 import { useDebounced } from '@/lib/useDebounced';
 import { PickerQuestionCard } from './BankQuestionItems';
-import { bankName, toastFilmsLeftOut } from './bankText';
+import { bankName, toastLeftOut } from './bankText';
 
 /** The questions picked from one bank, in the order picked. */
 interface Picked {
@@ -92,7 +92,7 @@ export function useBankPicker({
       questionIds: picked.items.map((item) => item.id),
       title: name,
     }).then((material) => {
-      toastFilmsLeftOut(material.droppedAssets);
+      toastLeftOut(material.droppedAssets);
       onMade(material.id, material.assignmentId);
     });
   const action = (
@@ -154,7 +154,7 @@ export function BankQuestionsDialog({
               },
               {
                 onSuccess: ({ droppedAssets, questions }) => {
-                  toastFilmsLeftOut(droppedAssets);
+                  toastLeftOut(droppedAssets);
                   onAdd(questions);
                 },
               }

@@ -514,7 +514,8 @@ func (s *Store) ListOwnedFiles(ctx context.Context, ownerID string, f FileListFi
 			AND workspace_item_visible(f.hidden, f.workspace_id, $1)`
 	}
 	// A paper's or a hand-in's files list only in Files › Submissions (Epo 2026-11-08).
-	// A bank question's films list nowhere (Epo 2026-12-22).
+	// A bank question's films list as embeds, on their payer's Files page
+	// (ListEditorAssets, Epo 2026-12-23).
 	where += ` AND f.submission_position IS NULL AND f.bank_question_id IS NULL`
 	if len(f.Kinds) > 0 {
 		args = append(args, f.Kinds)

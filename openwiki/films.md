@@ -123,8 +123,13 @@ open to whoever can open the quiz. `hiddenQuizFilms`
 (`server/internal/store/bank_films.go`) is that second gate: a hidden film
 reads as a viewer's file (`FileReadRole`: `GET /api/files/{id}` and its links)
 for a member who can open a quiz of the workspace that shows it, or who started
-the graded quiz whose questions show it. A hidden quiz, or a graded quiz not
-started, leaves no way in. What a member plays this way their copies take too:
+the graded quiz whose questions show it, or submitted a copy that does, which
+a republish without the film leaves as it was. A hidden quiz, or a graded quiz
+not started, leaves no way in. The check reads the workspace's quizzes for a
+hidden film only, never another hidden file, and once for all of a clone's.
+While a graded quiz is live for a member, MCP refuses every film its questions
+show, hidden or not ([MCP](mcp.md), Epo 2026-12-23, "Every film in the quiz").
+What a member plays this way their copies take too:
 a bank question, a single clone, and their workspace clone. Everything else
 keeps the hidden rule (`FileEffectiveRole`: lists, search, chat, Recent, Clone
 to… of the file itself). Notes and flashcard sets have no such route: a hidden
@@ -140,27 +145,33 @@ film, in no workspace, charged to whoever added it.
 - Every bank write (`writeBankQuestionTx`: the bank dialog, Add to bank, MCP's
   `save_questions`, a bank copy, move or duplicate) keeps the question's own
   films, copies any other the caller reads as they read files (a film hidden
-  from members is not a viewer's; a bank copy takes the source question's
+  from members is a viewer's only [through a quiz](#hidden-films); a bank copy takes the source question's
   without asking) and deletes the rows the question no longer names. A film
   already the question's under another id (the same one picked again) keeps
   that row and charges nothing. A film gone or not theirs is left out and named
-  in `droppedAssets`, and one that would leave a part empty refuses the write.
+  in `droppedAssets`, and one that would leave a part empty refuses a save.
 - One past the caller's per-file cap (Epo 2026-12-23, "Leave out, tell them")
   is left out of a bank copy, a duplicate and a quiz's copies, the rest copied,
   with the cap as `droppedAssets`' `limitBytes`, which the app says in a toast
-  (`filmsLeftOut`, `bankText.ts`). A save and a move refuse instead
+  (`leftOutText`, `src/lib/leftOut.ts`). A save and a move refuse instead
   (`file_too_large` with the film's `name`).
+- A copied question that would be left with an empty part, a film or picture
+  it held alone too large or gone, is left out whole (Epo 2026-12-23): its
+  `droppedAssets` carry `question`, its first text, and the toast names it and
+  why. A copy with no question left, and a move of one, refuse with
+  `bank_questions_emptied` and the same list (`EmptiedQuestionsError`).
 - It opens for whoever reads the bank (`FileReadRole`, `bankFilmRole`): the
   question's card, dialog and viewer play it by `GET /api/files/{id}` and its
-  links. As a file it does not exist: no file list, search, Recent, chat or MCP
-  listing shows it, and rename, move, trash, clone and links from other items
+  links. As a file it does not exist: no file list, search, Recent or chat
+  shows it, and rename, move, trash, clone and links from other items
   answer not found, for its payer too. A shared note or set never plays one by
   its id.
 - Its payer's Files page lists it as it lists the bank's pictures (Epo
   2026-12-23, "List in Files, as pictures"): an `embed` row, purpose `film`,
   titled Question bank, with nothing to open and Delete forever
   (`DELETE /api/editor-assets/{id}`, `DeleteEditorAsset`), also after they lose
-  the bank. The question then shows "This film can't be shown". Its payer also
+  the bank. MCP's `list_files` lists that row too, an embed of kind `film`
+  that `download_file` takes as `file_id`. The question then shows "This film can't be shown". Its payer also
   keeps its download, since they pay for it.
 - The bank's editors draw its missing still as a file's editors do
   (`EditsBankFilm`, [thumbnails](thumbnails.md#viewer-captures)).

@@ -1,6 +1,7 @@
 import type { DroppedAsset, ItemBank } from '@/api/types';
 import { userToast } from '@/components/ui/userToast';
 import { m } from '@/i18n';
+import { leftOutText } from '@/lib/leftOut';
 
 /** A bank's name. A default bank has none: the caller's own reads My bank,
  * anyone else's "{owner}’s bank", as does one listed with no role (Explore). */
@@ -26,22 +27,9 @@ export const questionCount = (count: number) =>
 export const markCount = (count: number) =>
   count === 1 ? m.question_ui_one_mark() : m.question_ui_marks({ count });
 
-/** What a copy says of the films it left out as over the caller's file limit
- * (Epo 2026-12-23). One that is gone or trashed goes unsaid: the source
- * already shows it can't be shown. */
-export function filmsLeftOut(dropped: DroppedAsset[]): string | undefined {
-  const over = dropped.filter((asset) => asset.limitBytes);
-  const limit = over[0]?.limitBytes;
-  if (!limit) return;
-  const count = new Set(over.map((asset) => asset.assetId)).size;
-  const mb = Math.round(limit / 1024 / 1024);
-  return count === 1
-    ? m.bank_film_left_out({ mb })
-    : m.bank_films_left_out({ count, mb });
-}
-
-export function toastFilmsLeftOut(dropped: DroppedAsset[]) {
-  const title = filmsLeftOut(dropped);
+/** Says what a copy left out, when it did (leftOutText). */
+export function toastLeftOut(dropped: DroppedAsset[]) {
+  const title = leftOutText(dropped);
   if (title) userToast({ title });
 }
 

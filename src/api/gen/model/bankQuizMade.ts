@@ -48,7 +48,7 @@ export interface BankQuizMade {
   position: number;
   privacy: Privacy;
   provenance?: Provenance;
-  /** The new quiz's question ids, in the order of questionIds */
+  /** The new quiz's question ids, in the order of questionIds, without a question left out (droppedAssets) */
   questionIds: string[];
   /** @nullable */
   removedAssetIds?: string[] | null;

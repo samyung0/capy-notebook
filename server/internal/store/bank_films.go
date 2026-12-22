@@ -102,7 +102,8 @@ func (s *Store) EditsBankFilm(ctx context.Context, userID, fileID string) (bool,
 // storage gate; a film gone or not theirs to read is dropped and answered. A
 // film past the caller's per-file cap refuses a save and a move with the
 // upload's error, and a bank copy leaves it out, naming the cap (Epo
-// 2026-12-23, "Leave out, tell them"). Rows the question no longer links are
+// 2026-12-23, "Leave out, tell them"). A copied question this leaves with an
+// empty part is EmptiedQuestionsError. Rows the question no longer links are
 // deleted.
 func (s *Store) adoptBankFilmsTx(ctx context.Context, tx pgx.Tx, actorID, questionID string, question map[string]any, from bankAssetSource) (dropped []DroppedAsset, thumbnails []ThumbnailCopy, err error) {
 	ids := questionFilmIDs(question)
@@ -173,6 +174,9 @@ func (s *Store) adoptBankFilmsTx(ctx context.Context, tx pgx.Tx, actorID, questi
 			}
 		}
 		if !linkQuestionFilms(question, func(id string) string { return links[id] }) {
+			if from.from != "" {
+				return nil, nil, &EmptiedQuestionsError{Dropped: questionLeftOut(question, from.from, dropped)}
+			}
 			return nil, nil, ErrBankQuestionAssets
 		}
 	}
@@ -234,8 +238,9 @@ func (s *Store) filmReadableTx(ctx context.Context, tx pgx.Tx, actorID string, f
 // hiddenQuizFilms is which of ids, films of workspaceID hidden from its
 // members, userID plays through a quiz (Epo 2026-12-23: Files and the quiz are
 // two routes, each with its own gate): one a quiz they may open shows, or the
-// questions of an assignment they started. The caller checks they reach the
-// workspace.
+// questions of an assignment they started, or their own submitted copy of
+// them, which a republish leaves as it was. It reads the workspace's quizzes
+// only when ids name a film. The caller checks they reach the workspace.
 func hiddenQuizFilms(ctx context.Context, q interface {
 	rowQueryer
 	rowsQueryer
@@ -243,13 +248,20 @@ func hiddenQuizFilms(ctx context.Context, q interface {
 	if len(ids) == 0 {
 		return nil, nil
 	}
-	const names = `EXISTS (SELECT 1 FROM unnest($2::text[]) film WHERE strpos(`
-	rows, err := q.Query(ctx, `SELECT m.id, m.content::text FROM materials m
-			WHERE m.workspace_id=$1 AND m.kind='quiz' AND m.trashed_at IS NULL AND `+names+`m.content::text, film)>0)
-		UNION ALL
-		SELECT '', a.questions::text FROM assignments a
-			WHERE a.workspace_id=$1 AND `+names+`a.questions::text, film)>0)
-				AND EXISTS (SELECT 1 FROM attempts t WHERE t.assignment_id=a.id AND t.user_id=$3)`,
+	// Each content is turned to text once, whatever the number of films.
+	rows, err := q.Query(ctx, `WITH film AS (SELECT id FROM files WHERE id=ANY($2) AND kind='film'),
+		content AS (
+			SELECT m.id, m.content AS doc FROM materials m
+				WHERE m.workspace_id=$1 AND m.kind='quiz' AND m.trashed_at IS NULL
+			UNION ALL
+			SELECT '', a.questions FROM assignments a
+				WHERE a.workspace_id=$1 AND EXISTS (SELECT 1 FROM attempts t WHERE t.assignment_id=a.id AND t.user_id=$3)
+			UNION ALL
+			SELECT '', t.questions FROM attempts t JOIN assignments a ON a.id=t.assignment_id
+				WHERE a.workspace_id=$1 AND t.user_id=$3 AND t.submitted_at IS NOT NULL)
+		SELECT c.id, body.text FROM content c CROSS JOIN LATERAL (SELECT c.doc::text AS text OFFSET 0) body
+			WHERE EXISTS (SELECT 1 FROM film) AND strpos(body.text, '"fileId"')>0
+				AND EXISTS (SELECT 1 FROM film WHERE strpos(body.text, film.id)>0)`,
 		workspaceID, ids, userID)
 	if err != nil {
 		return nil, err

@@ -473,8 +473,9 @@ func TestMCPItemBankSaveQuestions(t *testing.T) {
 	}
 }
 
-// A member's agent naming an image of a graded quiz live for them is refused
-// (D33), and nothing is written.
+// A member's agent naming an image or a film of a graded quiz live for them is
+// refused (D33; Epo 2026-12-23), nothing is written, and the film does not
+// download, until they submit.
 func TestMCPItemBankHoldsBackLiveQuizImages(t *testing.T) {
 	f := newMCPClass(t)
 	ctx := context.Background()
@@ -497,6 +498,40 @@ func TestMCPItemBankHoldsBackLiveQuizImages(t *testing.T) {
 	_ = f.st.Pool().QueryRow(ctx, `SELECT count(*) FROM item_bank_questions WHERE bank_id=$1`, bank.ID).Scan(&n)
 	if !isErr || text != "Image "+image+" is part of a graded quiz the user has not submitted yet, so it cannot be copied into a bank. Nothing was saved." || n != 0 {
 		t.Fatalf("a live quiz's image = %s, %d written", text, n)
+	}
+
+	film := "f_" + rand.Text()
+	if _, _, err := f.blobs.Put("films/"+film, strings.NewReader("film")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.Pool().Exec(ctx, `INSERT INTO files (id, workspace_id, user_id, name, kind, status, size_bytes, blob_path, hidden)
+		VALUES ($1,$2,$3,'exam.cmv','film','ready',500,'films/'||$1,true)`, film, f.class.ID, f.user); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.Pool().Exec(ctx, `UPDATE assignments SET questions=jsonb_set(questions, '{0,stem}',
+		jsonb_build_array(jsonb_build_object('type','film','fileId',$2::text))) WHERE id=$1`, made.Assignment.ID, film); err != nil {
+		t.Fatal(err)
+	}
+	withFilm := mcpBankQuestion("Copied")
+	withFilm["stem"] = []any{map[string]any{"type": "film", "fileId": film}}
+	save := func() (string, bool) {
+		return callMCPTool(t, f.writeSession(t, f.member), "save_questions", map[string]any{"bank_id": bank.ID, "questions": []any{withFilm}}, nil)
+	}
+	text, isErr = save()
+	_ = f.st.Pool().QueryRow(ctx, `SELECT count(*) FROM item_bank_questions WHERE bank_id=$1`, bank.ID).Scan(&n)
+	if !isErr || !strings.HasPrefix(text, "Film "+film+" is part of a graded quiz") || n != 0 {
+		t.Fatalf("a live quiz's film = %s, %d written", text, n)
+	}
+	download := map[string]any{"file_id": film}
+	if text := mcpRefusal(t, f, f.member, "download_file", download); !strings.Contains(text, "graded quiz the user has not submitted yet") {
+		t.Fatalf("a live quiz's film downloads = %s", text)
+	}
+	if text, isErr := callMCPTool(t, f.writeSession(t, f.user), "download_file", download, nil); isErr {
+		t.Fatalf("the teacher's download = %s", text)
+	}
+	f.app(t, f.member, http.MethodPost, "/api/assignment-attempts/"+started.ID+"/submit", map[string]any{"answers": map[string]any{}}, nil)
+	if text, isErr := callMCPTool(t, f.writeSession(t, f.member), "download_file", download, nil); isErr {
+		t.Fatalf("once submitted, the download = %s", text)
 	}
 }
 

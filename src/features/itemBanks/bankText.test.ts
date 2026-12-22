@@ -3,7 +3,7 @@ import type { ItemBank } from '@/api/types';
 import { m } from '@/i18n';
 import { bankFieldsSchema } from './BankFormDialog';
 import { sortBanks } from './BankRows';
-import { bankName, bankNote, filmsLeftOut, writableBanks } from './bankText';
+import { bankName, bankNote, writableBanks } from './bankText';
 
 const bank = (id: string, role: ItemBank['role'], extra = {}): ItemBank => ({
   count: 0,
@@ -100,17 +100,4 @@ it('holds a bank name and description to their limits', () => {
   expect(
     bankFieldsSchema(false).safeParse({ description: '', name: '' }).success
   ).toBe(true);
-});
-
-// A copy says which films were over the caller's file limit (Epo 2026-12-23);
-// one that is gone goes unsaid, as its question already shows it.
-it('counts the films a copy left out as too large', () => {
-  const limitBytes = 10 * 1024 * 1024;
-  const big = { assetId: 'f_1', limitBytes, questionId: 'bq_1' };
-  const gone = { assetId: 'f_2', questionId: 'bq_1' };
-  expect(filmsLeftOut([gone])).toBeUndefined();
-  expect(filmsLeftOut([big, gone, big])).toBe(m.bank_film_left_out({ mb: 10 }));
-  expect(filmsLeftOut([big, { ...big, assetId: 'f_3' }])).toBe(
-    m.bank_films_left_out({ count: 2, mb: 10 })
-  );
 });

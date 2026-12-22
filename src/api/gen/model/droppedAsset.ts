@@ -9,5 +9,7 @@ export interface DroppedAsset {
   assetId: string;
   /** Set for a film left out as over the caller's per-file plan cap: that cap */
   limitBytes?: number;
+  /** Set when the copy left the whole question out, a part of it having held nothing else: the question's first text, empty for one that only shows figures */
+  question?: string;
   questionId: string;
 }

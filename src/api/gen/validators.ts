@@ -5834,6 +5834,7 @@ export const DuplicateItemBankResponse = zod.object({
   "droppedAssets": zod.array(zod.object({
   "assetId": zod.string(),
   "limitBytes": zod.int().optional().describe('Set for a film left out as over the caller\'s per-file plan cap: that cap'),
+  "question": zod.string().optional().describe('Set when the copy left the whole question out, a part of it having held nothing else: the question\'s first text, empty for one that only shows figures'),
   "questionId": zod.string()
 })).describe('Images and films the copy left out, by the question copied: the caller cannot read them, they are not ready, or one is over the caller\'s plan cap'),
   "id": zod.string(),
@@ -5934,6 +5935,7 @@ export const CreateItemBankQuestionResponse = zod.object({
   "droppedAssets": zod.array(zod.object({
   "assetId": zod.string(),
   "limitBytes": zod.int().optional().describe('Set for a film left out as over the caller\'s per-file plan cap: that cap'),
+  "question": zod.string().optional().describe('Set when the copy left the whole question out, a part of it having held nothing else: the question\'s first text, empty for one that only shows figures'),
   "questionId": zod.string()
 })).describe('Images and films (by file id) the question named that were left out: the caller cannot read them, they are not ready, a cover, an image over the caller\'s plan cap, or neither'),
   "id": zod.string(),
@@ -5972,9 +5974,10 @@ export const CopyItemBankQuestionsResponse = zod.object({
   "droppedAssets": zod.array(zod.object({
   "assetId": zod.string(),
   "limitBytes": zod.int().optional().describe('Set for a film left out as over the caller\'s per-file plan cap: that cap'),
+  "question": zod.string().optional().describe('Set when the copy left the whole question out, a part of it having held nothing else: the question\'s first text, empty for one that only shows figures'),
   "questionId": zod.string()
 })).describe('Images and films the copy left out, by the question copied; a move refuses instead'),
-  "questionIds": zod.array(zod.string()).describe('The copies\' ids in the target, in the order of questionIds')
+  "questionIds": zod.array(zod.string()).describe('The copies\' ids in the target, in the order of questionIds, without a question left out (droppedAssets)')
 })
 
 
@@ -6026,6 +6029,7 @@ export const UpdateItemBankQuestionResponse = zod.object({
   "droppedAssets": zod.array(zod.object({
   "assetId": zod.string(),
   "limitBytes": zod.int().optional().describe('Set for a film left out as over the caller\'s per-file plan cap: that cap'),
+  "question": zod.string().optional().describe('Set when the copy left the whole question out, a part of it having held nothing else: the question\'s first text, empty for one that only shows figures'),
   "questionId": zod.string()
 })).describe('Images and films (by file id) the question named that were left out: the caller cannot read them, they are not ready, a cover, an image over the caller\'s plan cap, or neither'),
   "id": zod.string(),
@@ -6158,6 +6162,7 @@ export const CreateBankQuizResponse = zod.object({
   "droppedAssets": zod.array(zod.object({
   "assetId": zod.string(),
   "limitBytes": zod.int().optional().describe('Set for a film left out as over the caller\'s per-file plan cap: that cap'),
+  "question": zod.string().optional().describe('Set when the copy left the whole question out, a part of it having held nothing else: the question\'s first text, empty for one that only shows figures'),
   "questionId": zod.string()
 })).describe('Images and films the copies left out, by the bank question copied: not ready, no longer there, or a film over the caller\'s per-file plan cap'),
   "embedCredits": zod.record(zod.string(), zod.object({
@@ -6264,7 +6269,7 @@ export const CreateBankQuizResponse = zod.object({
   "url": zod.string()
 })).nullish()
 }).optional(),
-  "questionIds": zod.array(zod.string()).describe('The new quiz\'s question ids, in the order of questionIds'),
+  "questionIds": zod.array(zod.string()).describe('The new quiz\'s question ids, in the order of questionIds, without a question left out (droppedAssets)'),
   "removedAssetIds": zod.array(zod.string()).nullish(),
   "revision": zod.int(),
   "role": zod.enum(['owner', 'editor', 'viewer']).optional(),
@@ -9740,6 +9745,7 @@ export const CopyBankQuestionsToQuizResponse = zod.object({
   "droppedAssets": zod.array(zod.object({
   "assetId": zod.string(),
   "limitBytes": zod.int().optional().describe('Set for a film left out as over the caller\'s per-file plan cap: that cap'),
+  "question": zod.string().optional().describe('Set when the copy left the whole question out, a part of it having held nothing else: the question\'s first text, empty for one that only shows figures'),
   "questionId": zod.string()
 })).describe('Images and films the copies left out, by the bank question copied: not ready, no longer there, or a film over the caller\'s per-file plan cap'),
   "questions": zod.array(zod.record(zod.string(), zod.unknown())).describe('The copies in the shared question format, in the order asked: for the editor to insert through the quiz\'s live rooms, or with insert as added')

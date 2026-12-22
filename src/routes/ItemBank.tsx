@@ -29,7 +29,7 @@ import {
   bankName,
   bankSharing,
   questionCount,
-  toastFilmsLeftOut,
+  toastLeftOut,
 } from '@/features/itemBanks/bankText';
 import { dayMonth } from '@/features/study/assignments/assignmentText';
 import { m } from '@/i18n';
@@ -304,7 +304,7 @@ export default function ItemBankPage() {
                   onClick={() =>
                     duplicate(bank.id, {
                       onSuccess: (copy) => {
-                        toastFilmsLeftOut(copy.droppedAssets);
+                        toastLeftOut(copy.droppedAssets);
                         void navigate({
                           params: { bankId: copy.id },
                           to: '/question-banks/$bankId',

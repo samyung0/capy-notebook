@@ -12,10 +12,12 @@ import {
 // The generated limits, not the validators: this module loads on the
 // summary page, whose script builds no Zod schema (zodJitless.ts).
 import { FILE_NAME_CHARACTER_LIMIT } from '@/api/limits.generated';
+import type { DroppedAsset } from '@/api/types';
 import type { IconName } from '@/components/ui/Icon';
 import { PLAN_LIMITS } from '@/features/billing/planLimits';
 import { m } from '@/i18n';
 import { CopyError } from './copyError';
+import { leftOutText } from './leftOut';
 
 export type ErrorKind =
   | 'offline'
@@ -125,6 +127,21 @@ function filmTooLargeCopy({ body, code }: ApiError): ErrorDescription | null {
     }),
     title: m.error_film_too_large_title(),
   };
+}
+
+/** A bank copy with no question left to make (Epo 2026-12-23); the refusal
+ * names what emptied each. */
+function questionsEmptiedCopy({
+  body,
+  code,
+}: ApiError): ErrorDescription | null {
+  if (code !== 'bank_questions_emptied') return null;
+  const description = leftOutText(
+    (body?.droppedAssets ?? []) as DroppedAsset[]
+  );
+  return description
+    ? { description, title: m.error_questions_not_copied_title() }
+    : null;
 }
 
 /** Copy for a server code whose status class alone would mislead. */
@@ -419,7 +436,9 @@ export function describeError(error: unknown): ErrorDescription {
   const kind = errorKind(error);
   const coded =
     kind !== 'offline' && isApiError(error) && error.code
-      ? (filmTooLargeCopy(error) ?? codeCopy(error.code))
+      ? (filmTooLargeCopy(error) ??
+        questionsEmptiedCopy(error) ??
+        codeCopy(error.code))
       : null;
   if (coded) return coded;
   switch (kind) {

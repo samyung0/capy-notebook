@@ -114,7 +114,7 @@
               "type": "string"
             },
             "kind": {
-              "description": "Only these kinds: file kinds such as pdf, docx, pptx, xlsx, md, png, mp3, or note, quiz, flashcards, canvas; image and audio also match images and audio clips placed in notes and quizzes.",
+              "description": "Only these kinds: file kinds such as pdf, docx, pptx, xlsx, md, png, mp3, or note, quiz, flashcards, canvas; image and audio also match images and audio clips placed in notes and quizzes, and film also question banks' films.",
               "items": {
                 "minLength": 1,
                 "type": "string"

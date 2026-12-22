@@ -302,6 +302,95 @@ func TestBankCopiesLeaveOutOversizedFilms(t *testing.T) {
 	}
 }
 
+// A copied question whose part would be left empty, its film too large or gone,
+// is left out whole with its name, the rest copied and only their films taken
+// (Epo 2026-12-23, "leave that question out"); a copy with no question left is
+// refused, naming it, and so is a move.
+func TestBankCopiesLeaveOutEmptiedQuestions(t *testing.T) {
+	f := newStudyFixture(t, "bank-film-emptied")
+	ctx := context.Background()
+	limits, err := f.s.PayerPlanLimits(ctx, f.user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fileCap := limits.SourceFileBytes
+	film := func(name string) string { return filmCopyFilm(t, f.s, "", f.user, name, 100, false) }
+	bank, err := f.s.CreateItemBank(ctx, f.user, "Waves", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Each shows a film of its own in the stem; the last two hold only another
+	// in their part.
+	add := func(stem string, part ...map[string]any) ItemBankQuestion {
+		t.Helper()
+		q := bankQuestion(t, "q1", "Watch", map[string]any{"type": "text", "text": stem}, filmBlock(film(stem+".cmv")))
+		if len(part) > 0 {
+			q["parts"].([]any)[0].(map[string]any)["blocks"] = []any{part[0]}
+		}
+		saved, err := f.s.CreateItemBankQuestion(ctx, f.user, bank.ID, q, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return saved
+	}
+	kept, large, gone := add("Kept"), add("**Large** wave", filmBlock(film("large.cmv"))), add("Gone", filmBlock(film("gone.cmv")))
+	largeFilm, goneFilm := questionFilmIDs(large.Question)[1], questionFilmIDs(gone.Question)[1]
+	if _, err := f.s.pool.Exec(ctx, `UPDATE files SET size_bytes=$2 WHERE id=$1`, largeFilm, fileCap+1); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.DeleteEditorAsset(ctx, f.user, goneFilm); err != nil {
+		t.Fatal(err)
+	}
+	said := func(what string, dropped []DroppedAsset) {
+		t.Helper()
+		got := map[string]DroppedAsset{}
+		for _, d := range dropped {
+			got[d.QuestionID] = d
+		}
+		l, g := got[large.ID], got[gone.ID]
+		if len(dropped) != 2 || l.AssetID != largeFilm || l.LimitBytes != fileCap || l.Question == nil || *l.Question != "Large wave" ||
+			g.AssetID != goneFilm || g.LimitBytes != 0 || g.Question == nil || *g.Question != "Gone" {
+			t.Fatalf("%s left out %+v", what, dropped)
+		}
+	}
+	all := []string{gone.ID, kept.ID, large.ID}
+	mine := defaultBank(t, f.s, f.user)
+
+	used := filmCopyUsed(t, f.s, f.user)
+	dup, err := f.s.DuplicateItemBank(ctx, f.user, bank.ID, "")
+	if err != nil || len(dup.Copies) != 1 || dup.Count != 1 || filmCopyUsed(t, f.s, f.user) != used+100 {
+		t.Fatalf("duplicate = %+v, err %v", dup, err)
+	}
+	said("the duplicate", dup.Dropped)
+	ids, copied, err := f.s.CopyItemBankQuestions(ctx, f.user, bank.ID, mine, all, false)
+	if err != nil || len(ids) != 1 || len(bankFilmOf(t, f.s, ids[0])) != 1 {
+		t.Fatalf("copy = %v, err %v", ids, err)
+	}
+	said("the copy", copied.Dropped)
+
+	made, copied, err := f.s.CreateQuizFromBank(ctx, BankQuiz{ActorID: f.user, BankID: bank.ID, WorkspaceID: f.ws.ID,
+		WorkspaceName: f.ws.Name, QuestionIDs: all, Title: "Quiz"})
+	if err != nil || len(filmCopyLinks(t, made.Content)) != 1 || len(filmCopyRows(t, f.s, "workspace_id=$1", f.ws.ID)) != 1 {
+		t.Fatalf("quiz = %s, err %v", made.Content, err)
+	}
+	said("the quiz", copied.Dropped)
+
+	var emptied *EmptiedQuestionsError
+	_, _, err = f.s.CopyItemBankQuestions(ctx, f.user, bank.ID, mine, []string{large.ID, gone.ID}, false)
+	if !errors.As(err, &emptied) {
+		t.Fatalf("a copy of none = %v", err)
+	}
+	said("the refused copy", emptied.Dropped)
+	_, err = f.s.CopyBankQuestionsToQuiz(ctx, f.user, made.ID, bank.ID, []string{large.ID, gone.ID})
+	if !errors.As(err, &emptied) {
+		t.Fatalf("a quiz given none = %v", err)
+	}
+	said("the refused quiz copy", emptied.Dropped)
+	if _, _, err := f.s.CopyItemBankQuestions(ctx, f.user, bank.ID, mine, []string{kept.ID, gone.ID}, true); !errors.As(err, &emptied) || emptied.Dropped[0].QuestionID != gone.ID {
+		t.Fatalf("a move = %v", err)
+	}
+}
+
 // A bank question's film is no file to anyone, its payer included: every list,
 // search, chat scope, move, rename, clone and link from another item passes it
 // by. Its payer's Files page alone lists it, as the bank's images are, still
@@ -454,7 +543,8 @@ func TestBankFilmIsNoFile(t *testing.T) {
 // A film in a quiz has two routes, each with its own gate (Epo 2026-12-23): a
 // bank film copied for a hidden quiz is hidden in Files, and a hidden film
 // plays for whoever can open a quiz that shows it, or who started its graded
-// quiz, and for no one else; what they play, their copies take.
+// quiz, still once a republish drops it from a quiz they submitted, and for no
+// one else; what they play, their copies take.
 func TestHiddenFilmsPlayThroughTheirQuiz(t *testing.T) {
 	f := newAssignmentFixture(t, "quiz-film-routes")
 	ctx := context.Background()
@@ -526,7 +616,21 @@ func TestHiddenFilmsPlayThroughTheirQuiz(t *testing.T) {
 		t.Fatal(err)
 	}
 	reads(f.viewer, false)
-	if _, err := f.s.StartAssignment(ctx, f.viewer, graded.ID, false, now); err != nil {
+	run, err := f.s.StartAssignment(ctx, f.viewer, graded.ID, false, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reads(f.viewer, true)
+	reads(f.other, false)
+	// A republish without the film leaves it in what they submitted, and
+	// shows it to no one who starts since.
+	if _, err := f.s.SubmitAssignmentAttempt(ctx, f.viewer, run.ID, map[string]any{}, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.RepublishAssignment(ctx, f.user, graded.ID, f.snapshot(frozenFixture(t)[:1]), now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.StartAssignment(ctx, f.other, graded.ID, false, now); err != nil {
 		t.Fatal(err)
 	}
 	reads(f.viewer, true)

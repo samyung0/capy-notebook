@@ -16,6 +16,7 @@ import (
 	"github.com/samyung0/capy-notebook/server/internal/agenttools"
 	"github.com/samyung0/capy-notebook/server/internal/fieldlimits"
 	"github.com/samyung0/capy-notebook/server/internal/httpapi/apimodel"
+	"github.com/samyung0/capy-notebook/server/internal/materialdoc"
 	"github.com/samyung0/capy-notebook/server/internal/questions"
 	"github.com/samyung0/capy-notebook/server/internal/store"
 )
@@ -331,14 +332,15 @@ func fitBankQuestion(row map[string]any, room int) map[string]any {
 // imageDropped is an image or film a bank write or copy left out (§3.3, Epo
 // 2026-11-18: no silent deletes).
 type imageDropped struct {
-	QuestionID string `json:"question_id" jsonschema:"The question written, or for a copy the bank question copied"`
-	AssetID    string `json:"asset_id" jsonschema:"The image's id, or a film's file id"`
+	QuestionID      string `json:"question_id" jsonschema:"The question written, or for a copy the bank question copied"`
+	AssetID         string `json:"asset_id" jsonschema:"The image's id, or a film's file id"`
+	QuestionLeftOut bool   `json:"question_left_out,omitempty" jsonschema:"The question was not copied: a part of it held nothing else"`
 }
 
 func droppedImages(dropped []store.DroppedAsset) []imageDropped {
 	var out []imageDropped
 	for _, d := range dropped {
-		out = append(out, imageDropped{QuestionID: d.QuestionID, AssetID: d.AssetID})
+		out = append(out, imageDropped{QuestionID: d.QuestionID, AssetID: d.AssetID, QuestionLeftOut: d.Question != nil})
 	}
 	return out
 }
@@ -588,7 +590,7 @@ func (t *tools) saveBankQuestions(ctx context.Context, c *call, bankID string, a
 		return nil, err
 	}
 	picked := make([]bankQuestion, len(raw))
-	var named, assets []string
+	var named, assets, films []string
 	for i, item := range raw {
 		q, err := checkBankQuestion(item, i)
 		if err != nil {
@@ -599,6 +601,10 @@ func (t *tools) saveBankQuestions(ctx context.Context, c *call, bankID string, a
 			named = append(named, id)
 		}
 		assets = append(assets, questions.AssetIDs(q.question)...)
+		materialdoc.QuestionFilms(q.question, func(id string) string {
+			films = append(films, id)
+			return id
+		})
 	}
 	// A drawing's images reach the bank too: its ops' and its block's sent
 	// pictures, which a new drawing's block (no board yet) keeps out of
@@ -606,7 +612,7 @@ func (t *tools) saveBankQuestions(ctx context.Context, c *call, bankID string, a
 	for _, d := range drawings {
 		assets = append(assets, d.imageIDs()...)
 	}
-	if err := t.heldBackAssets(ctx, c, assets); err != nil {
+	if err := t.heldBackAssets(ctx, c, assets, films); err != nil {
 		return nil, failed(err, "nothing was saved")
 	}
 	// Which of the named ids are the bank's, and their tags, for a replace
@@ -748,13 +754,22 @@ func checkBankQuestion(item any, i int) (bankQuestion, error) {
 	return q, err
 }
 
-// heldBackAssets refuses a bank write naming an image of what heldBack holds
-// (D33): a graded quiz live for the user, whose images frozenAssetReadable
-// opens to its assignees, would otherwise reach a bank of theirs, where
-// download_file serves the copy with nothing left to hold it back. An id that
-// names no image is the route's to drop and report. A film needs no such check:
-// one hidden from the user is not theirs to copy (filmReadableTx).
-func (t *tools) heldBackAssets(ctx context.Context, c *call, ids []string) error {
+// heldBackAssets refuses a bank write naming an image or film of what heldBack
+// holds (D33): a graded quiz live for the user, whose images
+// frozenAssetReadable and films FileReadRole open to its assignees, would
+// otherwise reach a bank of theirs, where download_file serves the copy with
+// nothing left to hold it back. An id that names neither is the route's to drop
+// and report.
+func (t *tools) heldBackAssets(ctx context.Context, c *call, ids, films []string) error {
+	if len(films) > 0 {
+		held, err := t.store.MCPHeldIDs(ctx, c.userID, films)
+		if err != nil {
+			return err
+		}
+		if len(held.Live) > 0 {
+			return refusal("Film " + strings.Join(held.Live, ", ") + " is part of a graded quiz the user has not submitted yet, so it cannot be copied into a bank. Nothing was saved.")
+		}
+	}
 	for _, id := range slices.Compact(slices.Sorted(slices.Values(ids))) {
 		asset, err := t.store.GetEditorAsset(ctx, id)
 		if errors.Is(err, store.ErrNotFound) {
@@ -819,7 +834,7 @@ type copyBankOut struct {
 	WorkspaceID   string         `json:"workspace_id,omitempty"`
 	TopicID       string         `json:"topic_id,omitempty"`
 	Created       bool           `json:"created,omitempty" jsonschema:"A new quiz was made, hidden from members until shown"`
-	QuestionIDs   []string       `json:"question_ids" jsonschema:"The copies' ids, in the order of question_ids; a duplicate's newest first, as browse_bank lists the new bank"`
+	QuestionIDs   []string       `json:"question_ids" jsonschema:"The copies' ids, in the order of question_ids, without a question left out (images_dropped); a duplicate's newest first, as browse_bank lists the new bank"`
 	Bank          *bankRow       `json:"bank,omitempty" jsonschema:"With duplicate: the new bank"`
 	ImagesDropped []imageDropped `json:"images_dropped,omitempty" jsonschema:"Images and films left out, by the bank question copied: the user cannot open them, they are unfinished, or a film is over their plan's file size"`
 }

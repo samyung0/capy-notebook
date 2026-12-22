@@ -183,7 +183,7 @@ func mcpListFiles() *MCPTool {
 		"topic_id": str("A topic id from list_workspaces: only the items in that topic."),
 		"kind": idList("Only these kinds: file kinds such as pdf, docx, pptx, xlsx, md, png, mp3, "+
 			"or note, quiz, flashcards, canvas; image and audio also match images and audio clips placed "+
-			"in notes and quizzes.", 1, 20),
+			"in notes and quizzes, and film also question banks' films.", 1, 20),
 		"query": map[string]any{"type": "string", "minLength": 1, "maxLength": 120,
 			"description": "Only items whose name holds this text, in any case."},
 		"scope": map[string]any{"type": "string", "enum": []string{"all", "owned"}, "default": "all",

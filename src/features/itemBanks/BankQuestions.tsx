@@ -38,6 +38,7 @@ import { blankQuestion } from '@/features/questions/types';
 import { firstExample } from '@/features/quizzes/calculation';
 import { m } from '@/i18n';
 import { unexpectedErrorId } from '@/lib/errors';
+import { leftOutText } from '@/lib/leftOut';
 import { PREF_KEYS } from '@/lib/localPrefs';
 import { useDebounced } from '@/lib/useDebounced';
 import { useLoadingReveal } from '@/lib/useLoadingReveal';
@@ -47,7 +48,7 @@ import {
   CalculationError,
 } from './BankQuestionItems';
 import { BankTargetMenu } from './BankTargetMenu';
-import { bankName, filmsLeftOut, questionCount } from './bankText';
+import { bankName, questionCount } from './bankText';
 
 const QuestionDialog = lazy(() =>
   import('@/features/questions/QuestionDialog').then((module) => ({
@@ -140,7 +141,7 @@ export function BankQuestions({ bank }: { bank: ItemBank }) {
             questions: questionCount(count),
           };
           userToast({
-            description: filmsLeftOut(droppedAssets),
+            description: leftOutText(droppedAssets),
             title: move ? m.bank_moved(text) : m.bank_copied(text),
           });
         },

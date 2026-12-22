@@ -1800,7 +1800,7 @@ components:
         provenance:
           $ref: "#/components/schemas/Provenance"
         questionIds:
-          description: The new quiz's question ids, in the order of questionIds
+          description: The new quiz's question ids, in the order of questionIds, without a question left out (droppedAssets)
           items:
             type: string
           type: array
@@ -2950,7 +2950,7 @@ components:
             $ref: "#/components/schemas/DroppedAsset"
           type: array
         questionIds:
-          description: The copies' ids in the target, in the order of questionIds
+          description: The copies' ids in the target, in the order of questionIds, without a question left out (droppedAssets)
           items:
             type: string
           type: array
@@ -3794,6 +3794,9 @@ components:
           description: "Set for a film left out as over the caller's per-file plan cap: that cap"
           format: int64
           type: integer
+        question:
+          description: "Set when the copy left the whole question out, a part of it having held nothing else: the question's first text, empty for one that only shows figures"
+          type: string
         questionId:
           type: string
       required:

@@ -121,7 +121,7 @@ type copyItemBankQuestionsInput struct {
 type copyItemBankQuestionsOutput struct {
 	Body struct {
 		Count         int                  `json:"count" doc:"Questions copied"`
-		QuestionIDs   []string             `json:"questionIds" nullable:"false" doc:"The copies' ids in the target, in the order of questionIds"`
+		QuestionIDs   []string             `json:"questionIds" nullable:"false" doc:"The copies' ids in the target, in the order of questionIds, without a question left out (droppedAssets)"`
 		DroppedAssets []store.DroppedAsset `json:"droppedAssets" nullable:"false" doc:"Images and films the copy left out, by the question copied; a move refuses instead"`
 	}
 }
@@ -197,7 +197,7 @@ type BankQuizReq struct {
 // BankQuizMade is the new quiz and the images and films the copies left out.
 type BankQuizMade struct {
 	apimodel.Material
-	QuestionIDs   []string             `json:"questionIds" nullable:"false" doc:"The new quiz's question ids, in the order of questionIds"`
+	QuestionIDs   []string             `json:"questionIds" nullable:"false" doc:"The new quiz's question ids, in the order of questionIds, without a question left out (droppedAssets)"`
 	DroppedAssets []store.DroppedAsset `json:"droppedAssets" nullable:"false" doc:"Images and films the copies left out, by the bank question copied: not ready, no longer there, or a film over the caller's per-file plan cap"`
 }
 
@@ -673,7 +673,18 @@ func checkBankQuestion(req ItemBankQuestionReq) ([]string, error) {
 }
 
 func bankError(err error) error {
+	var emptied *store.EmptiedQuestionsError
 	switch {
+	case errors.As(err, &emptied):
+		return &huma.ErrorModel{
+			Status: http.StatusUnprocessableEntity,
+			Title:  http.StatusText(http.StatusUnprocessableEntity),
+			Detail: "nothing was copied: " + err.Error(),
+			Errors: []*huma.ErrorDetail{{
+				Message: "bank_questions_emptied",
+				Value:   map[string]any{"droppedAssets": emptied.Dropped},
+			}},
+		}
 	case errors.Is(err, store.ErrTooManyBankQuestions):
 		return conflictError("bank_question_limit", err.Error())
 	case errors.Is(err, store.ErrTooManyItemBanks):

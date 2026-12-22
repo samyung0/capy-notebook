@@ -56,6 +56,28 @@ describe('frontend error normalization', () => {
     );
   });
 
+  // A bank copy with no question left to make (Epo 2026-12-23).
+  it('names the question a refused copy would have emptied', () => {
+    const film = {
+      assetId: 'f_1',
+      limitBytes: 10 << 20,
+      question: 'Watch the wave',
+      questionId: 'bq_1',
+    };
+    const error = new ApiError(422, 'Unprocessable Entity', undefined, {
+      code: 'bank_questions_emptied',
+      droppedAssets: [film],
+    });
+    expect(describeError(error)).toEqual({
+      description: m.bank_question_left_out_large({
+        mb: 10,
+        names: '"Watch the wave"',
+      }),
+      title: m.error_questions_not_copied_title(),
+    });
+    expect(unexpectedErrorId(error)).toBeNull();
+  });
+
   it.each([
     ['grading_limit', 429, m.error_grading_limit_title()],
     ['invite_recently_sent', 429, m.error_invite_recently_sent_title()],
