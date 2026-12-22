@@ -213,15 +213,18 @@ link and reports a click on a linked picture; Capy decides it is a film.
     workspace, or its owner's No workspace files);
   - else a ready, untrashed film there whose `copied_from` holds it, skipping
     copies hidden from members for a reader who can't edit the deck's
-    workspace: the copy made straight from it (the link last in its lineage)
-    first, then the newest;
+    workspace: the copy fewest clones from it first (`cardinality(copied_from)
+    - array_position(copied_from, link)`, so a chain of workspace clones
+    keeps to the film's own line; "Direct copy across chains"), the newest
+    among equals;
   - else the link, whose own read decides.
 
   So a workspace clone's deck plays the clone's copy of the film. The lookup
-  is asked again on each click, with no cache, and the link's own file read
-  starts with it, so a link the lookup answers waits for nothing more and only
-  a copy takes one more read. The film shows as loading until the lookup
-  answers; a failed lookup plays the link. As built: any file the reader can
+  is asked again on each click, with no cache. The link's own file read and
+  playback link start with it ("No extra wait", "Replay without waiting"), so
+  only drawing the film waits for the lookup; a copy it answers takes its own
+  read and link after. The film shows as loading until the lookup answers; a
+  failed lookup plays the link. As built: any file the reader can
   read is taken as the deck, and a deck opened from the Trash plays its link.
   Known limit: a deck cloned alone copies no films and plays the original
   wherever the reader can read it.
