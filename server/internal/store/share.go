@@ -816,19 +816,19 @@ func snapshotCloneFilesTx(ctx context.Context, tx pgx.Tx, where string, arg any)
 	return files, rows.Err()
 }
 
+// copiedFromMax is how many ancestors a file's lineage keeps, stored nearest
+// last (Epo 2026-12-22, "Cap lineage at 32"): a chain of clones stays bounded.
+const copiedFromMax = 32
+
 // insertCloneFileTx copies one snapshot file into workspaceID as newID: its
 // published bytes, made-from names, published captions and saved edit state, which reopens at
 // epoch 1 on the same base (job, refresh and notice columns start empty; the
 // reprocess mark travels, so a copy of bytes an export-only publication left
 // unindexed is indexed like its source). It keeps the source's hidden flag (Epo
 // 2026-11-04), which means nothing without a workspace, and records the source
-// as its nearest ancestor (copied_from, Epo 2026-12-22), keeping the nearest
-// copiedFromMax. Its thumbnail is copied under the new id once the transaction
-// commits.
-// copiedFromMax is how many ancestors a file's lineage keeps, nearest first
-// (Epo 2026-12-22, "Cap lineage at 32"): a chain of clones stays bounded.
-const copiedFromMax = 32
-
+// as its nearest ancestor, last in copied_from (Epo 2026-12-22), keeping the
+// nearest copiedFromMax. Its thumbnail is copied under the new id once the
+// transaction commits.
 func insertCloneFileTx(
 	ctx context.Context,
 	tx pgx.Tx,

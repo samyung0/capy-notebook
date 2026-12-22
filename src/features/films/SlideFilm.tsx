@@ -53,17 +53,18 @@ export function SlideFilm({
       errorBoundary: false,
     }
   );
-  // The link's own read starts with the lookup (Epo 2026-12-22, "No extra
-  // wait"): a link the lookup answers waits for nothing more, a copy for one
-  // more read. A failed lookup plays the link. Until the lookup answers, the
-  // film shows as loading.
+  // The link's own read and playback link start with the lookup (Epo
+  // 2026-12-22, "No extra wait", "Replay without waiting"): only drawing the
+  // film waits for it, and a copy it answers takes its own read and link
+  // after. A failed lookup plays the link. Until the lookup answers, the film
+  // shows as loading.
   const fileId = resolving ? linkId : (resolved?.fileId ?? linkId);
   const {
     data: file,
     isError: unreadable,
     isPending: reading,
   } = useFile(fileId, { errorBoundary: false });
-  const readable = !resolving && !!file && !file.trash && file.kind === 'film';
+  const readable = !!file && !file.trash && file.kind === 'film';
   const {
     data: links,
     isError: linkFailed,
@@ -158,7 +159,7 @@ export function SlideFilm({
           >
             {gone ? (
               <CannotShow label={m.film_cannot_show()} />
-            ) : !reading && links ? (
+            ) : !(resolving || reading) && links ? (
               <Suspense
                 fallback={<Skeleton className="size-full rounded-none" />}
               >

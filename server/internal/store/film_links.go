@@ -20,8 +20,9 @@ func (s *Store) CanLinkFilms(ctx context.Context, user, workspace string, ids []
 //   - linkID when that file sits live in the deck's place (its workspace, or
 //     for a deck in no workspace its owner's files there);
 //   - else a ready, live film there copied from it (files.copied_from), one
-//     hidden from members only for an editor: the copy made straight from it
-//     first, then the newest;
+//     hidden from members only for an editor: the copy fewest clones from it
+//     first (Epo 2026-12-22, "Direct copy across chains"), newest among
+//     equals;
 //   - else linkID, whose own read then decides.
 //
 // The deck's bytes keep the original's id.
@@ -44,7 +45,7 @@ func (s *Store) SlideFilmFile(ctx context.Context, deckID, linkID string, canEdi
 		(SELECT f.id FROM files f WHERE f.id=$2 AND f.trashed_at IS NULL AND `+place+`),
 		(SELECT f.id FROM files f WHERE `+place+` AND $2=ANY(f.copied_from)
 			AND f.kind='film' AND f.status='ready' AND f.trashed_at IS NULL AND (NOT f.hidden OR $3)
-			ORDER BY f.copied_from[cardinality(f.copied_from)]=$2 DESC, f.added_at DESC, f.id DESC LIMIT 1),
+			ORDER BY cardinality(f.copied_from) - array_position(f.copied_from, $2), f.added_at DESC, f.id DESC LIMIT 1),
 		$2)`, at, linkID, canEdit).Scan(&fileID)
 	return fileID, err
 }

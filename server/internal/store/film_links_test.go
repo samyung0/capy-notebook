@@ -21,7 +21,8 @@ func filmLinkTrash(t *testing.T, s *Store, fileID string) {
 //   - the source deck plays its own film by the link; once that film is
 //     trashed, a live copy of it there, and once that goes too, the link;
 //   - a workspace clone's deck plays the copy made straight from the film,
-//     though a duplicate's copy is newer;
+//     though a duplicate's copy is newer, and a clone of that clone plays the
+//     copy fewest clones from the film ("Direct copy across chains");
 //   - a copy hidden from members answers an editor alone;
 //   - a link with no copy answers itself.
 func TestSlideFilmResolvesThroughCopies(t *testing.T) {
@@ -77,6 +78,32 @@ func TestSlideFilmResolvesThroughCopies(t *testing.T) {
 	}
 	plays(deckCopy, film, false, direct, "the deck's copy")
 	plays(deckCopy, "f_nowhere", false, "f_nowhere", "a link with no copy")
+
+	// A clone of the clone: neither copy has the film last in its lineage,
+	// and the duplicate's line is a clone longer.
+	again, err := s.CloneWorkspace(ctx, owner, copied.ID, WorkspaceCreate{Name: "Slides copy copy"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var deckAgain, directAgain, duplicatesAgain string
+	if err := s.pool.QueryRow(ctx, `SELECT id FROM files WHERE workspace_id=$1 AND kind='slides'`, again.ID).Scan(&deckAgain); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range filmCopyRows(t, s, `workspace_id=$1`, again.ID) {
+		switch {
+		case slices.Equal(c.copiedFrom, []string{film, direct}):
+			directAgain = c.id
+		case slices.Equal(c.copiedFrom, []string{film, duplicate, duplicates}):
+			duplicatesAgain = c.id
+		}
+	}
+	if directAgain == "" || duplicatesAgain == "" {
+		t.Fatalf("second clone's film copies: direct %q, the duplicate's %q", directAgain, duplicatesAgain)
+	}
+	if _, err := s.pool.Exec(ctx, `UPDATE files SET added_at=added_at + interval '1 second' WHERE id=$1`, duplicatesAgain); err != nil {
+		t.Fatal(err)
+	}
+	plays(deckAgain, film, false, directAgain, "the second clone's deck")
 
 	if _, err := s.pool.Exec(ctx, `UPDATE files SET hidden=true WHERE id=$1`, direct); err != nil {
 		t.Fatal(err)

@@ -1520,14 +1520,19 @@ func TestFilmFileIDs(t *testing.T) {
 		}
 	}
 	moved := map[string]string{"f_front": "f_front2", "f_back": "f_back2", "f_stem": "f_stem2", "f_group": "f_group2", "f_part": "f_part2"}
-	for name, raw := range map[string]string{"set": set, "quiz": quiz} {
-		copied, err := RewriteFilmFileIDs(raw, moved)
+	for name, c := range map[string]struct {
+		raw  string
+		want []string
+	}{
+		"set":  {set, []string{"f_front2", "f_back2"}},
+		"quiz": {quiz, []string{"f_stem2", "f_group2", "f_part2"}},
+	} {
+		copied, err := RewriteFilmFileIDs(c.raw, moved)
 		if err != nil {
 			t.Fatal(err)
 		}
-		got, err := FilmFileIDs(copied)
-		if err != nil || len(got) == 0 || slices.ContainsFunc(got, func(id string) bool { return !strings.HasSuffix(id, "2") }) {
-			t.Errorf("%s copy films = %v, %v", name, got, err)
+		if got, err := FilmFileIDs(copied); err != nil || !slices.Equal(got, c.want) {
+			t.Errorf("%s copy films = %v, %v; want %v", name, got, err, c.want)
 		}
 	}
 }

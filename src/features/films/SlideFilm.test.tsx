@@ -6,8 +6,8 @@ import { getLocale } from '@/i18n';
 /* A copied deck keeps the original film's id in its bytes: the slide's link
    plays the film's copy in the deck's own place, and the link itself when the
    resolve fails (Epo 2026-12-22, "Resolve through the copy"). The link's own
-   read starts with the lookup, and nothing plays until the lookup answers
-   ("No extra wait"). */
+   read and playback link start with the lookup, and nothing plays until the
+   lookup answers ("No extra wait", "Replay without waiting"). */
 
 getLocale();
 const { document, window } = parseHTML(
@@ -24,6 +24,7 @@ Object.assign(globalThis, {
 });
 
 const resolve = vi.hoisted(() => ({
+  links: [] as string[],
   read: [] as string[],
   state: 'copy' as 'copy' | 'failed' | 'pending',
 }));
@@ -36,11 +37,14 @@ vi.mock('@/api/hooks', () => ({
       isPending: false,
     };
   },
-  useFileLinks: (id: string) => ({
-    data: id ? { url: `https://film.test/${id}.cmv` } : undefined,
-    isError: false,
-    refetch: vi.fn(),
-  }),
+  useFileLinks: (id: string) => {
+    if (id) resolve.links.push(id);
+    return {
+      data: id ? { url: `https://film.test/${id}.cmv` } : undefined,
+      isError: false,
+      refetch: vi.fn(),
+    };
+  },
   useSlideFilm: (_deckId: string, linkId: string) => {
     if (resolve.state === 'pending')
       return { data: undefined, isPending: true };
@@ -78,6 +82,7 @@ it("plays the film's copy a slide link resolves to, or the link", async () => {
   resolve.state = 'pending';
   await show('pending');
   expect(resolve.read).toContain('f_film');
+  expect(resolve.links).toContain('f_film');
   expect(played()).toBeUndefined();
 
   resolve.state = 'copy';
