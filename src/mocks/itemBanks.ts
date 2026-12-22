@@ -606,7 +606,10 @@ export const itemBankHandlers = (
         copy.questions = bank.questions.map(fresh);
         // Its cover too, an image one over its own copy (store/covers.go).
         copy.cover = bank.cover;
-        return HttpResponse.json(view(copy), { status: 201 });
+        return HttpResponse.json(
+          { ...view(copy), droppedAssets: [] },
+          { status: 201 }
+        );
       }
     ),
     http.put(
@@ -760,7 +763,7 @@ export const itemBankHandlers = (
           );
           touch(source.bank);
         }
-        return HttpResponse.json({ count: picked.length });
+        return HttpResponse.json({ count: picked.length, droppedAssets: [] });
       }
     ),
     // From the bank: a new quiz of copies, in the order picked.
@@ -789,7 +792,10 @@ export const itemBankHandlers = (
             body.gradedQuiz,
             quiz.id
           );
-        return HttpResponse.json(quiz, { status: 201 });
+        return HttpResponse.json(
+          { ...quiz, droppedAssets: [] },
+          { status: 201 }
+        );
       }
     ),
     // The quiz editor's From the bank: the copies come back to insert.
@@ -805,7 +811,7 @@ export const itemBankHandlers = (
         if (error) return error;
         const questions = quizCopies(bank, body.questionIds);
         if (!questions) return notFound();
-        return HttpResponse.json({ questions });
+        return HttpResponse.json({ droppedAssets: [], questions });
       }
     ),
   ];

@@ -605,8 +605,9 @@ func readsAsPaper(ctx context.Context, q rowQueryer, fileID, userID string) (boo
 // FileReadRole is FileEffectiveRole for the routes a reader opens a file
 // through (its row, its links, its view session): a file hidden from members
 // also opens, as a viewer, for one reading it as a question paper
-// (paperReaderSQL), and a bank question's film for the bank's readers
-// (bankFilmRole). Chat, the agent's tools and listings keep the hidden rule.
+// (paperReaderSQL) or playing it in a quiz (hiddenQuizFilms), and a bank
+// question's film for the bank's readers (bankFilmRole). Chat, the agent's
+// tools and listings keep the hidden rule.
 func (s *Store) FileReadRole(ctx context.Context, userID, fileID string) (WorkspaceRole, error) {
 	role, err := s.FileEffectiveRole(ctx, userID, fileID)
 	if !errors.Is(err, ErrNotFound) || userID == "" {
@@ -627,6 +628,13 @@ func (s *Store) FileReadRole(ctx context.Context, userID, fileID string) (Worksp
 	ok, perr := readsAsPaper(ctx, s.pool, fileID, userID)
 	if perr != nil {
 		return "", perr
+	}
+	if !ok {
+		shown, serr := hiddenQuizFilms(ctx, s.pool, userID, wsID, []string{fileID})
+		if serr != nil {
+			return "", serr
+		}
+		ok = len(shown) > 0
 	}
 	if !ok {
 		return "", ErrNotFound
@@ -783,7 +791,7 @@ type workspaceCloneFile struct {
 // ($1): ready files, and partial ones (failed with a served index, a part
 // missing), which copy as partial so the copy's owner can retry them (parts
 // design Q2). indexed counts only an index that is ready.
-func snapshotCloneFilesTx(ctx context.Context, tx pgx.Tx, where string, arg any) ([]workspaceCloneFile, error) {
+func snapshotCloneFilesTx(ctx context.Context, tx pgx.Tx, where string, args ...any) ([]workspaceCloneFile, error) {
 	rows, err := tx.Query(ctx,
 		`SELECT f.id, f.topic_id, f.position, f.name, f.kind, f.size_bytes, f.status,
 			i.served, f.parser, f.blob_path, f.source_etag,
@@ -797,7 +805,7 @@ func snapshotCloneFilesTx(ctx context.Context, tx pgx.Tx, where string, arg any)
 				WHERE fc.file_id=f.id AND rc.status='ready'
 			) AS served) i
 		 WHERE (f.status='ready' OR (f.status='failed' AND i.served)) AND f.trashed_at IS NULL AND `+where,
-		arg,
+		args...,
 	)
 	if err != nil {
 		return nil, err
@@ -1104,12 +1112,23 @@ func (s *Store) snapshotWorkspaceForClone(
 	}
 	rows.Close()
 
-	hiddenFiles := ` AND NOT f.hidden`
-	if seeHidden {
-		hiddenFiles = ""
+	// A hidden film goes with a quiz the viewer plays it in.
+	var played []string
+	if !seeHidden {
+		rows, err := tx.Query(ctx, `SELECT f.id FROM files f WHERE f.workspace_id=$1 AND f.hidden AND `+liveFilmSQL, workspaceID)
+		if err != nil {
+			return workspaceCloneSnapshot{}, err
+		}
+		films, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return workspaceCloneSnapshot{}, err
+		}
+		if played, err = hiddenQuizFilms(ctx, tx, actorID, workspaceID, films); err != nil {
+			return workspaceCloneSnapshot{}, err
+		}
 	}
 	if snapshot.files, err = snapshotCloneFilesTx(ctx, tx,
-		`f.workspace_id=$1`+hiddenFiles+` ORDER BY f.added_at`, workspaceID); err != nil {
+		`f.workspace_id=$1 AND ($2 OR NOT f.hidden OR f.id=ANY($3)) ORDER BY f.added_at`, workspaceID, seeHidden, played); err != nil {
 		return workspaceCloneSnapshot{}, err
 	}
 	for _, file := range snapshot.files {

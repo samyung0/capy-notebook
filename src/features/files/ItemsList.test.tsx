@@ -214,6 +214,36 @@ it('lists a cover image by its item', () => {
   );
 });
 
+// A bank question's film (Epo 2026-12-23) is listed as its pictures are: under
+// the bank, with nothing to open, and deleted for good.
+it("lists a bank question's film as the bank's", () => {
+  const film: Item = {
+    embed: {
+      assetId: 'f_film',
+      bank: true,
+      createdAt: at,
+      lostAccess: false,
+      materialKind: 'quiz',
+      materialTitle: '',
+      name: 'wave.cmv',
+      purpose: 'film',
+      sizeBytes: 2048,
+      workspaceName: '',
+    },
+    type: 'embed',
+  };
+  list.items = [film];
+  const html = render();
+  expect(html).toContain(
+    `aria-label="Select ${m.question_ui_question_bank()}"`
+  );
+  expect(html).toContain(`${m.file_kind_film()} · 2 KB`);
+  expect(html).toContain(`data-menu="${m.trash_delete_forever()}"`);
+  expect(deleteCopy([film]).body).toBe(
+    m.files_bank_media_delete_body({ name: 'wave.cmv' })
+  );
+});
+
 it("offers another member's block only what the caller may do", () => {
   list.items = [block({})];
   const own = render();

@@ -48,7 +48,15 @@ func (a *api) registerThumbnails(api huma.API) {
 // captureFileThumbnail stores an editor's capture of a file as its card,
 // charged to the file's payer (fileCaptureAllowed).
 func (a *api) captureFileThumbnail(ctx context.Context, in *captureThumbnailInput) (*Empty, error) {
-	if err := a.assertFileEditor(ctx, in.ID); err != nil {
+	err := a.assertFileEditor(ctx, in.ID)
+	if errors.Is(err, store.ErrNotFound) {
+		// A bank question's film has its bank's editors.
+		edits, berr := a.s.EditsBankFilm(ctx, userID(ctx), in.ID)
+		if edits || berr != nil {
+			err = berr
+		}
+	}
+	if err != nil {
 		return nil, hErr(err)
 	}
 	target, err := a.s.ThumbnailTarget(ctx, in.ID)

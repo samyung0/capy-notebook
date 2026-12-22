@@ -7,5 +7,7 @@
 
 export interface DroppedAsset {
   assetId: string;
+  /** Set for a film left out as over the caller's per-file plan cap: that cap */
+  limitBytes?: number;
   questionId: string;
 }

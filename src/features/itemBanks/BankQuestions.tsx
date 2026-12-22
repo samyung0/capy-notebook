@@ -47,7 +47,7 @@ import {
   CalculationError,
 } from './BankQuestionItems';
 import { BankTargetMenu } from './BankTargetMenu';
-import { bankName, questionCount } from './bankText';
+import { bankName, filmsLeftOut, questionCount } from './bankText';
 
 const QuestionDialog = lazy(() =>
   import('@/features/questions/QuestionDialog').then((module) => ({
@@ -133,13 +133,14 @@ export function BankQuestions({ bank }: { bank: ItemBank }) {
         targetBankId: target.id,
       },
       {
-        onSuccess: ({ count }) => {
+        onSuccess: ({ count, droppedAssets }) => {
           selection.clear();
           const text = {
             bank: bankName(target),
             questions: questionCount(count),
           };
           userToast({
+            description: filmsLeftOut(droppedAssets),
             title: move ? m.bank_moved(text) : m.bank_copied(text),
           });
         },

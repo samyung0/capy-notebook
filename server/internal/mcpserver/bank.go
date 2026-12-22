@@ -821,7 +821,7 @@ type copyBankOut struct {
 	Created       bool           `json:"created,omitempty" jsonschema:"A new quiz was made, hidden from members until shown"`
 	QuestionIDs   []string       `json:"question_ids" jsonschema:"The copies' ids, in the order of question_ids; a duplicate's newest first, as browse_bank lists the new bank"`
 	Bank          *bankRow       `json:"bank,omitempty" jsonschema:"With duplicate: the new bank"`
-	ImagesDropped []imageDropped `json:"images_dropped,omitempty" jsonschema:"Images and films left out, by the bank question copied"`
+	ImagesDropped []imageDropped `json:"images_dropped,omitempty" jsonschema:"Images and films left out, by the bank question copied: the user cannot open them, they are unfinished, or a film is over their plan's file size"`
 }
 
 // copyBankQuestions copies a bank's questions into another bank, the end of

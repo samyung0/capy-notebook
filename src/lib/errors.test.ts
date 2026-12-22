@@ -38,6 +38,24 @@ describe('frontend error normalization', () => {
     expect(errorCopy(error, 'fallback')).toBe(m.error_upload_incomplete());
   });
 
+  // A bank question's save or move with a film over the caller's file limit
+  // (Epo 2026-12-23); an upload's refusal names no film.
+  it('names the film over the file limit', () => {
+    const refused = (name?: string) =>
+      new ApiError(400, 'Bad Request', undefined, {
+        code: 'file_too_large',
+        maxBytes: 10 << 20,
+        name,
+      });
+    expect(describeError(refused('wave.cmv'))).toEqual({
+      description: m.error_film_too_large_body({ mb: 10, name: 'wave.cmv' }),
+      title: m.error_film_too_large_title(),
+    });
+    expect(describeError(refused()).title).not.toBe(
+      m.error_film_too_large_title()
+    );
+  });
+
   it.each([
     ['grading_limit', 429, m.error_grading_limit_title()],
     ['invite_recently_sent', 429, m.error_invite_recently_sent_title()],

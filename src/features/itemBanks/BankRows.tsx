@@ -12,7 +12,12 @@ import { relativeTime } from '@/features/materials/MaterialListCard';
 import { m } from '@/i18n';
 import { BankFormDialog } from './BankFormDialog';
 import { BankShareDialog } from './BankShareDialog';
-import { bankName, bankNote, questionCount } from './bankText';
+import {
+  bankName,
+  bankNote,
+  questionCount,
+  toastFilmsLeftOut,
+} from './bankText';
 
 export type BankSort = 'name' | 'owner' | 'questions' | 'updated';
 
@@ -92,7 +97,12 @@ export function BankMenu({
       icon: 'copy',
       label: m.bank_duplicate(),
       onClick: () =>
-        duplicate(bank.id, { onSuccess: (copy) => onDuplicated?.(copy) }),
+        duplicate(bank.id, {
+          onSuccess: (copy) => {
+            toastFilmsLeftOut(copy.droppedAssets);
+            onDuplicated?.(copy);
+          },
+        }),
     },
     ...(owner && !bank.isDefault
       ? [

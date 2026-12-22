@@ -307,11 +307,13 @@ func (a *api) thumbnailNeeded(ctx context.Context, f store.File) (bool, error) {
 	}
 	// A reader FileEffectiveRole does not know (a graded quiz's hidden paper,
 	// let in by FileReadRole) draws nothing; that is no error for the read.
+	// A bank question's film has its bank's editors.
 	role, err := a.s.FileEffectiveRole(ctx, userID(ctx), f.ID)
+	edits := err == nil && store.RoleCanEdit(role)
 	if errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrForbidden) {
-		return false, nil
+		edits, err = a.s.EditsBankFilm(ctx, userID(ctx), f.ID)
 	}
-	if err != nil || !store.RoleCanEdit(role) {
+	if err != nil || !edits {
 		return false, err
 	}
 	if needed, err := a.s.ThumbnailNeeded(ctx, f.ID); err != nil || !needed {

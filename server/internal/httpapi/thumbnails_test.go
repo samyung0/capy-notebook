@@ -1,13 +1,16 @@
 package httpapi_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/samyung0/capy-notebook/server/internal/auth"
 	"github.com/samyung0/capy-notebook/server/internal/blob"
 	"github.com/samyung0/capy-notebook/server/internal/httpapi"
 	"github.com/samyung0/capy-notebook/server/internal/models"
@@ -327,6 +330,27 @@ func TestBankQuestionFilmRoutes(t *testing.T) {
 	if kept.Question.Stem[0].FileID != own {
 		t.Fatalf("the edit moved the film to %s", kept.Question.Stem[0].FileID)
 	}
-	// Nobody manages it as a file, its payer included.
+	// The bank's editors draw its still, readers do not (Epo 2026-12-23).
+	capture := func(user string, want int) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/api/files/"+own+"/thumbnail", bytes.NewReader(webpCapture))
+		req.Header.Set("Content-Type", "image/webp")
+		req.Header.Set(auth.HeaderE2EUserID, user)
+		req.Header.Set(auth.HeaderE2ESecret, "e2e-test-secret")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		expectStatus(t, rec, want, user+"'s still")
+	}
+	capture("u_other", http.StatusNotFound)
+	capture("u_owner", http.StatusNoContent)
+	call(http.MethodGet, "/api/files/"+own, "u_owner", nil, http.StatusOK, &file)
+	if strings.Contains(file.ThumbnailURL, "0123abcd") {
+		t.Fatalf("the still stays %q", file.ThumbnailURL)
+	}
+	// Nobody manages it as a file, its payer included, who deletes it from
+	// their Files page as a bank's picture (Epo 2026-12-23).
 	call(http.MethodDelete, "/api/files/"+own, "u_owner", nil, http.StatusNotFound, nil)
+	call(http.MethodDelete, "/api/editor-assets/"+own, "u_other", nil, http.StatusNotFound, nil)
+	call(http.MethodDelete, "/api/editor-assets/"+own, "u_owner", nil, http.StatusNoContent, nil)
+	call(http.MethodGet, "/api/files/"+own, "u_owner", nil, http.StatusNotFound, nil)
 }

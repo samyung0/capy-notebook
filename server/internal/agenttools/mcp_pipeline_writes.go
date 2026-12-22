@@ -258,7 +258,7 @@ func mcpPipelineWriteDefinitions() []Definition {
 				"may name any image the user can open (a quiz's, a note's, another bank's), and a film block any film, which is copied " +
 				"into the bank and counts against the user's storage; one Capy cannot copy (the user cannot " +
 				"open it, it is unfinished, or it is over their plan's image size) is left out and named in " +
-				"images_dropped. Bank questions are saved one at a time: when one is refused, those before " +
+				"images_dropped, and a film over their plan's file size refuses the question. Bank questions are saved one at a time: when one is refused, those before " +
 				"it stay saved and the result says which. save_bank removes a bank's questions. To put bank " +
 				"questions into a quiz, use copy_bank_questions, which copies their images and films too: with " +
 				"quiz_id this tool refuses a browse_bank row's tags and dates and the bank's images.",

@@ -1,4 +1,5 @@
 import {
+  type ApiError,
   isApiError,
   isCreditsExhaustedError,
   isFileLimitError,
@@ -111,6 +112,19 @@ export function isNonDisclosing(error: unknown): boolean {
     isApiError(error) &&
     (error.status === 401 || error.status === 403 || error.status === 404)
   );
+}
+
+/** A bank question refused for a film over the caller's file limit (Epo
+ * 2026-12-23); the refusal names the film. */
+function filmTooLargeCopy({ body, code }: ApiError): ErrorDescription | null {
+  if (code !== 'file_too_large' || !body?.name) return null;
+  return {
+    description: m.error_film_too_large_body({
+      mb: Math.round(Number(body.maxBytes) / 1024 / 1024),
+      name: String(body.name),
+    }),
+    title: m.error_film_too_large_title(),
+  };
 }
 
 /** Copy for a server code whose status class alone would mislead. */
@@ -405,7 +419,7 @@ export function describeError(error: unknown): ErrorDescription {
   const kind = errorKind(error);
   const coded =
     kind !== 'offline' && isApiError(error) && error.code
-      ? codeCopy(error.code)
+      ? (filmTooLargeCopy(error) ?? codeCopy(error.code))
       : null;
   if (coded) return coded;
   switch (kind) {

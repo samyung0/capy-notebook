@@ -870,7 +870,7 @@ func (s *Store) lockEditorAssetScopeTx(ctx context.Context, tx pgx.Tx, workspace
 type EditorAssetItem struct {
 	ID      string `json:"assetId"`
 	Name    string `json:"name"`
-	Purpose string `json:"purpose" enum:"image,audio,cover"`
+	Purpose string `json:"purpose" enum:"image,audio,cover,film"`
 	// CoverOf is a cover image's item kind (covers.go): a quiz's or set's sits
 	// in it as MaterialID; a workspace's names WorkspaceID, a bank's BankID,
 	// and MaterialTitle is that item's name.
@@ -926,7 +926,9 @@ var editorAssetSort = listSort{column: "a.created_at", kind: "time"}
 
 // ListEditorAssets pages, newest first, through the images and audio the user
 // pays for (editor_assets_payer_idx), in materials and in item bank questions,
-// and the cover images it uploaded for workspaces, banks, quizzes and sets.
+// and the cover images it uploaded for workspaces, banks, quizzes and sets. A
+// bank question's films are files rows, listed as its images are (Epo
+// 2026-12-23, "List in Files, as pictures").
 // Media in a trashed note or set it can still open are left out: they go with
 // that material's trash and purge.
 func (s *Store) ListEditorAssets(ctx context.Context, userID string, f EditorAssetFilter) (EditorAssetPage, error) {
@@ -962,7 +964,12 @@ func (s *Store) ListEditorAssets(ctx context.Context, userID string, f EditorAss
 			CASE WHEN a.purpose<>'cover' THEN '' WHEN vw.id IS NOT NULL THEN 'workspace' WHEN vb.id IS NOT NULL THEN 'bank'
 				ELSE COALESCE(m.kind::text, '') END,
 			CASE WHEN l.lost THEN '' ELSE COALESCE(vb.id, '') END
-		FROM editor_assets a
+		FROM (SELECT id, name, purpose::text, size_bytes, created_at, thumbnail_key, material_id, bank_question_id, workspace_id, item_bank_id
+				-- A drawn sample answer's board goes with its quiz, never alone.
+				FROM editor_assets WHERE user_id=$1 AND status='ready' AND trashed_at IS NULL AND purpose IN ('image','audio','cover')
+			UNION ALL
+			SELECT id, name, 'film', size_bytes, added_at, thumbnail_key, NULL, bank_question_id, NULL, NULL
+				FROM files WHERE user_id=$1 AND bank_question_id IS NOT NULL) a
 		LEFT JOIN materials m ON m.id=a.material_id
 		LEFT JOIN materials top ON top.id=COALESCE(m.parent_material_id, m.id)
 		LEFT JOIN item_bank_questions q ON q.id=a.bank_question_id
@@ -976,10 +983,8 @@ func (s *Store) ListEditorAssets(ctx context.Context, userID string, f EditorAss
 			WHEN vb.id IS NOT NULL THEN NOT `+bankReadableSQL("vb.id", "$1")+`
 			WHEN vw.id IS NOT NULL THEN `+lostAccessSQL("vw.id", "$1")+`
 			ELSE `+embedHomeLostSQL("top", "$1")+` END AS lost) l
-		WHERE a.user_id=$1 AND a.status='ready' AND a.trashed_at IS NULL
-			AND (m.id IS NOT NULL OR q.id IS NOT NULL OR vw.id IS NOT NULL OR vb.id IS NOT NULL)
-			-- A drawn sample answer's board goes with its quiz, never alone.
-			AND a.purpose IN ('image','audio','cover') AND `+filter+clause+
+		WHERE (m.id IS NOT NULL OR q.id IS NOT NULL OR vw.id IS NOT NULL OR vb.id IS NOT NULL)
+			AND `+filter+clause+
 		orderClause(editorAssetSort, "a.id", false)+fmt.Sprintf(` LIMIT $%d`, len(args)), args...)
 	if err != nil {
 		return EditorAssetPage{}, err
@@ -1007,12 +1012,15 @@ func (s *Store) ListEditorAssets(ctx context.Context, userID string, f EditorAss
 // it sits and whatever the payer may still do there (Q273): the material
 // keeps the node, which then reads as removed by its uploader
 // (MissingEditorAssetIDs), instead of the delete editing its content. It goes
-// at once: a trashed asset would come back with the material's next save.
+// at once: a trashed asset would come back with the material's next save. A
+// bank question's film goes the same way, its question then showing that it
+// can't be shown (Epo 2026-12-23).
 func (s *Store) DeleteEditorAsset(ctx context.Context, payerID, assetID string) error {
 	return s.inTx(ctx, func(tx pgx.Tx) error {
 		var workspaceID string
 		err := tx.QueryRow(ctx, `SELECT COALESCE(workspace_id,'') FROM editor_assets
-			WHERE id=$1 AND user_id=$2 AND status='ready'`, assetID, payerID).Scan(&workspaceID)
+			WHERE id=$1 AND user_id=$2 AND status='ready'
+			UNION ALL SELECT '' FROM files WHERE id=$1 AND user_id=$2 AND bank_question_id IS NOT NULL`, assetID, payerID).Scan(&workspaceID)
 		if isNoRows(err) {
 			return ErrNotFound
 		}
@@ -1032,8 +1040,11 @@ func (s *Store) DeleteEditorAsset(ctx context.Context, payerID, assetID string) 
 		if err := s.lockStorageRowTx(ctx, tx, payerID); err != nil {
 			return err
 		}
-		tag, err := tx.Exec(ctx, `DELETE FROM editor_assets WHERE id=$1`, assetID)
-		if err == nil && tag.RowsAffected() == 0 {
+		var deleted int
+		err = tx.QueryRow(ctx, `WITH asset AS (DELETE FROM editor_assets WHERE id=$1 RETURNING 1),
+			film AS (DELETE FROM files WHERE id=$1 AND user_id=$2 AND bank_question_id IS NOT NULL RETURNING 1)
+			SELECT (SELECT count(*) FROM asset) + (SELECT count(*) FROM film)`, assetID, payerID).Scan(&deleted)
+		if err == nil && deleted == 0 {
 			err = ErrNotFound
 		}
 		return err

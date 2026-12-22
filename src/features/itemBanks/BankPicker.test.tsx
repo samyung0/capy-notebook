@@ -2,6 +2,7 @@ import { parseHTML } from 'linkedom';
 import { expect, it, vi } from 'vitest';
 import type {
   AssignmentFormReq,
+  DroppedAsset,
   ItemBank,
   ItemBankQuestion,
 } from '@/api/types';
@@ -39,9 +40,17 @@ const question = (id: string, text: string, marks: number) =>
   }) satisfies ItemBankQuestion;
 
 const create = vi.hoisted(() =>
-  vi.fn(() => Promise.resolve({ assignmentId: 'as_1', id: 'qz_1' }))
+  vi.fn(() =>
+    Promise.resolve({
+      assignmentId: 'as_1',
+      droppedAssets: [] as DroppedAsset[],
+      id: 'qz_1',
+    })
+  )
 );
 const copy = vi.hoisted(() => vi.fn());
+const toast = vi.hoisted(() => vi.fn());
+vi.mock('@/components/ui/userToast', () => ({ userToast: toast }));
 vi.mock('@/api/hooks', () => ({
   useCopyBankQuestions: () => ({ isPending: false, mutate: copy }),
   useCreateBankQuiz: () => ({ isPending: false, mutateAsync: create }),
@@ -214,6 +223,45 @@ it('copies the questions picked from the bank shown', async () => {
   expect(create).toHaveBeenCalledWith(
     expect.objectContaining({ bankId: 'bk_chem', questionIds: ['bq2'] })
   );
+  await act(async () => root.unmount());
+});
+
+// A film over the caller's file limit stays out of the copy, which says so
+// (Epo 2026-12-23): the new quiz's and the quiz editor's.
+it('says a film was left out as too large', async () => {
+  const film = { assetId: 'f_1', limitBytes: 10 << 20, questionId: 'bq2' };
+  const title = m.bank_film_left_out({ mb: 10 });
+  create.mockResolvedValueOnce({
+    assignmentId: 'as_1',
+    droppedAssets: [film],
+    id: 'qz_1',
+  });
+  const root = createRoot(document.getElementById('root') as never);
+  await act(async () => root.render(<Harness />));
+  await click(pick('Explain turgor.'));
+  await click(byText('button', m.action_continue()));
+  expect(toast).toHaveBeenCalledExactlyOnceWith({ title });
+
+  toast.mockClear();
+  const onAdd = vi.fn();
+  copy.mockImplementationOnce((_body, { onSuccess }) =>
+    onSuccess({ droppedAssets: [film], questions: [] })
+  );
+  await act(async () =>
+    root.render(
+      <BankQuestionsDialog
+        existing={[]}
+        onAdd={onAdd}
+        onClose={() => {}}
+        open
+        quizId="qz_1"
+      />
+    )
+  );
+  await click(pick('Explain turgor.'));
+  await click(byText('button', m.bank_add_one_question()));
+  expect(toast).toHaveBeenCalledExactlyOnceWith({ title });
+  expect(onAdd).toHaveBeenCalledWith([]);
   await act(async () => root.unmount());
 });
 

@@ -874,6 +874,7 @@ export type {
   BankQuizReq,
   CopyItemBankQuestionsReq,
   CreateItemBankReq,
+  DroppedAsset,
   ItemBank,
   ItemBankPrivacy,
   ItemBankQuestionReq,

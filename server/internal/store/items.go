@@ -197,6 +197,10 @@ func itemUnionSQL(all, canvases bool) string {
 		FROM editor_assets a JOIN item_bank_questions q ON q.id=a.bank_question_id
 		WHERE a.user_id=$1 AND a.status='ready' AND a.trashed_at IS NULL AND a.purpose IN ('image','audio')
 	UNION ALL
+	-- A bank question's film, listed as its images are (Epo 2026-12-23).
+	SELECT 'embed', f.id, 'embed:' || f.id, f.added_at, '', f.size_bytes, 'film', '', NULL, NULL
+		FROM files f WHERE f.user_id=$1 AND f.bank_question_id IS NOT NULL
+	UNION ALL
 	-- A workspace's or bank's cover image, named after its item.
 	SELECT 'embed', a.id, 'embed:' || a.id, a.created_at,
 			lower(COALESCE(` + workspaceNameSQL("cw.id", "cw.name") + `, cb.name, '')), a.size_bytes, a.purpose::text,

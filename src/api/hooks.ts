@@ -102,6 +102,7 @@ import type {
   CreateWorkspaceReq,
   Customization,
   DeletionPreflight,
+  DroppedAsset,
   EditableQuiz,
   EditorAssetItem,
   ExplorePage,
@@ -1852,6 +1853,8 @@ export function useDeleteEditorAsset() {
       );
       invalidateItemLists(qc, qk.itemsRoot);
       invalidateItemLists(qc, qk.usage);
+      // A bank question's film: its question reads that it is gone.
+      if (purpose === 'film') qc.removeQueries({ queryKey: qk.file(assetId) });
       if (purpose === 'cover') {
         qc.invalidateQueries({ queryKey: ['workspaces'] });
         qc.invalidateQueries({ queryKey: ['item-banks'] });
@@ -2892,6 +2895,13 @@ export function useCreateStandaloneNote() {
   });
 }
 
+/** The films a copied item links may land beside it as files (Epo
+ * 2026-12-22). */
+function invalidateFilmCopies(qc: QueryClient, wsId?: string) {
+  qc.invalidateQueries({ queryKey: qk.ownedFilesRoot });
+  if (wsId) qc.invalidateQueries({ queryKey: qk.files(wsId) });
+}
+
 /** Copy a material into a workspace the caller edits (in a topic, an
  * existing one or one named), or with no workspace into a private copy. */
 export function useCloneMaterial(options?: MutationUiOptions) {
@@ -2907,10 +2917,7 @@ export function useCloneMaterial(options?: MutationUiOptions) {
           : 'material'
       );
       invalidateAllMaterials(qc);
-      // The films it links may land beside it as files (Epo 2026-12-22).
-      qc.invalidateQueries({ queryKey: qk.ownedFilesRoot });
-      if (material.workspaceId)
-        qc.invalidateQueries({ queryKey: qk.files(material.workspaceId) });
+      invalidateFilmCopies(qc, material.workspaceId);
       if (body.topicName && material.workspaceId)
         qc.invalidateQueries({ queryKey: qk.topics(material.workspaceId) });
     },
@@ -3083,11 +3090,12 @@ export function useCreateBankQuiz(wsId: string, options?: MutationUiOptions) {
       bankId,
       ...body
     }: { bankId: string } & Omit<BankQuizReq, 'workspaceId'>) =>
-      api.post<Material>(`/item-banks/${encodeURIComponent(bankId)}/quizzes`, {
-        ...body,
-        workspaceId: wsId,
-      }),
+      api.post<Material & { droppedAssets: DroppedAsset[] }>(
+        `/item-banks/${encodeURIComponent(bankId)}/quizzes`,
+        { ...body, workspaceId: wsId }
+      ),
     onSuccess: (mt) => {
+      invalidateFilmCopies(qc, wsId);
       qc.invalidateQueries({ queryKey: qk.materials(wsId) });
       qc.invalidateQueries({ queryKey: qk.practice(wsId) });
       invalidateOwnedMaterials(qc);
@@ -3099,11 +3107,17 @@ export function useCreateBankQuiz(wsId: string, options?: MutationUiOptions) {
 /** The quiz editor's From the bank: copies of the picked bank questions,
  * images made the quiz's own, for the editor to insert through its rooms. */
 export function useCopyBankQuestions(quizId: string) {
+  const qc = useQueryClient();
   return useMutation({
     mutationFn: (body: BankQuestionsCopyReq) =>
-      api.post<{ questions: Question[] }>(
+      api.post<{ droppedAssets: DroppedAsset[]; questions: Question[] }>(
         `/quizzes/${encodeURIComponent(quizId)}/bank-questions`,
         body
+      ),
+    onSuccess: () =>
+      invalidateFilmCopies(
+        qc,
+        qc.getQueryData<Material>(qk.material(quizId))?.workspaceId
       ),
   });
 }

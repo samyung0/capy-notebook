@@ -394,7 +394,8 @@ session), charged to the file's payer.
 **Endpoint.** `POST /api/files/{id}/thumbnail`, raw body `image/webp`, `204` on
 success ([handler](../server/internal/httpapi/huma_thumbnails.go)):
 
-- Edit role only (`assertFileEditor`; anyone else gets `404`), and only for
+- Edit role only (`assertFileEditor`, or for a bank question's film its bank's
+  editors, `EditsBankFilm`; anyone else gets `404`), and only for
   files that open in an Office editor (`store.SourceEditFormat` is docx, xlsx
   or pptx), PDFs, images and films (anything else `422`). Refused (`403`),
   as a canvas's card is, while the caller's or the payer's account is frozen

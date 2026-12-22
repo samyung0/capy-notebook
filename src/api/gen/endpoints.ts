@@ -5109,7 +5109,7 @@ export const getDeleteEditorAssetUrl = (assetId: string,) => {
 }
 
 /**
- * @summary Delete an image or audio clip the caller pays for in a note it can no longer open
+ * @summary Delete for good an image, audio clip or bank question's film the caller pays for
  */
 export const deleteEditorAsset = async (assetId: string, options?: RequestInit): Promise<deleteEditorAssetResponse> => {
 

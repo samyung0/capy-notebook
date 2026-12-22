@@ -2024,11 +2024,14 @@ refusal on.
 **Dropped images and films are named** (Epo 2026-11-18, no silent deletes). The bank
 question writes (`POST`/`PUT …/questions`), `…/questions/copy`,
 `…/duplicate`, `…/quizzes` and `/api/quizzes/{id}/bank-questions` answer
-`droppedAssets`, `[{questionId, assetId}]`, a film's `assetId` its file id: the
+`droppedAssets`, `[{questionId, assetId, limitBytes?}]`, a film's `assetId` its file id: the
 images and films a write could not adopt
 (`writeBankQuestionTx`) or a copy left out (`quizCopies`,
-`copyBankQuestionsTx`), each with the question written or copied. The app's
-dialogs do not show them yet; MCP passes them on as `images_dropped`.
+`copyBankQuestionsTx`), each with the question written or copied. `limitBytes`
+marks a film a copy left out as over the caller's per-file cap; the app's
+copies, duplicates and quizzes say so in a toast (Epo 2026-12-23), and nothing
+for the rest, whose question already shows them as gone. MCP passes them all on
+as `images_dropped`.
 
 Images and drawn samples are editor assets. A write keeps the question's own
 (`editor_assets.bank_question_id`), copies any other asset the caller may read
@@ -2036,8 +2039,8 @@ Images and drawn samples are editor assets. A write keeps the question's own
 caller after the storage gate (uploader pays), drops the rest
 (`RewriteAssetIDs`), and deletes the question's images it no longer names.
 Deleting the question, or its bank, deletes its images; they resolve for the
-bank's viewers and up. In Files they show as a question bank's, with nothing to
-open. The bank dialog has no image upload of its own yet (`uploadAsset` is not
+bank's viewers and up. In Files they show as a question bank's, films too, with
+nothing to open. The bank dialog has no image upload of its own yet (`uploadAsset` is not
 passed), so new images come from a quiz, a canvas or MCP. Films follow the
 same rules as files of the question's own ([films](films.md#question-banks)).
 

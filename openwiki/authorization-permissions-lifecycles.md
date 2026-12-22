@@ -526,6 +526,12 @@ unchanged.
   the hidden rule too (`FileEffectiveRole`): chat, the agent's tools, Recent,
   search and the lists, and the file stays hidden in Files. Staff hide the paper themselves to keep
   it unread before the quiz; nothing changes the flag for them.
+- **A quiz's films** (Epo 2026-12-23). A film in a class quiz has two routes,
+  each with its own gate: Files, shut while the film is hidden, and the quiz. A
+  hidden film reads as a viewer's file (`FileReadRole`, `hiddenQuizFilms`) for a
+  member who can open a quiz that shows it, or who started the graded quiz
+  whose questions show it, and for no one else; everything else keeps the
+  hidden rule ([hidden films](films.md#hidden-films)).
 - **Owned by a graded quiz** (Epo 2026-11-14). A quiz a marked assignment owns
   (`materials.assignment_id`, migration 0174) is hidden for good: claiming it
   sets `hidden`, and `materialHiddenSQL` and `live_access` read it as hidden
@@ -586,7 +592,8 @@ unchanged.
   workspaces the caller can edit, generation and extraction their workspace
   (both need edit). Search, summary search, the outline, page and range reads
   and history passages filter on it; the knowledge library has no flag.
-- **Clone.** A viewer's workspace clone leaves hidden items out, and a viewer
+- **Clone.** A viewer's workspace clone leaves hidden items out, but for the
+  films a quiz they can open plays them, and a viewer
   cannot clone one alone (`cloneFileOnce`, `materialEffectiveAccess`), except a
   file they pay for (D3). An owner's or editor's clone, of the
   workspace or of one item, copies each item's flag as it is: hidden stays
@@ -1600,7 +1607,10 @@ people (Epo 2026-12-03, Canvas's model; migration `0209_item_banks.sql`).
   2026-12-22, [films](films.md#question-banks)): `FileReadRole` lets the bank's
   readers open one as a viewer (`bankFilmRole`), and every other file rule
   (`FileEffectiveRole`, lists, search, rename, move, trash, clone, links from
-  another item) finds none, for its payer and the bank's owner too.
+  another item) finds none, for its payer and the bank's owner too. Two
+  exceptions (Epo 2026-12-23): its payer sees it on their Files page and
+  deletes it there, as a bank's image, and keeps opening it after losing the
+  bank; the bank's editors may store its still (`EditsBankFilm`).
   Every account has one default bank (My bank), made by a trigger on `users`,
   which cannot be renamed or deleted (422) but shares like any other.
 - **Sharing with a workspace** needs the owner to be that workspace's staff

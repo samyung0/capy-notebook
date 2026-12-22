@@ -159,12 +159,15 @@ type BankCopied struct {
 // DroppedAsset is an image or film a bank write or copy could not copy and
 // left out of the question it names (Epo 2026-11-18, no silent deletes): the
 // caller cannot read it, it is not ready (or a film is trashed), it is a cover,
-// an image is over the caller's plan cap, or the id names neither. QuestionID
-// is the question written, or for a copy the question copied; AssetID is a
-// film's file id.
+// it is over the caller's plan cap, or the id names neither. QuestionID is the
+// question written, or for a copy the question copied; AssetID is a film's
+// file id. LimitBytes is set for a film a copy left out as over the caller's
+// per-file cap: that cap, for the app to say so (Epo 2026-12-23, "Leave out,
+// tell them").
 type DroppedAsset struct {
 	QuestionID string `json:"questionId"`
 	AssetID    string `json:"assetId"`
+	LimitBytes int64  `json:"limitBytes,omitempty" doc:"Set for a film left out as over the caller's per-file plan cap: that cap"`
 }
 
 // ItemBankShare is one workspace a bank is shared with.
@@ -216,10 +219,10 @@ type ItemBankQuestion struct {
 	Tags      []string       `json:"tags" nullable:"false"`
 	CreatedAt time.Time      `json:"createdAt"`
 	UpdatedAt time.Time      `json:"updatedAt"`
-	// Dropped is the image and film ids a write left out
+	// Dropped is the images and films a write left out
 	// (writeBankQuestionTx); routes answer them on their own output, and copy
 	// Thumbnails, its new films' (ThumbnailCopy).
-	Dropped    []string        `json:"-"`
+	Dropped    []DroppedAsset  `json:"-"`
 	Thumbnails []ThumbnailCopy `json:"-"`
 }
 
@@ -955,8 +958,9 @@ func (s *Store) copyBankQuestionsTx(ctx context.Context, tx pgx.Tx, actorID, sou
 				return nil, BankCopied{}, err
 			}
 			copies = append(copies, bankCopy{from: from, id: id})
-			for _, assetID := range written.Dropped {
-				copied.Dropped = append(copied.Dropped, DroppedAsset{QuestionID: from, AssetID: assetID})
+			for _, dropped := range written.Dropped {
+				dropped.QuestionID = from
+				copied.Dropped = append(copied.Dropped, dropped)
 			}
 			copied.Thumbnails = append(copied.Thumbnails, written.Thumbnails...)
 		}
@@ -1232,10 +1236,11 @@ func (s *Store) writeBankQuestionTx(ctx context.Context, tx pgx.Tx, actorID, id 
 	if err != nil {
 		return ItemBankQuestion{}, err
 	}
-	var dropped []string
+	var dropped []DroppedAsset
 	for _, assetID := range named {
-		if _, ok := idMap[assetID]; !ok && !slices.Contains(dropped, assetID) {
-			dropped = append(dropped, assetID)
+		out := DroppedAsset{QuestionID: id, AssetID: assetID}
+		if _, ok := idMap[assetID]; !ok && !slices.Contains(dropped, out) {
+			dropped = append(dropped, out)
 		}
 	}
 	if !questions.RewriteAssetIDs(question, idMap) {
@@ -1542,7 +1547,7 @@ func (s *Store) createQuizCopyTx(ctx context.Context, tx pgx.Tx, mt Material, pi
 	if err := s.copyQuizAssetsTx(ctx, tx, mt.CreatedBy, mt.WorkspaceID, mt.ID, picked); err != nil {
 		return "", "", nil, err
 	}
-	if thumbnails, err = s.copyQuizFilmsTx(ctx, tx, mt.CreatedBy, mt.WorkspaceID, mt.TopicID, picked); err != nil {
+	if thumbnails, err = s.copyQuizFilmsTx(ctx, tx, mt.CreatedBy, mt.WorkspaceID, mt.TopicID, mt.Hidden || mt.GradedQuiz != nil, picked); err != nil {
 		return "", "", nil, err
 	}
 	if len(lost) > 0 {
@@ -1602,7 +1607,7 @@ func (s *Store) CopyBankQuestionsToQuiz(ctx context.Context, actorID, quizID, ba
 		return BankQuizCopies{}, err
 	}
 	out := BankQuizCopies{Questions: picked.questions, Dropped: picked.dropped}
-	if len(picked.assets) > 0 || len(picked.films) > 0 {
+	if len(picked.assets) > 0 || len(picked.filmLinks) > 0 {
 		err = s.inTx(ctx, func(tx pgx.Tx) error {
 			// The quiz's own upload locks, which also find it live there.
 			if _, err := s.lockEditorAssetScopeTx(ctx, tx, quiz.WorkspaceID, quizID, actorID); err != nil {
@@ -1611,7 +1616,13 @@ func (s *Store) CopyBankQuestionsToQuiz(ctx context.Context, actorID, quizID, ba
 			if err := s.copyQuizAssetsTx(ctx, tx, actorID, quiz.WorkspaceID, quizID, picked); err != nil {
 				return err
 			}
-			out.Thumbnails, err = s.copyQuizFilmsTx(ctx, tx, actorID, quiz.WorkspaceID, quiz.TopicID, picked)
+			// An embedded quiz is hidden as its note is.
+			var hidden bool
+			if err := tx.QueryRow(ctx, `SELECT `+materialHiddenSQL+` FROM materials q
+				JOIN materials m ON m.id=COALESCE(q.parent_material_id, q.id) WHERE q.id=$1`, quizID).Scan(&hidden); err != nil {
+				return err
+			}
+			out.Thumbnails, err = s.copyQuizFilmsTx(ctx, tx, actorID, quiz.WorkspaceID, quiz.TopicID, hidden, picked)
 			return err
 		})
 		if err != nil {
@@ -1726,7 +1737,7 @@ func (s *Store) readBankCopies(ctx context.Context, actorID, bankID, workspaceID
 		}
 		picked[i] = q
 	}
-	owners, links, copies, err := s.planBankFilms(ctx, actorID, workspaceID, films)
+	owners, links, copies, over, err := s.planBankFilms(ctx, actorID, workspaceID, films)
 	if err != nil {
 		return quizCopies{}, err
 	}
@@ -1736,8 +1747,8 @@ func (s *Store) readBankCopies(ctx context.Context, actorID, bankID, workspaceID
 	}
 	for i, q := range out.questions {
 		if !linkQuestionFilms(q, func(id string) string {
-			if owners[id] != questionIDs[i] {
-				out.dropped = append(out.dropped, DroppedAsset{QuestionID: questionIDs[i], AssetID: id})
+			if owners[id] != questionIDs[i] || links[id] == "" {
+				out.dropped = append(out.dropped, DroppedAsset{QuestionID: questionIDs[i], AssetID: id, LimitBytes: over[id]})
 				return ""
 			}
 			return links[id]

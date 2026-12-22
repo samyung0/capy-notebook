@@ -1761,7 +1761,7 @@ components:
         description:
           type: string
         droppedAssets:
-          description: "Images and films the copies left out, by the bank question copied: not ready, or no longer there"
+          description: "Images and films the copies left out, by the bank question copied: not ready, no longer there, or a film over the caller's per-file plan cap"
           items:
             $ref: "#/components/schemas/DroppedAsset"
           type: array
@@ -2917,7 +2917,7 @@ components:
           readOnly: true
           type: string
         droppedAssets:
-          description: "Images and films the copies left out, by the bank question copied: not ready, or no longer there"
+          description: "Images and films the copies left out, by the bank question copied: not ready, no longer there, or a film over the caller's per-file plan cap"
           items:
             $ref: "#/components/schemas/DroppedAsset"
           type: array
@@ -3790,6 +3790,10 @@ components:
       properties:
         assetId:
           type: string
+        limitBytes:
+          description: "Set for a film left out as over the caller's per-file plan cap: that cap"
+          format: int64
+          type: integer
         questionId:
           type: string
       required:
@@ -3844,6 +3848,7 @@ components:
             - image
             - audio
             - cover
+            - film
           type: string
         sizeBytes:
           format: int64
@@ -5275,7 +5280,7 @@ components:
         description:
           type: string
         droppedAssets:
-          description: "Images and films the copy left out, by the question copied: the caller cannot read them, they are not ready, or an image is over the caller's plan cap"
+          description: "Images and films the copy left out, by the question copied: the caller cannot read them, they are not ready, or one is over the caller's plan cap"
           items:
             $ref: "#/components/schemas/DroppedAsset"
           type: array
@@ -13763,7 +13768,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
-      summary: Delete an image or audio clip the caller pays for in a note it can no longer open
+      summary: Delete for good an image, audio clip or bank question's film the caller pays for
       tags:
         - Content
   /api/editor-assets/{assetId}/board:
