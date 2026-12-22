@@ -742,7 +742,7 @@ func TestACanvasIsNeverLinkedOrCopied(t *testing.T) {
 	if _, err := f.s.UpdateStandaloneMaterialPrivacy(ctx, f.editor, canvas.ID, "", "link"); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("a canvas took a link: %v", err)
 	}
-	if _, err := f.s.CloneMaterial(ctx, f.user, canvas.ID, CloneTarget{}); !errors.Is(err, ErrNotFound) {
+	if _, _, err := f.s.CloneMaterial(ctx, f.user, canvas.ID, CloneTarget{}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("a canvas was cloned: %v", err)
 	}
 }

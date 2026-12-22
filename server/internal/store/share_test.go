@@ -323,7 +323,7 @@ func TestConcurrentMaterialClonesBothComplete(t *testing.T) {
 	errs := make(chan error, len(targets))
 	for _, targetID := range targets {
 		go func() {
-			_, cloneErr := s.CloneMaterial(ctx, targetID, source.ID, CloneTarget{Name: "Clone"})
+			_, _, cloneErr := s.CloneMaterial(ctx, targetID, source.ID, CloneTarget{Name: "Clone"})
 			errs <- cloneErr
 		}()
 	}
@@ -362,7 +362,7 @@ func TestMaterialCloneDoesNotWaitForSourceRow(t *testing.T) {
 
 	cloneCtx, cloneCancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cloneCancel()
-	if _, err := s.CloneMaterial(cloneCtx, targetID, source.ID, CloneTarget{Name: "Clone"}); err != nil {
+	if _, _, err := s.CloneMaterial(cloneCtx, targetID, source.ID, CloneTarget{Name: "Clone"}); err != nil {
 		t.Fatalf("clone waited for source material row: %v", err)
 	}
 }
@@ -408,7 +408,7 @@ func TestCloneSourceWaitersDoNotExhaustPool(t *testing.T) {
 	errs := make(chan error, waiterCount)
 	for range waiterCount {
 		go func() {
-			_, cloneErr := s.CloneMaterial(ctx, targetID, source.ID, CloneTarget{Name: "Clone"})
+			_, _, cloneErr := s.CloneMaterial(ctx, targetID, source.ID, CloneTarget{Name: "Clone"})
 			errs <- cloneErr
 		}()
 	}
@@ -541,19 +541,19 @@ func TestSuspendedOwnerHidesCloneSources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	earlier, err := s.CloneMaterial(ctx, targetID, source.ID, CloneTarget{Name: "Earlier copy"})
+	earlier, _, err := s.CloneMaterial(ctx, targetID, source.ID, CloneTarget{Name: "Earlier copy"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	lockOwner(t, s, ownerID, "suspended")
 
-	if _, err := s.CloneMaterial(ctx, targetID, source.ID, CloneTarget{Name: "Clone"}); !errors.Is(err, ErrNotFound) {
+	if _, _, err := s.CloneMaterial(ctx, targetID, source.ID, CloneTarget{Name: "Clone"}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("material clone from a suspended owner = %v, want not found", err)
 	}
 	if _, err := s.CloneWorkspace(ctx, targetID, workspace.ID, WorkspaceCreate{Name: "Clone"}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("workspace clone from a suspended owner = %v, want not found", err)
 	}
-	if _, err := s.CloneMaterial(ctx, targetID, earlier.ID, CloneTarget{WorkspaceID: workspace.ID, Name: "Back"}); !errors.Is(err, ErrNotFound) {
+	if _, _, err := s.CloneMaterial(ctx, targetID, earlier.ID, CloneTarget{WorkspaceID: workspace.ID, Name: "Back"}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("copy into a suspended owner's workspace = %v, want not found", err)
 	}
 	if explore := exploreIDs(explored(t, s, ExploreFilter{Kind: "workspace", Author: ownerID})); slices.Contains(explore, workspace.ID) {
@@ -631,9 +631,12 @@ func TestCloneMaterialRewritesFlashcardIDs(t *testing.T) {
 			[]string{sourceUserID, targetUserID})
 	})
 
-	// A set clone keeps a card's film link: the reader's access decides.
+	// A shared set's card film is its owner's, which its readers play (Epo
+	// 2026-12-18), so a reader's clone copies it as their own file (Epo
+	// 2026-12-22).
+	film := filmCopyFilm(t, s, "", sourceUserID, "wave.cmv", 10, false)
 	content, err := materialdoc.FlashcardsDocument([]materialdoc.Card{{
-		ID: "source-card", Front: "front", Back: "back", BackFilm: &materialdoc.CardFilm{FileID: "f_film"},
+		ID: "source-card", Front: "front", Back: "back", BackFilm: &materialdoc.CardFilm{FileID: film},
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -645,7 +648,7 @@ func TestCloneMaterialRewritesFlashcardIDs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cloned, err := s.CloneMaterial(ctx, targetUserID, source.ID, CloneTarget{Name: "Clone"})
+	cloned, _, err := s.CloneMaterial(ctx, targetUserID, source.ID, CloneTarget{Name: "Clone"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -656,8 +659,10 @@ func TestCloneMaterialRewritesFlashcardIDs(t *testing.T) {
 	if len(clonedCards) != 1 || clonedCards[0].ID == "source-card" {
 		t.Fatalf("clone current content card IDs were not rewritten: %#v", clonedCards)
 	}
-	if film := clonedCards[0].BackFilm; film == nil || film.FileID != "f_film" {
-		t.Fatalf("set clone dropped its card film: %+v", clonedCards[0])
+	copies := filmCopyRows(t, s, `workspace_id IS NULL AND user_id=$1`, targetUserID)
+	if back := clonedCards[0].BackFilm; len(copies) != 1 || back == nil || back.FileID != copies[0].id ||
+		!slices.Equal(copies[0].copiedFrom, []string{film}) {
+		t.Fatalf("set clone card film %+v, copies %+v", clonedCards[0].BackFilm, copies)
 	}
 }
 
@@ -718,7 +723,7 @@ func TestCloneMaterialUsesProjectionAndRehomesReferencedAssets(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cloned, err := s.CloneMaterial(ctx, targetUserID, source.ID, CloneTarget{Name: "Clone"})
+	cloned, _, err := s.CloneMaterial(ctx, targetUserID, source.ID, CloneTarget{Name: "Clone"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -794,7 +799,7 @@ func TestCloneCarriesProvenanceThroughBothPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	materialClone, err := s.CloneMaterial(ctx, targetID, source.ID, CloneTarget{Name: "Clone"})
+	materialClone, _, err := s.CloneMaterial(ctx, targetID, source.ID, CloneTarget{Name: "Clone"})
 	if err != nil {
 		t.Fatal(err)
 	}

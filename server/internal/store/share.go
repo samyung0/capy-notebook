@@ -770,6 +770,8 @@ type workspaceCloneFile struct {
 	// base blob is locked like the published one and its bytes are charged.
 	sourceBasePath *string
 	sourceBytes    int64
+	// copiedFrom is its lineage (migration 0227), which its copy extends.
+	copiedFrom []string
 }
 
 // snapshotCloneFilesTx reads the files a clone copies, filtered by where
@@ -782,7 +784,7 @@ func snapshotCloneFilesTx(ctx context.Context, tx pgx.Tx, where string, arg any)
 			i.served, f.parser, f.blob_path, f.source_etag,
 			f.content_hash, f.source_sha256, f.parse_mode, f.ever_parsed_successfully,
 			f.index_limit, f.provenance, f.thumbnail_key, f.thumbnail_bytes, f.preview, f.revision, f.scope_file_names,
-			d.base_blob_path, COALESCE(d.storage_bytes, 0), f.hidden, f.film_display
+			d.base_blob_path, COALESCE(d.storage_bytes, 0), f.hidden, f.film_display, f.copied_from
 		 FROM files f LEFT JOIN source_documents d ON d.file_id=f.id
 		 CROSS JOIN LATERAL (SELECT f.indexed AND EXISTS (
 				SELECT 1 FROM rag_file_contents fc
@@ -805,7 +807,7 @@ func snapshotCloneFilesTx(ctx context.Context, tx pgx.Tx, where string, arg any)
 			&file.blobPath, &file.sourceETag, &file.contentHash, &file.sourceSHA256,
 			&file.parseMode, &file.everParsed, &file.indexLimit, &file.provenance,
 			&file.thumbnailKey, &file.thumbnailBytes, &file.preview, &file.revision, &file.scopeFileNames,
-			&file.sourceBasePath, &file.sourceBytes, &file.hidden, &file.filmDisplay,
+			&file.sourceBasePath, &file.sourceBytes, &file.hidden, &file.filmDisplay, &file.copiedFrom,
 		); err != nil {
 			return nil, err
 		}
@@ -819,8 +821,9 @@ func snapshotCloneFilesTx(ctx context.Context, tx pgx.Tx, where string, arg any)
 // epoch 1 on the same base (job, refresh and notice columns start empty; the
 // reprocess mark travels, so a copy of bytes an export-only publication left
 // unindexed is indexed like its source). It keeps the source's hidden flag (Epo
-// 2026-11-04), which means nothing without a workspace. Its thumbnail is copied
-// under the new id once the transaction commits.
+// 2026-11-04), which means nothing without a workspace, and records the source
+// as its nearest ancestor (copied_from, Epo 2026-12-22). Its thumbnail is
+// copied under the new id once the transaction commits.
 func insertCloneFileTx(
 	ctx context.Context,
 	tx pgx.Tx,
@@ -834,11 +837,11 @@ func insertCloneFileTx(
 	if _, err := tx.Exec(ctx, `INSERT INTO files
 		(id, workspace_id, user_id, created_by, topic_id, position, name, kind, size_bytes, added_at, status, indexed, parser, blob_path,
 		 source_etag, content_hash, source_sha256, parse_mode, ever_parsed_successfully, index_limit, provenance, preview, revision,
-		 scope_file_names, hidden, film_display)
-		VALUES ($1,NULLIF($2,''),$3,$3,$4,$5,$6,$7,$8,now(),$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)`,
+		 scope_file_names, hidden, film_display, copied_from)
+		VALUES ($1,NULLIF($2,''),$3,$3,$4,$5,$6,$7,$8,now(),$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25)`,
 		newID, workspaceID, actorID, topicID, position, name, f.kind, f.sizeBytes, f.status, f.indexed, f.parser, f.blobPath,
 		f.sourceETag, f.contentHash, f.sourceSHA256, f.parseMode, f.everParsed, f.indexLimit, f.provenance, f.preview, f.revision,
-		f.scopeFileNames, f.hidden && workspaceID != "", f.filmDisplay); err != nil {
+		f.scopeFileNames, f.hidden && workspaceID != "", f.filmDisplay, append(slices.Clip(f.copiedFrom), f.id)); err != nil {
 		return nil, err
 	}
 	// Saved edits travel (Epo 2026-10-11): the base state, the rows saved over
@@ -2227,15 +2230,18 @@ func (s *Store) queueCloneIngestTx(ctx context.Context, tx pgx.Tx, actorID, work
 // CloneMaterial copies one material into a workspace the actor edits (and
 // one of its topics) or, with no workspace, into a private standalone copy.
 // A note brings its embedded rows along under fresh ids; flashcards get fresh
-// card ids; editor assets get fresh rows over shared blobs. Comments, Yjs
-// state and study progress are not copied. The cloner pays.
-func (s *Store) CloneMaterial(ctx context.Context, userID, matID string, target CloneTarget) (Material, error) {
+// card ids; editor assets get fresh rows over shared blobs; the films it links
+// follow as files next to the copy (materialFilmCopiesTx). Comments, Yjs
+// state and study progress are not copied. The cloner pays. It also returns
+// the film copies' thumbnails, which the caller copies after the commit.
+func (s *Store) CloneMaterial(ctx context.Context, userID, matID string, target CloneTarget) (Material, []ThumbnailCopy, error) {
 	// A canvas is never copied (Epo 2026-11-09), shared or not.
 	if src, err := s.GetMaterial(ctx, matID); err == nil && src.Kind == MaterialCanvas {
-		return Material{}, ErrNotFound
+		return Material{}, nil, ErrNotFound
 	}
 	payer := clonePayerLock(userID)
 	var newID string
+	var copies []ThumbnailCopy
 	err := func() error {
 		conn, unlock, err := s.lockContainedCloneSource(ctx, "material", matID, false, payer)
 		if err != nil {
@@ -2243,14 +2249,124 @@ func (s *Store) CloneMaterial(ctx context.Context, userID, matID string, target 
 		}
 		defer unlock()
 		return retryClone(ctx, func() (err error) {
-			newID, err = s.cloneMaterialOnce(ctx, conn, userID, matID, target)
+			newID, copies, err = s.cloneMaterialOnce(ctx, conn, userID, matID, target)
 			return err
 		})
 	}()
 	if err != nil {
-		return Material{}, err
+		return Material{}, nil, err
 	}
-	return s.GetMaterial(ctx, newID)
+	material, err := s.GetMaterial(ctx, newID)
+	return material, copies, err
+}
+
+// materialFilmCopiesTx decides each film a single clone's contents link (Epo
+// 2026-12-22, "Files next to the copy", "Drop it, as workspace clones do"). A
+// film already in the destination (its workspace, or for No workspace the
+// cloner's own files) keeps its link. One the cloner reads (their own file
+// read; or, from a standalone source, a film of its owner's, as its readers
+// play it) is copied next to the copy, once however often it is linked. Any
+// other film (unreadable, trashed, not ready) is left out of links, so
+// RewriteFilmFileIDs drops it. It answers the links, the films to copy (each
+// under links[id]) and their bytes, and refuses a film past the payer's
+// per-file cap with the upload's error, as Clone to… does.
+func (s *Store) materialFilmCopiesTx(
+	ctx context.Context,
+	tx pgx.Tx,
+	actorID string,
+	src Material,
+	dest cloneDestination,
+	contents []string,
+) (links map[string]string, copies []workspaceCloneFile, bytes int64, err error) {
+	var ids []string
+	for _, content := range contents {
+		linked, err := materialdoc.FilmFileIDs(content)
+		if err != nil {
+			return nil, nil, 0, err
+		}
+		for _, id := range linked {
+			if !slices.Contains(ids, id) {
+				ids = append(ids, id)
+			}
+		}
+	}
+	links = map[string]string{}
+	if len(ids) == 0 {
+		return links, nil, 0, nil
+	}
+	type film struct {
+		id, workspaceID, payer, owner string
+		hidden                        bool
+	}
+	rows, err := tx.Query(ctx, `SELECT f.id, COALESCE(f.workspace_id,''), f.user_id, COALESCE(w.user_id, f.user_id), f.hidden
+		FROM files f LEFT JOIN workspaces w ON w.id=f.workspace_id
+		WHERE f.id=ANY($1) AND f.kind='film' AND f.trashed_at IS NULL AND f.submission_position IS NULL`, ids)
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	var films []film
+	for rows.Next() {
+		var f film
+		if err := rows.Scan(&f.id, &f.workspaceID, &f.payer, &f.owner, &f.hidden); err != nil {
+			rows.Close()
+			return nil, nil, 0, err
+		}
+		films = append(films, f)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, nil, 0, err
+	}
+	roles := map[string]WorkspaceRole{}
+	var readable []string
+	for _, f := range films {
+		if f.workspaceID == dest.workspaceID && (f.workspaceID != "" || f.payer == actorID) {
+			links[f.id] = f.id
+			continue
+		}
+		reads := (src.WorkspaceID == "" && f.owner == src.OwnerUserID) || (f.workspaceID == "" && f.payer == actorID)
+		if !reads && f.workspaceID != "" {
+			role, seen := roles[f.workspaceID]
+			if !seen {
+				_, role, err = workspaceRoles(ctx, tx, actorID, f.workspaceID)
+				if err != nil && !errors.Is(err, ErrNotFound) {
+					return nil, nil, 0, err
+				}
+				roles[f.workspaceID] = role
+			}
+			// FileEffectiveRole's rule: hidden from members, a film is its
+			// editors' alone.
+			reads = role != "" && (!f.hidden || RoleCanEdit(role))
+		}
+		if reads {
+			readable = append(readable, f.id)
+		}
+	}
+	if len(readable) == 0 {
+		return links, nil, 0, nil
+	}
+	if copies, err = snapshotCloneFilesTx(ctx, tx, `f.id=ANY($1) ORDER BY f.added_at, f.id`, readable); err != nil {
+		return nil, nil, 0, err
+	}
+	if len(copies) == 0 {
+		return links, nil, 0, nil
+	}
+	tier, err := s.effectivePlanTierForUser(ctx, tx, dest.payerID)
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	limits, err := s.PlanLimits(tier)
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	for _, f := range copies {
+		if fileCap := limits.FileBytes(f.name); f.sizeBytes > fileCap {
+			return nil, nil, 0, &FileTooLargeError{LimitBytes: fileCap, Text: sourceupload.IsTextFile(f.name)}
+		}
+		links[f.id] = uid("f")
+		bytes += f.sizeBytes + f.sourceBytes + int64(f.thumbnailBytes)
+	}
+	return links, copies, bytes, nil
 }
 
 func (s *Store) cloneMaterialOnce(
@@ -2258,38 +2374,38 @@ func (s *Store) cloneMaterialOnce(
 	starter cloneTxStarter,
 	userID, matID string,
 	target CloneTarget,
-) (string, error) {
+) (string, []ThumbnailCopy, error) {
 	tx, err := starter.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead})
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	defer tx.Rollback(ctx)
 	src, err := scanMaterial(tx.QueryRow(ctx, `SELECT `+materialCols+`
 		FROM materials WHERE id=$1 AND trashed_at IS NULL`, matID))
 	if isNoRows(err) {
-		return "", ErrNotFound
+		return "", nil, ErrNotFound
 	}
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	// An embedded row is copied only with its note; a graded quiz's quiz is
 	// its assignment's alone.
 	if src.ParentMaterialID != "" || src.AssignmentID != "" {
-		return "", ErrNotFound
+		return "", nil, ErrNotFound
 	}
 	if _, err := materialEffectiveAccess(ctx, tx, userID, matID); err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if src.WorkspaceID != "" {
 		if err := assertCloneSourceTx(ctx, tx, userID, src.WorkspaceID); err != nil {
-			return "", err
+			return "", nil, err
 		}
 	}
 	// Account lifecycle is the only source-side serialization. The material and
 	// its workspace remain unlocked so accepted collaboration stores can finish.
 	dest, err := s.lockCloneTargetTx(ctx, tx, src.OwnerUserID, userID, target)
 	if err != nil {
-		return "", HideOtherAccountLock(err, userID)
+		return "", nil, HideOtherAccountLock(err, userID)
 	}
 
 	// A note brings its embedded rows along; their references are rewritten
@@ -2299,19 +2415,19 @@ func (s *Store) cloneMaterialOnce(
 		childRows, err := tx.Query(ctx, `SELECT `+materialCols+`
 			FROM materials WHERE parent_material_id=$1 AND trashed_at IS NULL ORDER BY created_at`, matID)
 		if err != nil {
-			return "", err
+			return "", nil, err
 		}
 		for childRows.Next() {
 			child, err := scanMaterial(childRows)
 			if err != nil {
 				childRows.Close()
-				return "", err
+				return "", nil, err
 			}
 			embedded = append(embedded, child)
 		}
 		childRows.Close()
 		if err := childRows.Err(); err != nil {
-			return "", err
+			return "", nil, err
 		}
 	}
 	contents := []string{src.Content}
@@ -2324,14 +2440,23 @@ func (s *Store) cloneMaterialOnce(
 		ctx, tx, src, childIDs, contents,
 	)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
-	assetPaths := make([]string, len(assets))
-	for i, asset := range assets {
-		assetPaths[i] = asset.objectPath
+	filmIDMap, films, filmBytes, err := s.materialFilmCopiesTx(ctx, tx, userID, src, dest, contents)
+	if err != nil {
+		return "", nil, err
 	}
-	if err := lockCloneBlobPathsTx(ctx, tx, assetPaths); err != nil {
-		return "", err
+	paths := cloneFileBlobPaths(films)
+	for _, asset := range assets {
+		paths = append(paths, asset.objectPath)
+	}
+	if err := lockCloneBlobPathsTx(ctx, tx, paths); err != nil {
+		return "", nil, err
+	}
+	if dest.workspaceID != "" && len(films) > 0 {
+		if err := s.gateWorkspaceFilesTx(ctx, tx, dest.workspaceID, len(films)); err != nil {
+			return "", nil, err
+		}
 	}
 
 	// rewrite applies every clone rewrite but the note's references.
@@ -2343,6 +2468,11 @@ func (s *Store) cloneMaterialOnce(
 			}
 		}
 		if content, err = materialdoc.RewriteClonedEditorAssetIDs(content, assetIDMap); err != nil {
+			return "", nil, err
+		}
+		// Before it is measured: a dropped film leaves the size, the
+		// metrics and the preview.
+		if content, err = materialdoc.RewriteFilmFileIDs(content, filmIDMap); err != nil {
 			return "", nil, err
 		}
 		content, err = cloneMentions(content, dest.members)
@@ -2371,36 +2501,36 @@ func (s *Store) cloneMaterialOnce(
 	}
 	embeddedIDs := map[string]string{}
 	clones := make([]materialClone, 0, len(embedded)+1)
-	bytes := assetBytes
+	bytes := assetBytes + filmBytes
 	for _, child := range embedded {
 		clone := materialClone{src: child, newID: uid("mat")}
 		embeddedIDs[child.ID] = clone.newID
 		if clone.content, clone.cardIDs, err = rewrite(child); err != nil {
-			return "", err
+			return "", nil, err
 		}
 		size, err := measure(&clone)
 		if err != nil {
-			return "", err
+			return "", nil, err
 		}
 		bytes += size
 		clones = append(clones, clone)
 	}
 	root := materialClone{src: src, newID: uid("mat")}
 	if root.content, root.cardIDs, err = rewrite(src); err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if src.Kind == "note" {
 		if root.content, err = materialdoc.RewriteMaterialRefIDs(root.content, embeddedIDs); err != nil {
-			return "", err
+			return "", nil, err
 		}
 	}
 	size, err := measure(&root)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	bytes += size
 	if err := s.gateStorageTx(ctx, tx, dest.payerID, bytes); err != nil {
-		return "", err
+		return "", nil, err
 	}
 
 	// Scope names topics and files of the source's workspace: kept only in it.
@@ -2438,18 +2568,31 @@ func (s *Store) cloneMaterialOnce(
 		return nil
 	}
 	if err := insert(root, target.Name, dest.topicID, nil, scopeTopics, scopeFileNames); err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if err := s.cloneMaterialCoverTx(ctx, tx, src, coverOwner{workspaceID: dest.workspaceID, materialID: root.newID}, dest.payerID); err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if err := markCreatedTx(ctx, tx, userID, OpenMaterial, root.newID); err != nil {
-		return "", err
+		return "", nil, err
 	}
 	for _, clone := range clones {
 		// An embed's own credits travel with it, like the note's.
 		if err := insert(clone, embeddedName(), nil, &root.newID, []string{}, []string{}); err != nil {
-			return "", err
+			return "", nil, err
+		}
+	}
+	// Each film copy lands as Clone to… places a file (the copy's topic, a
+	// position of now), keeping its name.
+	var thumbnails []ThumbnailCopy
+	for _, f := range films {
+		thumbnail, err := insertCloneFileTx(ctx, tx, f, filmIDMap[f.id], dest.workspaceID, userID, dest.topicID,
+			f.name, time.Now().UnixMicro())
+		if err != nil {
+			return "", nil, err
+		}
+		if thumbnail != nil {
+			thumbnails = append(thumbnails, *thumbnail)
 		}
 	}
 	for _, asset := range assets {
@@ -2467,7 +2610,7 @@ func (s *Store) cloneMaterialOnce(
 			asset.newID, nullStr(dest.workspaceID), home, userID, asset.name, asset.purpose, asset.objectPath,
 			asset.contentType, asset.sizeBytes, asset.etag, asset.createdAt,
 			asset.completedAt, asset.oldID); err != nil {
-			return "", err
+			return "", nil, err
 		}
 	}
 	// A workspace note shares the source's index when it reads the same,
@@ -2481,25 +2624,25 @@ func (s *Store) cloneMaterialOnce(
 			}
 			same, err := sameIndexText(src.Content, sourceItems, root.content, copyItems)
 			if err != nil {
-				return "", err
+				return "", nil, err
 			}
 			if same {
 				if indexed, err = cloneRetrievalIndex(ctx, tx, src.WorkspaceID, dest.workspaceID,
 					nil, map[string]string{src.ID: root.newID}); err != nil {
-					return "", err
+					return "", nil, err
 				}
 			}
 		}
 		if !indexed[root.newID] {
 			if _, err := tx.Exec(ctx, `UPDATE materials SET index_dirty_at=now() WHERE id=$1`, root.newID); err != nil {
-				return "", err
+				return "", nil, err
 			}
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return "", err
+		return "", nil, err
 	}
-	return root.newID, nil
+	return root.newID, thumbnails, nil
 }
 
 // lockCloneAccountsTx follows the normal ordered account lock discipline over

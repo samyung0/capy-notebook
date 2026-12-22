@@ -645,10 +645,12 @@ func NoteFilmFileIDs(raw string) ([]string, error) {
 	return ids, nil
 }
 
-// Remap only question content. Answers and drawing boards have no film links.
-func rewriteQuestionFilms(q map[string]any, ids map[string]string) bool {
+// questionFilms passes each film of a question's content to visit (only
+// content: answers and drawing boards have no film links), keeping it linked
+// to the id visit answers and dropping it on "".
+func questionFilms(q map[string]any, visit func(fileID string) string) bool {
 	changed := false
-	rewrite := func(section map[string]any, key string) {
+	walk := func(section map[string]any, key string) {
 		blocks, _ := section[key].([]any)
 		kept := slices.DeleteFunc(blocks, func(raw any) bool {
 			b, _ := raw.(map[string]any)
@@ -657,51 +659,48 @@ func rewriteQuestionFilms(q map[string]any, ids map[string]string) bool {
 			}
 			changed = true
 			id, _ := b["fileId"].(string)
-			if ids[id] == "" {
+			if id = visit(id); id == "" {
 				return true
 			}
-			b["fileId"] = ids[id]
+			b["fileId"] = id
 			return false
 		})
 		if len(kept) != len(blocks) {
 			section[key] = kept
 		}
 	}
-	rewrite(q, "stem")
+	walk(q, "stem")
 	for _, key := range []string{"groups", "parts"} {
 		sections, _ := q[key].([]any)
 		for _, raw := range sections {
 			section, _ := raw.(map[string]any)
-			rewrite(section, "blocks")
+			walk(section, "blocks")
 		}
 	}
 	return changed
 }
 
-// RewriteFilmFileIDs points every linked film at its file's copy, for workspace clones, and drops a film whose file
-// was not copied (trashed or in another workspace), as RewriteMaterialRefIDs
-// drops a reference; a card keeps its text.
-func RewriteFilmFileIDs(raw string, ids map[string]string) (string, error) {
-	doc, err := Parse(raw)
-	if err != nil {
-		return "", err
-	}
-	kept := make([]map[string]any, 0, len(doc.Value))
-	changed := false
-	for _, node := range doc.Value {
+// eachFilm passes every film a note, set or quiz document links to visit: a
+// top-level film block, a quiz's question content, a card face. A film stays,
+// linked to the id visit answers, or goes on ""; a card keeps its text. It
+// answers the nodes kept and whether it met any film.
+func eachFilm(nodes []map[string]any, visit func(fileID string) string) ([]map[string]any, bool) {
+	kept := make([]map[string]any, 0, len(nodes))
+	met := false
+	for _, node := range nodes {
 		if node["type"] == FilmType {
-			changed = true
+			met = true
 			fileID, _ := node["fileId"].(string)
-			if ids[fileID] == "" {
+			if fileID = visit(fileID); fileID == "" {
 				continue
 			}
-			node["fileId"] = ids[fileID]
+			node["fileId"] = fileID
 		}
 		if node["type"] == "quiz" {
 			for _, child := range children(node) {
 				q, _ := child["question"].(map[string]any)
-				if rewriteQuestionFilms(q, ids) {
-					changed = true
+				if questionFilms(q, visit) {
+					met = true
 				}
 			}
 		}
@@ -709,9 +708,9 @@ func RewriteFilmFileIDs(raw string, ids map[string]string) (string, error) {
 			for _, card := range children(node) {
 				for _, key := range cardFilmKeys {
 					if film := cardFilm(card, key); film != nil {
-						changed = true
-						if copied := ids[film.FileID]; copied != "" {
-							card[key] = map[string]any{"fileId": copied}
+						met = true
+						if linked := visit(film.FileID); linked != "" {
+							card[key] = map[string]any{"fileId": linked}
 						} else {
 							delete(card, key)
 						}
@@ -721,6 +720,36 @@ func RewriteFilmFileIDs(raw string, ids map[string]string) (string, error) {
 		}
 		kept = append(kept, node)
 	}
+	return kept, met
+}
+
+// FilmFileIDs lists, once each in document order, the film files a note, set
+// or quiz document links (eachFilm's places).
+func FilmFileIDs(raw string) ([]string, error) {
+	doc, err := Parse(raw)
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	eachFilm(doc.Value, func(id string) string {
+		if id != "" && !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+		return id
+	})
+	return ids, nil
+}
+
+// RewriteFilmFileIDs points every linked film at its file's copy, for clones,
+// and drops a film ids does not map (not copied: trashed, unreadable, in
+// another workspace), as RewriteMaterialRefIDs drops a reference; a card keeps
+// its text.
+func RewriteFilmFileIDs(raw string, ids map[string]string) (string, error) {
+	doc, err := Parse(raw)
+	if err != nil {
+		return "", err
+	}
+	kept, changed := eachFilm(doc.Value, func(id string) string { return ids[id] })
 	if !changed {
 		return raw, nil
 	}

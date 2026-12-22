@@ -294,7 +294,7 @@ func TestCopiesKeepTheCoverImage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	quiz, err := s.CloneMaterial(ctx, cloner, items[2].owner.materialID, CloneTarget{WorkspaceID: mine.ID, Name: "Copy"})
+	quiz, _, err := s.CloneMaterial(ctx, cloner, items[2].owner.materialID, CloneTarget{WorkspaceID: mine.ID, Name: "Copy"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -393,7 +393,7 @@ func TestCoverSavesAfterItsImageIsGone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	quiz, err := s.CloneMaterial(ctx, cloner, items[2].owner.materialID, CloneTarget{WorkspaceID: mine.ID, Name: "Copy"})
+	quiz, _, err := s.CloneMaterial(ctx, cloner, items[2].owner.materialID, CloneTarget{WorkspaceID: mine.ID, Name: "Copy"})
 	if err != nil || quiz.Cover != nil {
 		t.Fatalf("quiz clone = %+v, %v; want it made without a cover", quiz.Cover, err)
 	}

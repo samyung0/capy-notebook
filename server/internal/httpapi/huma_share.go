@@ -226,10 +226,12 @@ func (a *api) cloneMaterial(ctx context.Context, in *cloneMaterialInput) (*mater
 	if err != nil {
 		return nil, err
 	}
-	mt, err := a.s.CloneMaterial(ctx, userID(ctx), in.ID, target)
+	mt, copies, err := a.s.CloneMaterial(ctx, userID(ctx), in.ID, target)
 	if err != nil {
 		return nil, storedContentError(ctx, in.ID, err)
 	}
+	// Its film copies' (MCP copy_item runs this route too).
+	a.copyCloneThumbnails(ctx, copies)
 	role, err := a.s.MaterialEffectiveRole(ctx, userID(ctx), mt.ID)
 	if err != nil {
 		return nil, hErr(err)

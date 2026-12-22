@@ -2885,6 +2885,10 @@ export function useCloneMaterial(options?: MutationUiOptions) {
           : 'material'
       );
       invalidateAllMaterials(qc);
+      // The films it links may land beside it as files (Epo 2026-12-22).
+      qc.invalidateQueries({ queryKey: qk.ownedFilesRoot });
+      if (material.workspaceId)
+        qc.invalidateQueries({ queryKey: qk.files(material.workspaceId) });
       if (body.topicName && material.workspaceId)
         qc.invalidateQueries({ queryKey: qk.topics(material.workspaceId) });
     },

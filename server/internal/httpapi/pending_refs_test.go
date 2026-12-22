@@ -71,7 +71,7 @@ func TestPendingReferencesNeverReachReaders(t *testing.T) {
 		t.Fatalf("shared note page = %d %s, want a refusal without the fence body", rec.Code, rec.Body.String())
 	}
 
-	if clone, err := st.CloneMaterial(ctx, "u_other", shared.ID, store.CloneTarget{Name: "Clone"}); err == nil {
+	if clone, _, err := st.CloneMaterial(ctx, "u_other", shared.ID, store.CloneTarget{Name: "Clone"}); err == nil {
 		cleanupMaterial(t, st, clone.ID)
 		t.Fatalf("a note holding a pending reference was cloned: %s", clone.Content)
 	}

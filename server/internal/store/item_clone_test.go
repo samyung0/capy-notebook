@@ -254,7 +254,7 @@ func TestMaterialCloneDestinationsMentionsAndTitles(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	clone, err := s.CloneMaterial(ctx, actor, note.ID, CloneTarget{WorkspaceID: target.ID, TopicID: &topic.ID, Name: "Lecture copy"})
+	clone, _, err := s.CloneMaterial(ctx, actor, note.ID, CloneTarget{WorkspaceID: target.ID, TopicID: &topic.ID, Name: "Lecture copy"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -278,14 +278,14 @@ func TestMaterialCloneDestinationsMentionsAndTitles(t *testing.T) {
 		t.Fatalf("embedded copy = %+v %v", child, err)
 	}
 	// Names may repeat (Epo 2026-11-20): a second copy keeps the name typed.
-	if again, err := s.CloneMaterial(ctx, actor, note.ID, CloneTarget{WorkspaceID: target.ID, Name: "Lecture copy"}); err != nil || again.Title != "Lecture copy" {
+	if again, _, err := s.CloneMaterial(ctx, actor, note.ID, CloneTarget{WorkspaceID: target.ID, Name: "Lecture copy"}); err != nil || again.Title != "Lecture copy" {
 		t.Fatalf("a repeated name = %+v, err %v", again, err)
 	}
-	if _, err := s.CloneMaterial(ctx, actor, cards.ID, CloneTarget{Name: "Embedded"}); !errors.Is(err, ErrNotFound) {
+	if _, _, err := s.CloneMaterial(ctx, actor, cards.ID, CloneTarget{Name: "Embedded"}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("embedded row clone = %v, want ErrNotFound", err)
 	}
 
-	standalone, err := s.CloneMaterial(ctx, actor, note.ID, CloneTarget{Name: "Mine"})
+	standalone, _, err := s.CloneMaterial(ctx, actor, note.ID, CloneTarget{Name: "Mine"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -343,14 +343,14 @@ func TestItemCloneRefusesWorkspaceLinkViewers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CloneMaterial(ctx, visitor, note.ID, CloneTarget{Name: "Copy"}); !errors.Is(err, ErrForbidden) {
+	if _, _, err := s.CloneMaterial(ctx, visitor, note.ID, CloneTarget{Name: "Copy"}); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("link viewer material clone = %v, want ErrForbidden", err)
 	}
 	if _, _, err := s.CloneFile(ctx, visitor, file.ID, CloneTarget{WorkspaceID: visitorSpace.ID, Name: "Copy"}); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("link viewer file clone = %v, want ErrForbidden", err)
 	}
 
-	if _, err := s.CloneMaterial(ctx, member, note.ID, CloneTarget{Name: "Copy"}); err != nil {
+	if _, _, err := s.CloneMaterial(ctx, member, note.ID, CloneTarget{Name: "Copy"}); err != nil {
 		t.Fatalf("member material clone: %v", err)
 	}
 	memberSpace, err := s.CreateWorkspace(ctx, member, WorkspaceCreate{Name: "Member"})
@@ -362,14 +362,14 @@ func TestItemCloneRefusesWorkspaceLinkViewers(t *testing.T) {
 	}
 	// The destination still needs edit rights: the member is only a viewer of
 	// the source, so it is no destination for them.
-	if _, err := s.CloneMaterial(ctx, member, note.ID, CloneTarget{WorkspaceID: source.ID, Name: "Viewer copy"}); !errors.Is(err, ErrForbidden) {
+	if _, _, err := s.CloneMaterial(ctx, member, note.ID, CloneTarget{WorkspaceID: source.ID, Name: "Viewer copy"}); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("viewer destination = %v, want ErrForbidden", err)
 	}
 	// A link editor holds content authority, so the link visitor may copy now.
 	if _, err := s.pool.Exec(ctx, `UPDATE workspaces SET share_role='editor' WHERE id=$1`, source.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CloneMaterial(ctx, visitor, note.ID, CloneTarget{Name: "Copy"}); err != nil {
+	if _, _, err := s.CloneMaterial(ctx, visitor, note.ID, CloneTarget{Name: "Copy"}); err != nil {
 		t.Fatalf("link editor material clone: %v", err)
 	}
 }
@@ -451,7 +451,7 @@ func TestNoteCloneLeavesAStaleIndexBehind(t *testing.T) {
 		return content, dirty
 	}
 
-	current, err := s.CloneMaterial(ctx, owner, note.ID, CloneTarget{WorkspaceID: source.ID, Name: "Current"})
+	current, _, err := s.CloneMaterial(ctx, owner, note.ID, CloneTarget{WorkspaceID: source.ID, Name: "Current"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -472,7 +472,7 @@ func TestNoteCloneLeavesAStaleIndexBehind(t *testing.T) {
 	if _, err := s.pool.Exec(ctx, `UPDATE materials SET index_dirty_at=now() WHERE id=$1`, note.ID); err != nil {
 		t.Fatal(err)
 	}
-	stale, err := s.CloneMaterial(ctx, owner, note.ID, CloneTarget{WorkspaceID: source.ID, Name: "Stale"})
+	stale, _, err := s.CloneMaterial(ctx, owner, note.ID, CloneTarget{WorkspaceID: source.ID, Name: "Stale"})
 	if err != nil {
 		t.Fatal(err)
 	}

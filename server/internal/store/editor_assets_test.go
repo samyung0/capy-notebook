@@ -364,7 +364,7 @@ func TestStandaloneNoteCloneKeepsImagesWithTheirMaterial(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	clone, err := s.CloneMaterial(ctx, ownerID, note.ID, CloneTarget{Name: "Clone"})
+	clone, _, err := s.CloneMaterial(ctx, ownerID, note.ID, CloneTarget{Name: "Clone"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -695,7 +695,7 @@ func TestEditorAssetThumbnailCopies(t *testing.T) {
 		t.Fatal("a pasted copy did not take the thumbnail")
 	}
 
-	clone, err := s.CloneMaterial(ctx, ownerID, source.ID, CloneTarget{Name: "Clone"})
+	clone, _, err := s.CloneMaterial(ctx, ownerID, source.ID, CloneTarget{Name: "Clone"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1479,6 +1479,59 @@ func TestFilmBlock(t *testing.T) {
 	}
 }
 
+// FilmFileIDs reads every film a clone moves, once each, from a note's own
+// blocks, a set's card faces and a quiz's stem, group and part blocks (a
+// note's embedded quiz and set are rows of those kinds); RewriteFilmFileIDs
+// moves the same films in a set and a quiz.
+func TestFilmFileIDs(t *testing.T) {
+	film := func(fileID string) map[string]any {
+		return map[string]any{"type": FilmType, "id": "fm_" + fileID, "fileId": fileID, "children": []any{textLeaf("")}}
+	}
+	note, err := Marshal(Envelope{SchemaVersion: 1, Value: []map[string]any{
+		film("f_a"), ParagraphNode("between"), MaterialRefNode("mat_quiz", "quiz"), film("f_b"), film("f_a"),
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	set, err := FlashcardsDocument([]Card{
+		{ID: "c1", Front: "Wave", Film: &CardFilm{FileID: "f_front"}},
+		{ID: "c2", Front: "Tide", BackFilm: &CardFilm{FileID: "f_back"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	quiz, err := QuizDocument(json.RawMessage(`[{"id":"q1","stem":[{"type":"film","fileId":"f_stem"}],
+		"layout":"paper","labels":"letters","groups":[{"id":"g1","blocks":[{"type":"text","text":"Context."},{"type":"film","fileId":"f_group"}]}],
+		"parts":[{"id":"q1:part:1","group":"g1","blocks":[{"type":"text","text":"True?"},{"type":"film","fileId":"f_part"}],
+		"answer":{"type":"boolean","correct":true},"marks":1,"solution":[]}]}]`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		raw  string
+		want []string
+	}{
+		"note": {note, []string{"f_a", "f_b"}},
+		"set":  {set, []string{"f_front", "f_back"}},
+		"quiz": {quiz, []string{"f_stem", "f_group", "f_part"}},
+	} {
+		if got, err := FilmFileIDs(c.raw); err != nil || !slices.Equal(got, c.want) {
+			t.Errorf("%s films = %v, %v; want %v", name, got, err, c.want)
+		}
+	}
+	moved := map[string]string{"f_front": "f_front2", "f_back": "f_back2", "f_stem": "f_stem2", "f_group": "f_group2", "f_part": "f_part2"}
+	for name, raw := range map[string]string{"set": set, "quiz": quiz} {
+		copied, err := RewriteFilmFileIDs(raw, moved)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := FilmFileIDs(copied)
+		if err != nil || len(got) == 0 || slices.ContainsFunc(got, func(id string) bool { return !strings.HasSuffix(id, "2") }) {
+			t.Errorf("%s copy films = %v, %v", name, got, err)
+		}
+	}
+}
+
 // A note of nothing but empty text is blank; one block that keeps its content
 // in fields (a table view, an equation, an uncaptioned diagram) is not, though
 // it holds no text (the MCP tester's table-view-only note, 2026-12-06).

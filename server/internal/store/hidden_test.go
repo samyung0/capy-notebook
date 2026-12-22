@@ -273,12 +273,12 @@ func TestClonesKeepTheHiddenFlag(t *testing.T) {
 
 	// One item at a time, into the editor's own workspace.
 	target := CloneTarget{WorkspaceID: byEditor.ID, Name: "One quiz"}
-	oneQuiz, err := f.s.CloneMaterial(ctx, editor, hiddenQuiz.ID, target)
+	oneQuiz, _, err := f.s.CloneMaterial(ctx, editor, hiddenQuiz.ID, target)
 	if err != nil {
 		t.Fatal(err)
 	}
 	target.Name = "One shown quiz"
-	oneShown, err := f.s.CloneMaterial(ctx, editor, shownQuiz.ID, target)
+	oneShown, _, err := f.s.CloneMaterial(ctx, editor, shownQuiz.ID, target)
 	if err != nil {
 		t.Fatal(err)
 	}

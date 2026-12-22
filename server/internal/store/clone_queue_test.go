@@ -147,7 +147,7 @@ func TestParallelClonesQueueInsteadOfColliding(t *testing.T) {
 	})
 	// Eight accounts copy one note at once.
 	inParallel(t, "material clones of one note", n, func(i int) error {
-		_, err := s.CloneMaterial(ctx, cloners[i], note.ID, CloneTarget{WorkspaceID: targets[i].ID, Name: "Note copy"})
+		_, _, err := s.CloneMaterial(ctx, cloners[i], note.ID, CloneTarget{WorkspaceID: targets[i].ID, Name: "Note copy"})
 		return err
 	})
 	// One account copies eight sources at once: one storage counter pays.
@@ -219,7 +219,7 @@ func TestClonesDoNotHoldTheirFenceAcrossASecondConnection(t *testing.T) {
 		return err
 	})
 	inParallel(t, "material clones", n, func(i int) error {
-		_, err := small.CloneMaterial(ctx, cloners[i], notes[i].ID, CloneTarget{WorkspaceID: targets[i].ID, Name: "Note copy"})
+		_, _, err := small.CloneMaterial(ctx, cloners[i], notes[i].ID, CloneTarget{WorkspaceID: targets[i].ID, Name: "Note copy"})
 		return err
 	})
 	inParallel(t, "workspace clones", n, func(i int) error {

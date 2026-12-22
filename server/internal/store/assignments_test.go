@@ -1500,7 +1500,7 @@ func TestGradedQuizOwnsItsQuiz(t *testing.T) {
 	if _, err := f.s.TrashMaterial(ctx, f.user, f.quiz.ID, "", AgentOperation{}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("trashing the quiz alone: %v", err)
 	}
-	if _, err := f.s.CloneMaterial(ctx, f.user, f.quiz.ID, CloneTarget{Name: "Copy"}); !errors.Is(err, ErrNotFound) {
+	if _, _, err := f.s.CloneMaterial(ctx, f.user, f.quiz.ID, CloneTarget{Name: "Copy"}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("cloning the quiz alone: %v", err)
 	}
 	if _, err := f.s.SetAssignmentClosed(ctx, f.user, created.ID, true, now); err != nil {
@@ -1628,7 +1628,7 @@ func TestClassViewersCloneNothing(t *testing.T) {
 	if _, err := f.s.CloneWorkspace(ctx, f.viewer, f.ws.ID, WorkspaceCreate{Name: "Copy"}); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("workspace clone = %v, want ErrForbidden", err)
 	}
-	if _, err := f.s.CloneMaterial(ctx, f.viewer, f.quiz.ID, CloneTarget{Name: "Copy"}); !errors.Is(err, ErrForbidden) {
+	if _, _, err := f.s.CloneMaterial(ctx, f.viewer, f.quiz.ID, CloneTarget{Name: "Copy"}); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("quiz clone = %v, want ErrForbidden", err)
 	}
 	if _, _, err := f.s.CloneFile(ctx, f.viewer, file.ID, CloneTarget{Name: "Copy"}); !errors.Is(err, ErrForbidden) {
@@ -1648,7 +1648,7 @@ func TestClassViewersCloneNothing(t *testing.T) {
 	if _, err := f.s.pool.Exec(ctx, `UPDATE workspaces SET kind='personal' WHERE id=$1`, f.ws.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.s.CloneMaterial(ctx, f.viewer, f.quiz.ID, CloneTarget{Name: "Copy"}); err != nil {
+	if _, _, err := f.s.CloneMaterial(ctx, f.viewer, f.quiz.ID, CloneTarget{Name: "Copy"}); err != nil {
 		t.Fatalf("a personal workspace's viewer clones: %v", err)
 	}
 	if rights := fileCloneRight(t, f.s, f.viewer, file.ID); !rights {
