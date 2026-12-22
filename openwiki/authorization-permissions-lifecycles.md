@@ -1392,6 +1392,18 @@ and [material mode end-to-end coverage](../e2e/sharing/material-modes.spec.ts#L2
   of landing. The cloner pays for every copy, wherever it lands (its plan's
   per-file cap applies to a file, as for an upload); a standalone copy is the
   cloner's and private.
+- A single note, set or quiz clone takes the films it links (Epo 2026-12-22,
+  "Files next to the copy", "Drop it, as workspace clones do";
+  [films](films.md#single-clones), `materialFilmCopiesTx` in
+  `store/share.go`): a film already in the destination keeps its link; one
+  the cloner reads (`FileEffectiveRole`'s rule, so a film hidden from members
+  is not a viewer's; from a standalone item, any film of its owner's, as its
+  readers play them) is copied as a file next to the copy, the cloner's to
+  pay; any other (hidden from them, in a workspace they can't read, trashed)
+  is dropped from the copy. Every cloned file lists the files it descends
+  from (`files.copied_from`, migration 0227): `GET
+  /api/files/{id}/films/{linkId}`, refused as the deck's own read is, answers
+  the film a slide link plays, its copy in the deck's place where there is one.
 - File clones (single and workspace) copy ready files and partial ones
   (`failed` with a served index, a part missing), which stay partial in the
   copy so its owner, who alone may Retry processing, can retry them (parts

@@ -229,6 +229,17 @@ say. With `deck` the knowledge-check line is left out (checks are notes only),
 and `read_skill`'s catalog offers `deck_building` for the topics and
 `note_building` for a request that asks for a note.
 
+## Films on slides
+
+A slide's picture may link a Capy film ([films](films.md#on-slides)); the
+PPTX keeps the film's id. In a copy of the deck the link resolves through
+copies (Epo 2026-12-22, "Resolve through the copy"): `GET
+/api/files/{id}/films/{linkId}` answers the film's copy in the deck's own
+place (its workspace, or its owner's No workspace files), found by
+`files.copied_from`, else the link. The deck's bytes and saved edits stay as
+they are. Known limit: a deck cloned alone copies no films and plays the
+original when the reader can read it.
+
 ## Not used yet
 
 Native charts and tables, the icon libraries, AI images, speaker notes,

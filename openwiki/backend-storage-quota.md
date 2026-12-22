@@ -1276,7 +1276,13 @@ paths remain shared through blob refcounting. Source workspace asset IDs never
 survive in the copy. A cloned file's saved edits travel as a new
 `source_documents` row (epoch 1, same base, state and pending effects) whose
 generated `storage_bytes` charges the payer like the source's charged its
-own.
+own. A note, set or quiz clone also copies each film it links that is not
+in the destination already and that the cloner may read (Epo 2026-12-22,
+"Files next to the copy"; [films](films.md#single-clones)): a file row on the
+film's stored object, its blob path locked with the assets', charged to the
+cloner in the same gate (its bytes and its thumbnail's), counted by the
+destination's file-count gate, and refused whole with `file_too_large` when
+past the payer's per-file cap. A film it drops costs nothing.
 Contended clones poll the per-source advisory hierarchy without retaining a
 pool connection while they wait, then take the repeatable-read snapshot once
 the locks are held; a clone burst therefore cannot starve unrelated database

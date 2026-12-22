@@ -51,7 +51,7 @@ checks ([access rules](authorization-permissions-lifecycles.md)).
 The player requests a short-lived URL only when the block comes into view
 ([access rules](authorization-permissions-lifecycles.md)). A workspace clone points the note's films at the copied files and
 drops one whose file wasn't copied (`materialdoc.RewriteFilmFileIDs`); a single
-note's clone keeps the link. Agents can link uploaded films by file ID. Details:
+note's clone copies them beside the copy ([single clones](#single-clones)). Agents can link uploaded films by file ID. Details:
 [plate-editor](frontend/plate-editor.md#picking-an-existing-quiz-set-or-film).
 
 A flashcard face is the third place (Epo 2026-12-18, "Pictures both faces +
@@ -73,18 +73,44 @@ note's embedded set through the note's film route; both answer with the still
 (`thumbnailUrl`, hour-stable), which the page reads once per film for its life
 (`usePublicFilmStill`: a flip remounts the face, and the edge limits public
 reads per IP), while Play reads the film afresh for its short-lived link. A
-workspace clone moves card films as it moves a note's; a
-single set's clone keeps the link. Agents can set or clear either film. Question,
+workspace clone and a single set's clone move card films as they move a
+note's. Agents can set or clear either film. Question,
 sample and student boards still take no film. Details:
 [plate-editor](frontend/plate-editor.md) ("Flashcard sets edit live").
 
 ### Quiz playback and agent authoring
 
-Quiz stems, groups and part blocks accept `{"type":"film","fileId":"…"}`. The editor's Insert menu opens the same picker as a flashcard. Readers open the film from its still. A saved thumbnail also replaces an embedded player on load or playback failure. Missing or inaccessible files keep the unavailable notice. Standalone shared quizzes resolve the film through `GET /api/public/quizzes/{token}/films/{fileId}`, and embedded quizzes through their parent note. Workspace clones remap film IDs. Solutions, banks, drawing boards and student answers have no film slot. An item bank refuses a question holding a film with "Bank questions can't hold a film" (Epo 2026-12-21): Go's bank question check (`questions.Policy{ItemBank}`, the route and MCP `save_bank`), and the bank's question dialog (`film-place` under the `itemBank` policy; its Insert menu offers no Film). The quiz's Add to bank stays offered and refuses such a question with the same words, never dropping the film.
+Quiz stems, groups and part blocks accept `{"type":"film","fileId":"…"}`. The editor's Insert menu opens the same picker as a flashcard. Readers open the film from its still. A saved thumbnail also replaces an embedded player on load or playback failure. Missing or inaccessible files keep the unavailable notice. Standalone shared quizzes resolve the film through `GET /api/public/quizzes/{token}/films/{fileId}`, and embedded quizzes through their parent note. Workspace and single clones remap film IDs ([single clones](#single-clones)). Solutions, banks, drawing boards and student answers have no film slot. An item bank refuses a question holding a film with "Bank questions can't hold a film" (Epo 2026-12-21): Go's bank question check (`questions.Policy{ItemBank}`, the route and MCP `save_bank`), and the bank's question dialog (`film-place` under the `itemBank` policy; its Insert menu offers no Film). The quiz's Add to bank stays offered and refuses such a question with the same words, never dropping the film.
 
-Known limit: a single note, set or quiz clone keeps the original's film link instead of copying the film, so a copy's readers outside the film's workspace see it can't be shown, and a bank add refuses a film rather than copying it. Films that move with single clones and bank adds and copies (a new file row on the same stored object, billed per copy through the clone gate, as workspace clones and bank images are) follow as their own change (Epo 2026-12-21, "Templates now, films follow").
+Known limit: a bank add refuses a film rather than copying it. Bank films (a file row on the same stored object owned by the bank question) follow single clones as their own change (Epo 2026-12-22, round two).
 
 MCP's `get_guide` topic `films` links to the [open-source exporter](https://github.com/samyung0/cmv-manim/tree/main/manimgx) and covers export, validation, preview and uploading. Prefer Manim over graphs and charts for richer visuals. Use a note's `film` fence, `film` or `backFilm` on a card, a workspace canvas material card or a quiz block. Agent writes require a ready film in the destination workspace or a personal film outside workspaces.
+
+### Single clones
+
+A note, set or quiz cloned alone (Clone to…, standalone items included; Epo
+2026-12-22, "Files next to the copy", "Drop it, as workspace clones do")
+takes the films its contents link (`materialdoc.FilmFileIDs`: a note's film
+blocks, card faces, question stems, groups and parts, in the item and a note's
+embedded rows) through `store.materialFilmCopiesTx`, each distinct film once:
+
+- In the destination already (the copy's workspace, or for a copy in No
+  workspace the cloner's own files there), it keeps its link.
+- Readable by the cloner (their own file read, so a film hidden from members
+  is not a viewer's; from a standalone item, any film of its owner's, which
+  its readers play), it is copied as an ordinary film file next to the copy
+  (the copy's topic, or the cloner's No workspace files), keeping its name, on
+  the same stored object, paid by the cloner through the clone's storage and
+  file-count gates, its thumbnail copied after the commit; the copy links it.
+  One past the cloner's per-file cap refuses the clone with the upload's
+  error.
+- Otherwise (hidden from the cloner, in a workspace they can't read, trashed,
+  not ready) it is dropped, as a workspace clone drops it, before the copy is
+  measured.
+
+Every cloned file records the files it descends from, nearest last
+(`files.copied_from`, migration 0227), so a slide's film link can find the
+film's copy ([on slides](#on-slides)).
 
 ### Embed settings
 
@@ -174,7 +200,17 @@ link and reports a click on a linked picture; Capy decides it is a film.
   linked to `/files/<id>` through the editor's own picture insert (its
   `prepareImage` shrink and refusals). A drawn film needs WebGPU to be shown
   and captured.
-- A cloned deck keeps its links to the original workspace's films.
+- A copied deck keeps the original film's id in its bytes (and saved edits),
+  so the link resolves through copies (Epo 2026-12-22, "Resolve through the
+  copy"): `SlideFilm` asks `GET /api/files/{deckId}/films/{linkId}`
+  (`getSlideFilm`, refused as the deck's own read is;
+  `store.SlideFilmFile`) and plays its answer: the link when that file sits
+  in the deck's place (its workspace, or its owner's No workspace files), else
+  the newest ready, untrashed film there whose `copied_from` holds it, else
+  the link, whose own read decides. So a workspace clone's deck plays the
+  clone's copy of the film. While it resolves the film shows as loading; a
+  failed resolve plays the link. Known limit: a deck cloned alone copies no
+  films and plays the original wherever the reader can read it.
 
 ## The file
 
