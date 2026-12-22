@@ -832,7 +832,7 @@ func (s *Store) VoiceContext(ctx context.Context, userID, wsID string, limit int
 	// workspace they left keeps their uploads, review r1 F4).
 	if wsID == "" {
 		err = s.pool.QueryRow(ctx, `SELECT ARRAY(
-			SELECT f.name FROM files f WHERE f.user_id = $1 AND f.trashed_at IS NULL
+			SELECT f.name FROM files f WHERE f.user_id = $1 AND f.trashed_at IS NULL AND f.bank_question_id IS NULL
 			  AND (f.workspace_id IS NULL OR f.workspace_id IN (`+memberWorkspacesSQL("$1")+`))
 			ORDER BY f.added_at DESC LIMIT $2)`, userID, limit).Scan(&sources)
 		return "", sources, err

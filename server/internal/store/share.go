@@ -496,10 +496,11 @@ func (s *Store) FileWorkspaceID(ctx context.Context, fileID string) (string, err
 }
 
 // fileWorkspace is a file's workspace ("" when standalone) and whether it is
-// hidden from members; a trashed file's with trashed.
+// hidden from members; a trashed file's with trashed. A bank question's film
+// has neither: only FileReadRole knows it (bankFilmRole).
 func (s *Store) fileWorkspace(ctx context.Context, fileID string, trashed bool) (wsID string, hidden bool, err error) {
 	err = s.pool.QueryRow(ctx, `SELECT COALESCE(workspace_id, ''), hidden FROM files WHERE id=$1 AND (trashed_at IS NOT NULL)=$2
-		AND (NOT $2 OR submission_position IS NULL)`, fileID, trashed).Scan(&wsID, &hidden)
+		AND (NOT $2 OR submission_position IS NULL) AND bank_question_id IS NULL`, fileID, trashed).Scan(&wsID, &hidden)
 	if isNoRows(err) {
 		return "", false, ErrNotFound
 	}
@@ -604,10 +605,14 @@ func readsAsPaper(ctx context.Context, q rowQueryer, fileID, userID string) (boo
 // FileReadRole is FileEffectiveRole for the routes a reader opens a file
 // through (its row, its links, its view session): a file hidden from members
 // also opens, as a viewer, for one reading it as a question paper
-// (paperReaderSQL). Chat, the agent's tools and listings keep the hidden rule.
+// (paperReaderSQL), and a bank question's film for the bank's readers
+// (bankFilmRole). Chat, the agent's tools and listings keep the hidden rule.
 func (s *Store) FileReadRole(ctx context.Context, userID, fileID string) (WorkspaceRole, error) {
 	role, err := s.FileEffectiveRole(ctx, userID, fileID)
 	if !errors.Is(err, ErrNotFound) || userID == "" {
+		return role, err
+	}
+	if role, err := s.bankFilmRole(ctx, s.pool, userID, fileID); !errors.Is(err, ErrNotFound) {
 		return role, err
 	}
 	wsID, hidden, ferr := s.fileWorkspace(ctx, fileID, false)
@@ -2088,7 +2093,7 @@ func (s *Store) cloneFileOnce(ctx context.Context, starter cloneTxStarter, userI
 	if err := tx.QueryRow(ctx, `SELECT COALESCE(f.workspace_id, ''), COALESCE(w.user_id, f.user_id),
 			workspace_item_visible(f.hidden, f.workspace_id, $2) FROM files f
 		LEFT JOIN workspaces w ON w.id=f.workspace_id
-		WHERE f.id=$1 AND f.trashed_at IS NULL`, fileID, userID).
+		WHERE f.id=$1 AND f.trashed_at IS NULL AND f.bank_question_id IS NULL`, fileID, userID).
 		Scan(&sourceWorkspaceID, &sourceOwnerID, &visible); isNoRows(err) {
 		return "", nil, ErrNotFound
 	} else if err != nil {
@@ -2306,12 +2311,13 @@ func (s *Store) materialFilmCopiesTx(
 		return links, nil, 0, nil
 	}
 	type film struct {
-		id, workspaceID, payer, owner string
-		hidden                        bool
+		linkedFilm
+		owner string
 	}
 	rows, err := tx.Query(ctx, `SELECT f.id, COALESCE(f.workspace_id,''), f.user_id, COALESCE(w.user_id, f.user_id), f.hidden
 		FROM files f LEFT JOIN workspaces w ON w.id=f.workspace_id
-		WHERE f.id=ANY($1) AND f.kind='film' AND f.trashed_at IS NULL AND f.submission_position IS NULL`, ids)
+		WHERE f.id=ANY($1) AND f.kind='film' AND f.trashed_at IS NULL AND f.submission_position IS NULL
+			AND f.bank_question_id IS NULL`, ids)
 	if err != nil {
 		return nil, nil, 0, err
 	}
@@ -2335,19 +2341,11 @@ func (s *Store) materialFilmCopiesTx(
 			links[f.id] = f.id
 			continue
 		}
-		reads := (src.WorkspaceID == "" && f.owner == src.OwnerUserID) || (f.workspaceID == "" && f.payer == actorID)
-		if !reads && f.workspaceID != "" {
-			role, seen := roles[f.workspaceID]
-			if !seen {
-				_, role, err = workspaceRoles(ctx, tx, actorID, f.workspaceID)
-				if err != nil && !errors.Is(err, ErrNotFound) {
-					return nil, nil, 0, err
-				}
-				roles[f.workspaceID] = role
+		reads := src.WorkspaceID == "" && f.owner == src.OwnerUserID
+		if !reads {
+			if reads, err = s.filmReadableTx(ctx, tx, actorID, f.linkedFilm, roles); err != nil {
+				return nil, nil, 0, err
 			}
-			// FileEffectiveRole's rule: hidden from members, a film is its
-			// editors' alone.
-			reads = role != "" && (!f.hidden || RoleCanEdit(role))
 		}
 		if reads {
 			readable = append(readable, f.id)

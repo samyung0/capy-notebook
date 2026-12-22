@@ -228,9 +228,6 @@ func TestBankQuestionRefusalNamesItOnce(t *testing.T) {
 		{func(q map[string]any) { q["level"] = "bogus" }, "invalid question: question lvl: invalid level"},
 		{func(q map[string]any) { q["tags"] = "ecology" }, "question lvl: tags is a list of text"},
 		{func(q map[string]any) { q["id"] = "" }, "questions[2]: invalid question: invalid id"},
-		// A bank holds no film yet (Epo 2026-12-21), in Rust's words.
-		{func(q map[string]any) { q["stem"] = []any{map[string]any{"type": "film", "fileId": "f1"}} },
-			"invalid question: question lvl: bank questions can't hold a film"},
 		// A calculated part's text comes from its template, as in a quiz
 		// (Epo 2026-12-21, "Bank template check").
 		{func(q map[string]any) {

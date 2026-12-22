@@ -645,10 +645,10 @@ func NoteFilmFileIDs(raw string) ([]string, error) {
 	return ids, nil
 }
 
-// questionFilms passes each film of a question's content to visit (only
+// QuestionFilms passes each film of a question's content to visit (only
 // content: answers and drawing boards have no film links), keeping it linked
 // to the id visit answers and dropping it on "".
-func questionFilms(q map[string]any, visit func(fileID string) string) bool {
+func QuestionFilms(q map[string]any, visit func(fileID string) string) bool {
 	changed := false
 	walk := func(section map[string]any, key string) {
 		blocks, _ := section[key].([]any)
@@ -699,7 +699,7 @@ func eachFilm(nodes []map[string]any, visit func(fileID string) string) ([]map[s
 		if node["type"] == "quiz" {
 			for _, child := range children(node) {
 				q, _ := child["question"].(map[string]any)
-				if questionFilms(q, visit) {
+				if QuestionFilms(q, visit) {
 					met = true
 				}
 			}

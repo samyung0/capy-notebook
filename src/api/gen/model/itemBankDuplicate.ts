@@ -20,7 +20,7 @@ export interface ItemBankDuplicate {
   /** The card's cover art; absent means none */
   cover?: Cover;
   description: string;
-  /** Images the copy left out, by the question copied: the caller cannot read them, they are not ready or over the caller's plan cap */
+  /** Images and films the copy left out, by the question copied: the caller cannot read them, they are not ready, or an image is over the caller's plan cap */
   droppedAssets: DroppedAsset[];
   id: string;
   isDefault: boolean;

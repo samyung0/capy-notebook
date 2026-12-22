@@ -150,7 +150,7 @@ func (s *Store) MoveFiles(ctx context.Context, actorID string, fileIDs []string,
 func readMovingFilesTx(ctx context.Context, tx pgx.Tx, ids []string, lock bool) ([]movingFile, error) {
 	// A submission never moves into a workspace (Epo 2026-11-25).
 	query := `SELECT id, COALESCE(workspace_id, ''), user_id FROM files
-		WHERE id = ANY($1) AND trashed_at IS NULL AND submission_position IS NULL ORDER BY id`
+		WHERE id = ANY($1) AND trashed_at IS NULL AND submission_position IS NULL AND bank_question_id IS NULL ORDER BY id`
 	if lock {
 		query += ` FOR UPDATE`
 	}

@@ -2,6 +2,7 @@ package httpapi_test
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -249,4 +250,83 @@ func TestCloneCopiesThumbnails(t *testing.T) {
 			t.Fatalf("%s: a failed copy left key %q", user, gone)
 		}
 	}
+}
+
+// A bank question's film (Epo 2026-12-22) opens by its own file id for whoever
+// reads the bank and for nobody else, showing a thumbnail copied under that id;
+// an edit that keeps the film keeps its file.
+func TestBankQuestionFilmRoutes(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.New(ctx, testdb.URL(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(st.Close)
+	reg, err := models.New(ctx, st.Pool())
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.SetModelRegistry(reg)
+	bucket := blob.NewMemory()
+	h := httpapi.New(st, bucket, nil, nil, "docling", httpapi.Config{
+		AuthDisabled: true, E2EAuth: true, E2ESecret: "e2e-test-secret",
+		E2EUserIDs:    []string{"u_owner", "u_other"},
+		ModelRegistry: reg,
+	})
+	const film = "f_bank_film_src"
+	for _, key := range []string{"films/" + film, "thumbs/" + film + "/0123abcd.webp"} {
+		if _, _, err := bucket.Put(key, strings.NewReader("film")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := st.Pool().Exec(ctx, `INSERT INTO files
+		(id, user_id, name, kind, size_bytes, status, blob_path, thumbnail_key)
+		VALUES ($1,'u_owner','wave.cmv','film',4,'ready','films/'||$1,'thumbs/'||$1||'/0123abcd.webp')`, film); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = st.Pool().Exec(context.Background(), `DELETE FROM files WHERE id=$1`, film) })
+	call := func(method, path, user string, body any, want int, out any) {
+		t.Helper()
+		rec := doReq(t, h, method, path, user, body)
+		if rec.Code != want {
+			t.Fatalf("%s %s as %s = %d %s", method, path, user, rec.Code, rec.Body.String())
+		}
+		if out != nil {
+			if err := json.Unmarshal(rec.Body.Bytes(), out); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	var bank struct{ ID string }
+	call(http.MethodPost, "/api/item-banks", "u_owner", map[string]any{"name": "Films " + rand.Text(), "description": ""}, http.StatusCreated, &bank)
+	t.Cleanup(func() { doReq(t, h, http.MethodDelete, "/api/item-banks/"+bank.ID, "u_owner", nil) })
+	type written struct {
+		ID       string
+		Question struct{ Stem []struct{ FileID string } }
+	}
+	question := func(id string) map[string]any {
+		return map[string]any{"tags": []string{}, "question": map[string]any{
+			"id": "q1", "stem": []any{map[string]any{"type": "film", "fileId": id}}, "layout": "paper", "labels": "letters",
+			"parts": []map[string]any{{"id": "p1", "blocks": []map[string]any{{"type": "text", "text": "What moves?"}},
+				"answer": map[string]any{"type": "short", "accepted": []string{"the wave"}}, "marks": 1, "solution": []any{}}},
+		}}
+	}
+	var made, kept written
+	call(http.MethodPost, "/api/item-banks/"+bank.ID+"/questions", "u_owner", question(film), http.StatusCreated, &made)
+	own := made.Question.Stem[0].FileID
+	var file struct{ ThumbnailURL string }
+	call(http.MethodGet, "/api/files/"+own, "u_owner", nil, http.StatusOK, &file)
+	if own == film || !strings.Contains(file.ThumbnailURL, "thumbs/"+own+"/0123abcd.webp") {
+		t.Fatalf("film %s shows %q", own, file.ThumbnailURL)
+	}
+	call(http.MethodGet, "/api/files/"+own+"/links", "u_owner", nil, http.StatusOK, nil)
+	for _, path := range []string{"", "/links"} {
+		call(http.MethodGet, "/api/files/"+own+path, "u_other", nil, http.StatusNotFound, nil)
+	}
+	call(http.MethodPut, "/api/item-banks/"+bank.ID+"/questions/"+made.ID, "u_owner", question(own), http.StatusOK, &kept)
+	if kept.Question.Stem[0].FileID != own {
+		t.Fatalf("the edit moved the film to %s", kept.Question.Stem[0].FileID)
+	}
+	// Nobody manages it as a file, its payer included.
+	call(http.MethodDelete, "/api/files/"+own, "u_owner", nil, http.StatusNotFound, nil)
 }

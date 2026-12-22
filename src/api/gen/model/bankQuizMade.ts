@@ -32,7 +32,7 @@ export interface BankQuizMade {
   cover?: Cover;
   createdAt: string;
   description?: string;
-  /** Images the copies left out, by the bank question copied: not ready, or no longer there */
+  /** Images and films the copies left out, by the bank question copied: not ready, or no longer there */
   droppedAssets: DroppedAsset[];
   embedCredits?: BankQuizMadeEmbedCredits;
   hidden?: boolean;

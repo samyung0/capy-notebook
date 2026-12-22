@@ -328,11 +328,11 @@ func fitBankQuestion(row map[string]any, room int) map[string]any {
 	return stub
 }
 
-// imageDropped is an image a bank write or copy left out (§3.3, Epo
+// imageDropped is an image or film a bank write or copy left out (§3.3, Epo
 // 2026-11-18: no silent deletes).
 type imageDropped struct {
 	QuestionID string `json:"question_id" jsonschema:"The question written, or for a copy the bank question copied"`
-	AssetID    string `json:"asset_id"`
+	AssetID    string `json:"asset_id" jsonschema:"The image's id, or a film's file id"`
 }
 
 func droppedImages(dropped []store.DroppedAsset) []imageDropped {
@@ -529,10 +529,10 @@ type saveBankQuestionsOut struct {
 	BankID        string              `json:"bank_id"`
 	URL           string              `json:"url"`
 	Questions     []savedBankQuestion `json:"questions" jsonschema:"In the order sent"`
-	ImagesDropped []imageDropped      `json:"images_dropped,omitempty" jsonschema:"Images left out: the user cannot open them, they are unfinished, a cover, over their plan's image size, or no image"`
+	ImagesDropped []imageDropped      `json:"images_dropped,omitempty" jsonschema:"Images and films left out: the user cannot open them, they are unfinished, a cover, an image over their plan's image size, or neither"`
 }
 
-// saved names the questions saved so far, and the images they left out, for
+// saved names the questions saved so far, and what they left out, for
 // a write that stops partway.
 func (o saveBankQuestionsOut) saved() string {
 	ids := make([]string, len(o.Questions))
@@ -696,7 +696,7 @@ func (t *tools) saveBankQuestions(ctx context.Context, c *call, bankID string, a
 // cleans them, store.CleanBankTags) and the browse_bank row's dates taken out,
 // then the question format (a calculated template included, its part held to
 // the template's first example as quiz writes are, Epo 2026-12-21) without
-// the topics a bank drops or a film it cannot hold. A refusal names
+// the topics a bank drops. A refusal names
 // the question once, as questions.Validate does: by its id, or else by its
 // place in the write (i).
 func checkBankQuestion(item any, i int) (bankQuestion, error) {
@@ -737,7 +737,7 @@ func checkBankQuestion(item any, i int) (bankQuestion, error) {
 	for _, key := range []string{"tags", "created_at", "updated_at", "topicIds"} {
 		delete(q.question, key)
 	}
-	err := questions.Validate(q.question, questions.Policy{ItemBank: true})
+	err := questions.Validate(q.question, questions.Policy{})
 	if err == nil {
 		err = questions.CheckCalculatedParts(q.question)
 	}
@@ -752,7 +752,8 @@ func checkBankQuestion(item any, i int) (bankQuestion, error) {
 // (D33): a graded quiz live for the user, whose images frozenAssetReadable
 // opens to its assignees, would otherwise reach a bank of theirs, where
 // download_file serves the copy with nothing left to hold it back. An id that
-// names no image is the route's to drop and report.
+// names no image is the route's to drop and report. A film needs no such check:
+// one hidden from the user is not theirs to copy (filmReadableTx).
 func (t *tools) heldBackAssets(ctx context.Context, c *call, ids []string) error {
 	for _, id := range slices.Compact(slices.Sorted(slices.Values(ids))) {
 		asset, err := t.store.GetEditorAsset(ctx, id)
@@ -820,7 +821,7 @@ type copyBankOut struct {
 	Created       bool           `json:"created,omitempty" jsonschema:"A new quiz was made, hidden from members until shown"`
 	QuestionIDs   []string       `json:"question_ids" jsonschema:"The copies' ids, in the order of question_ids; a duplicate's newest first, as browse_bank lists the new bank"`
 	Bank          *bankRow       `json:"bank,omitempty" jsonschema:"With duplicate: the new bank"`
-	ImagesDropped []imageDropped `json:"images_dropped,omitempty" jsonschema:"Images left out, by the bank question copied"`
+	ImagesDropped []imageDropped `json:"images_dropped,omitempty" jsonschema:"Images and films left out, by the bank question copied"`
 }
 
 // copyBankQuestions copies a bank's questions into another bank, the end of

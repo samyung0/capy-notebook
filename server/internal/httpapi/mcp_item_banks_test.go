@@ -3,6 +3,7 @@ package httpapi
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"image"
@@ -499,8 +500,8 @@ func TestMCPItemBankHoldsBackLiveQuizImages(t *testing.T) {
 	}
 }
 
-// An insert that fails before its edit is sent deletes the image copies the
-// request made, and their storage with them. The route cannot reach this
+// An insert that fails before its edit is sent deletes the image and film
+// copies the request made, and their storage with them. The route cannot reach this
 // today (the store holds copies to a stricter check first), so the copies
 // are made up here.
 func TestBankInsertDiscardsCopiesBeforeTheEdit(t *testing.T) {
@@ -513,14 +514,19 @@ func TestBankInsertDiscardsCopiesBeforeTheEdit(t *testing.T) {
 	}
 	quiz := f.makeQuiz(t)
 	before := used()
-	copied := f.seedImage(t, quiz.ID, f.user)
-	copies := store.BankQuizCopies{Questions: []map[string]any{{"id": "q1", "layout": "bogus"}}, AssetIDs: []string{copied}}
+	copied, film := f.seedImage(t, quiz.ID, f.user), "f_"+rand.Text()
+	if _, err := f.st.Pool().Exec(ctx, `INSERT INTO files (id, user_id, name, kind, status, size_bytes, blob_path)
+		VALUES ($1,$2,'wave.cmv','film','ready',500,'films/'||$1)`, film, f.user); err != nil {
+		t.Fatal(err)
+	}
+	copies := store.BankQuizCopies{Questions: []map[string]any{{"id": "q1", "layout": "bogus"}}, AssetIDs: []string{copied}, FilmIDs: []string{film}}
 	err := (&api{s: f.st}).insertBankCopies(auth.WithUserID(ctx, f.user), quiz, copies)
 	if err == nil || !strings.Contains(err.Error(), "invalid question") {
 		t.Fatalf("insert = %v", err)
 	}
 	var left int
-	if err := f.st.Pool().QueryRow(ctx, `SELECT count(*) FROM editor_assets WHERE id=$1`, copied).Scan(&left); err != nil ||
+	if err := f.st.Pool().QueryRow(ctx, `SELECT (SELECT count(*) FROM editor_assets WHERE id=$1)
+		+ (SELECT count(*) FROM files WHERE id=$2)`, copied, film).Scan(&left); err != nil ||
 		left != 0 || used() != before {
 		t.Fatalf("after: %d copies left, %d bytes used (was %d), %v", left, used(), before, err)
 	}

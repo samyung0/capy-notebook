@@ -184,6 +184,13 @@ and `questions_per_item_bank`, Epo 2026-12-03, question-bank.md), each within
 the quiz bounds; one copy moves at most 64 MiB of question JSON
 (`BankCopyMaxBytes`).
 
+Its films are `files` rows with a `bank_question_id` (migration 0228,
+[films](films.md#question-banks)), charged the same way through `files.user_id`:
+to whoever added or copied them in, after `gateStorageTx`, at the film's full
+size and its thumbnail. They are in no Files list, so only an edit of the
+question, or deleting it, its bank or the payer's account, releases one. A
+quiz that already has the film in its workspace links it and charges nothing.
+
 **Workspace icons** (2026-12-13). A saved workspace can reference another
 of its own cover uploads via `workspaces.icon_asset_id` (0218). Setting or
 clearing one slot keeps the other. Choosing a catalog icon sends an empty

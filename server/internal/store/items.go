@@ -137,7 +137,7 @@ func itemUnionSQL(all, canvases bool) string {
 			f.size_bytes AS size, f.kind::text AS kind, lower(` + fileWorkspaceNameSQL + `) AS ws_name,
 			NULLIF(f.workspace_id, '') AS workspace_id, f.topic_id
 		FROM files f LEFT JOIN workspaces w ON w.id=f.workspace_id
-		WHERE ` + scope + ` AND f.trashed_at IS NULL AND f.submission_position IS NULL`
+		WHERE ` + scope + ` AND f.trashed_at IS NULL AND f.submission_position IS NULL AND f.bank_question_id IS NULL`
 	}
 	materialBranch := func(scope string) string {
 		return `SELECT 'material', m.id, 'material:' || m.id, m.created_at, lower(m.title),

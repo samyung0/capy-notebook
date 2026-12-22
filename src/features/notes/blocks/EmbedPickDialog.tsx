@@ -30,11 +30,13 @@ const SEARCH = {
 };
 
 /** Where a note sits: its workspace's items, or the person's own items in no
- * workspace for a note in none (Epo 2026-11-27). */
-const scopeOf = (workspaceId: string) =>
-  workspaceId
-    ? { scope: 'member' as const, workspaceIds: [workspaceId] }
-    : { locations: ['standalone' as const], scope: 'member' as const };
+ * workspace for a note in none (Epo 2026-11-27); undefined is everything they
+ * can open, for a bank's question (Epo 2026-12-22). */
+const scopeOf = (workspaceId: string | undefined) => ({
+  scope: 'member' as const,
+  ...(workspaceId && { workspaceIds: [workspaceId] }),
+  ...(workspaceId === '' && { locations: ['standalone' as const] }),
+});
 
 /** Every page of a list, read on until its end: a pick list searches all. */
 function useAllPages<T>(query: {
@@ -56,7 +58,10 @@ function useAllPages<T>(query: {
     : undefined;
 }
 
-function useMaterialRows(kind: 'quiz' | 'flashcards', workspaceId: string) {
+function useMaterialRows(
+  kind: 'quiz' | 'flashcards',
+  workspaceId: string | undefined
+) {
   const list = useOwnedMaterials({ kinds: [kind], ...scopeOf(workspaceId) });
   const items = useAllPages(list);
   const rows: PickRow[] | undefined = items
@@ -75,8 +80,9 @@ function useMaterialRows(kind: 'quiz' | 'flashcards', workspaceId: string) {
   return { list, rows };
 }
 
-/** The films a note (or a deck) in this workspace can place. */
-export function useFilmRows(workspaceId: string) {
+/** The films a note (or a deck) in this workspace can place, or with none a
+ * bank's question (scopeOf). */
+export function useFilmRows(workspaceId: string | undefined) {
   const list = useOwnedFiles({ kinds: ['film'], ...scopeOf(workspaceId) });
   const items = useAllPages(list);
   return { list, rows: items && paperFileRows(items) };
@@ -139,8 +145,9 @@ type PickProps = {
   onClosed: () => void;
   onCreate?: () => void;
   onInsert: (id: string) => Promise<void> | void;
-  /** The note's workspace, '' for a note in none. */
-  workspaceId: string;
+  /** The note's workspace, '' for a note in none, undefined for a bank's
+   * question. */
+  workspaceId: string | undefined;
 };
 
 /** A note's Quiz, Flashcards or Film (Epo 2026-11-27, mock A): the Existing

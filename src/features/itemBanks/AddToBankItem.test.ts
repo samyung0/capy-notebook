@@ -1,8 +1,6 @@
 import { expect, it } from 'vitest';
 import type { Question, Topic } from '@/api/types';
-import { validateQuestion } from '@/features/questions/validation';
-import { m } from '@/i18n';
-import { bankCopy, refusalWords, topicTag } from './AddToBankItem';
+import { bankCopy, topicTag } from './AddToBankItem';
 
 const question = {
   id: 'q1',
@@ -51,21 +49,4 @@ it('turns the topics into tags', () => {
   expect(topicTag('x'.repeat(60))).toHaveLength(35);
   // Cut by whole characters: an emoji that does not fit is left out whole.
   expect(topicTag(`${'x'.repeat(34)}🧬`)).toBe('x'.repeat(34));
-});
-
-// A refused Add to bank names a film in the bank's words; any other failure
-// says only that the question could not be saved (Epo 2026-12-21).
-it('words a refusal only for a rule the bank holds', () => {
-  const refusal = (q: unknown) => {
-    try {
-      validateQuestion(q, { itemBank: true });
-    } catch (failure) {
-      return refusalWords(failure);
-    }
-    throw new Error('Taken');
-  };
-  expect(refusal({ ...question, stem: [{ fileId: 'f1', type: 'film' }] })).toBe(
-    m.question_validation_bank_film()
-  );
-  expect(refusal({ ...question, layout: 'nope' })).toBeUndefined();
 });

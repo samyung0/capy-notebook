@@ -38,10 +38,6 @@ type Policy struct {
 	// generated or extracted quiz: materialdoc.CheckWritten) to the caps an
 	// editor stops at: it has no merge to keep.
 	Written bool
-	// ItemBank holds an item bank's question: a quiz's, but with no film
-	// (Epo 2026-12-21; films that travel with bank copies are their own
-	// change).
-	ItemBank bool
 }
 
 // held is a count or text length a live quiz's merges can pass, as the policy
@@ -961,7 +957,7 @@ func ValidateBlock(b map[string]any, policy Policy) error {
 		}
 	case "film":
 		// Rust's and the editor's words.
-		if policy.Bank || policy.ItemBank {
+		if policy.Bank {
 			return fail("bank questions can't hold a film")
 		}
 		if !str(b["fileId"], fieldlimits.QuestionID, true) {

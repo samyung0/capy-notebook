@@ -255,12 +255,12 @@ func mcpPipelineWriteDefinitions() []Definition {
 				"a replaced bank question keeps the part ids sent. A question may carry tags (at most 10, no " +
 				"commas): an added question's are its tags, none when left out; a replaced question takes " +
 				"the tags given ([] clears them) and keeps its tags when they are left out. An image block " +
-				"may name any image the user can open (a quiz's, a note's, another bank's), which is copied " +
+				"may name any image the user can open (a quiz's, a note's, another bank's), and a film block any film, which is copied " +
 				"into the bank and counts against the user's storage; one Capy cannot copy (the user cannot " +
 				"open it, it is unfinished, or it is over their plan's image size) is left out and named in " +
 				"images_dropped. Bank questions are saved one at a time: when one is refused, those before " +
 				"it stay saved and the result says which. save_bank removes a bank's questions. To put bank " +
-				"questions into a quiz, use copy_bank_questions, which copies their images too: with " +
+				"questions into a quiz, use copy_bank_questions, which copies their images and films too: with " +
 				"quiz_id this tool refuses a browse_bank row's tags and dates and the bank's images.",
 			InputSchema:        obj(questionProps, "questions"),
 			Mutates:            true,

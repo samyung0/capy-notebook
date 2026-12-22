@@ -5834,7 +5834,7 @@ export const DuplicateItemBankResponse = zod.object({
   "droppedAssets": zod.array(zod.object({
   "assetId": zod.string(),
   "questionId": zod.string()
-})).describe('Images the copy left out, by the question copied: the caller cannot read them, they are not ready or over the caller\'s plan cap'),
+})).describe('Images and films the copy left out, by the question copied: the caller cannot read them, they are not ready, or an image is over the caller\'s plan cap'),
   "id": zod.string(),
   "isDefault": zod.boolean(),
   "name": zod.string().describe('Empty for the default bank, which the app calls My bank'),
@@ -5933,7 +5933,7 @@ export const CreateItemBankQuestionResponse = zod.object({
   "droppedAssets": zod.array(zod.object({
   "assetId": zod.string(),
   "questionId": zod.string()
-})).describe('Images the question named that were left out: the caller cannot read them, they are not ready, a cover, over the caller\'s plan cap, or no image'),
+})).describe('Images and films (by file id) the question named that were left out: the caller cannot read them, they are not ready, a cover, an image over the caller\'s plan cap, or neither'),
   "id": zod.string(),
   "question": zod.record(zod.string(), zod.unknown()),
   "tags": zod.array(zod.string()),
@@ -5970,7 +5970,7 @@ export const CopyItemBankQuestionsResponse = zod.object({
   "droppedAssets": zod.array(zod.object({
   "assetId": zod.string(),
   "questionId": zod.string()
-})).describe('Images the copy left out, by the question copied; a move refuses instead'),
+})).describe('Images and films the copy left out, by the question copied; a move refuses instead'),
   "questionIds": zod.array(zod.string()).describe('The copies\' ids in the target, in the order of questionIds')
 })
 
@@ -6023,7 +6023,7 @@ export const UpdateItemBankQuestionResponse = zod.object({
   "droppedAssets": zod.array(zod.object({
   "assetId": zod.string(),
   "questionId": zod.string()
-})).describe('Images the question named that were left out: the caller cannot read them, they are not ready, a cover, over the caller\'s plan cap, or no image'),
+})).describe('Images and films (by file id) the question named that were left out: the caller cannot read them, they are not ready, a cover, an image over the caller\'s plan cap, or neither'),
   "id": zod.string(),
   "question": zod.record(zod.string(), zod.unknown()),
   "tags": zod.array(zod.string()),
@@ -6154,7 +6154,7 @@ export const CreateBankQuizResponse = zod.object({
   "droppedAssets": zod.array(zod.object({
   "assetId": zod.string(),
   "questionId": zod.string()
-})).describe('Images the copies left out, by the bank question copied: not ready, or no longer there'),
+})).describe('Images and films the copies left out, by the bank question copied: not ready, or no longer there'),
   "embedCredits": zod.record(zod.string(), zod.object({
   "books": zod.array(zod.object({
   "authors": zod.array(zod.string()),
@@ -9735,7 +9735,7 @@ export const CopyBankQuestionsToQuizResponse = zod.object({
   "droppedAssets": zod.array(zod.object({
   "assetId": zod.string(),
   "questionId": zod.string()
-})).describe('Images the copies left out, by the bank question copied: not ready, or no longer there'),
+})).describe('Images and films the copies left out, by the bank question copied: not ready, or no longer there'),
   "questions": zod.array(zod.record(zod.string(), zod.unknown())).describe('The copies in the shared question format, in the order asked: for the editor to insert through the quiz\'s live rooms, or with insert as added')
 })
 

@@ -23,7 +23,7 @@ export interface QuestionDialogProps {
   bankAssetsUrl?: string;
   /** An item bank question's bank (Epo 2026-12-08): its canvases and drawn
    * samples upload through it, Done puts them in the draft, and Save keeps
-   * them. */
+   * them, with a copy of each film it shows (Epo 2026-12-22). */
   bankId?: string;
   context?: string;
   onClose: () => void;
@@ -32,9 +32,8 @@ export interface QuestionDialogProps {
    * dialog has them. */
   onSave?: (question: Question, tags: string[]) => void | Promise<void>;
   open: boolean;
-  /** The shared bank's rules, an item bank's (a quiz's with no film, Epo
-   * 2026-12-21) or a quiz's. */
-  policy?: 'quiz' | 'bank' | 'item-bank';
+  /** The shared bank's rules, or a quiz's, which an item bank follows. */
+  policy?: 'quiz' | 'bank';
   question: Question;
   questionNumber?: number;
   /** An item bank's question (Epo 2026-11-15): its Tags under the card,
@@ -105,7 +104,7 @@ function QuestionDialogSession({
   const [session, setSession] = useState(0);
   const pending = isSubmitting || reloading;
   const bank = policy === 'bank';
-  const rules = { bank, bankAssetsUrl, itemBank: policy === 'item-bank' };
+  const rules = { bank, bankAssetsUrl };
   const [uploadSample] = useState(() =>
     bankId ? bankSampleUpload(bankId) : undefined
   );
@@ -223,11 +222,12 @@ function QuestionDialogSession({
       )}
       <QuestionCard
         addPartInFooter
+        anyFilm={!!bankId}
         issues={issueMessages(questionIssues(draft, rules))}
         key={session}
         // The dialog has no closed card to keep in place: its first part opens.
         openPart={draft.parts[0]?.id}
-        policy={bank ? 'bank' : 'quiz'}
+        policy={policy}
         question={draft}
         uploadAsset={uploadAsset}
         uploadSample={uploadSample}

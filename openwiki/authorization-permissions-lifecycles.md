@@ -1596,6 +1596,11 @@ people (Epo 2026-12-03, Canvas's model; migration `0209_item_banks.sql`).
   Editors also add, edit, delete and move out questions. The owner alone
   renames and describes it, sets its cover (Covers, below), changes its
   privacy and shares, and deletes it.
+  A question's films are files of its own (`files.bank_question_id`, Epo
+  2026-12-22, [films](films.md#question-banks)): `FileReadRole` lets the bank's
+  readers open one as a viewer (`bankFilmRole`), and every other file rule
+  (`FileEffectiveRole`, lists, search, rename, move, trash, clone, links from
+  another item) finds none, for its payer and the bank's owner too.
   Every account has one default bank (My bank), made by a trigger on `users`,
   which cannot be renamed or deleted (422) but shares like any other.
 - **Sharing with a workspace** needs the owner to be that workspace's staff

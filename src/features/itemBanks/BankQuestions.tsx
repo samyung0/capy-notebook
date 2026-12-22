@@ -312,7 +312,6 @@ export function BankQuestions({ bank }: { bank: ItemBank }) {
               )
             }
             open
-            policy="item-bank"
             question={blank}
             tags={{ catalog: tagNames, initial: [] }}
           />
@@ -332,7 +331,6 @@ export function BankQuestions({ bank }: { bank: ItemBank }) {
               }).then(() => undefined)
             }
             open
-            policy="item-bank"
             question={opened.question}
             tags={{ catalog: tagNames, initial: opened.tags }}
           />

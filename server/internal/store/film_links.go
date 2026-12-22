@@ -8,7 +8,7 @@ import "context"
 func (s *Store) CanLinkFilms(ctx context.Context, user, workspace string, ids []string) (bool, error) {
 	var n int
 	err := s.pool.QueryRow(ctx, `SELECT count(*) FROM files f WHERE f.id=ANY($1)
- AND f.kind='film' AND f.status='ready' AND f.trashed_at IS NULL AND f.submission_position IS NULL
+ AND f.kind='film' AND f.status='ready' AND f.trashed_at IS NULL AND f.submission_position IS NULL AND f.bank_question_id IS NULL
  AND COALESCE(f.blob_path,'')<>''
  AND (f.workspace_id=NULLIF($2,'') OR ($2='' AND f.workspace_id IS NULL AND f.user_id=$3))`, ids, workspace, user).Scan(&n)
 	return n == len(ids), err
@@ -38,7 +38,7 @@ func (s *Store) SlideFilmFile(ctx context.Context, deckID, linkID string, canEdi
 	}
 	place, at := `f.workspace_id=$1`, workspaceID
 	if workspaceID == "" {
-		place, at = `f.workspace_id IS NULL AND f.user_id=$1`, ownerID
+		place, at = `f.workspace_id IS NULL AND f.user_id=$1 AND f.bank_question_id IS NULL`, ownerID
 	}
 	var fileID string
 	err = s.pool.QueryRow(ctx, `SELECT COALESCE(

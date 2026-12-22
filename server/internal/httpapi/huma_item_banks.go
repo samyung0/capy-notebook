@@ -93,11 +93,12 @@ type duplicateItemBankInput struct {
 	Body   DuplicateItemBankReq
 }
 
-// ItemBankDuplicate is the new bank and the images the copy left out.
+// ItemBankDuplicate is the new bank and the images and films the copy left
+// out.
 type ItemBankDuplicate struct {
 	store.ItemBank
 	QuestionIDs   []string             `json:"questionIds" nullable:"false" doc:"The copies' ids, newest first, as the new bank lists them"`
-	DroppedAssets []store.DroppedAsset `json:"droppedAssets" nullable:"false" doc:"Images the copy left out, by the question copied: the caller cannot read them, they are not ready or over the caller's plan cap"`
+	DroppedAssets []store.DroppedAsset `json:"droppedAssets" nullable:"false" doc:"Images and films the copy left out, by the question copied: the caller cannot read them, they are not ready, or an image is over the caller's plan cap"`
 }
 
 type itemBankDuplicateOutput struct {
@@ -121,7 +122,7 @@ type copyItemBankQuestionsOutput struct {
 	Body struct {
 		Count         int                  `json:"count" doc:"Questions copied"`
 		QuestionIDs   []string             `json:"questionIds" nullable:"false" doc:"The copies' ids in the target, in the order of questionIds"`
-		DroppedAssets []store.DroppedAsset `json:"droppedAssets" nullable:"false" doc:"Images the copy left out, by the question copied; a move refuses instead"`
+		DroppedAssets []store.DroppedAsset `json:"droppedAssets" nullable:"false" doc:"Images and films the copy left out, by the question copied; a move refuses instead"`
 	}
 }
 
@@ -171,11 +172,11 @@ type updateItemBankQuestionInput struct {
 	Body   ItemBankQuestionReq
 }
 
-// ItemBankQuestionWrite is the question as saved and the images the write
-// left out.
+// ItemBankQuestionWrite is the question as saved and the images and films the
+// write left out.
 type ItemBankQuestionWrite struct {
 	store.ItemBankQuestion
-	DroppedAssets []store.DroppedAsset `json:"droppedAssets" nullable:"false" doc:"Images the question named that were left out: the caller cannot read them, they are not ready, a cover, over the caller's plan cap, or no image"`
+	DroppedAssets []store.DroppedAsset `json:"droppedAssets" nullable:"false" doc:"Images and films (by file id) the question named that were left out: the caller cannot read them, they are not ready, a cover, an image over the caller's plan cap, or neither"`
 }
 
 type itemBankQuestionOutput struct {
@@ -193,11 +194,11 @@ type BankQuizReq struct {
 	TopicID     string                      `json:"topicId,omitempty" maxLength:"64" doc:"File the quiz in this topic of the workspace"`
 }
 
-// BankQuizMade is the new quiz and the images the copies left out.
+// BankQuizMade is the new quiz and the images and films the copies left out.
 type BankQuizMade struct {
 	apimodel.Material
 	QuestionIDs   []string             `json:"questionIds" nullable:"false" doc:"The new quiz's question ids, in the order of questionIds"`
-	DroppedAssets []store.DroppedAsset `json:"droppedAssets" nullable:"false" doc:"Images the copies left out, by the bank question copied: not ready, or no longer there"`
+	DroppedAssets []store.DroppedAsset `json:"droppedAssets" nullable:"false" doc:"Images and films the copies left out, by the bank question copied: not ready, or no longer there"`
 }
 
 type bankQuizOutput struct {
@@ -226,7 +227,7 @@ type copyBankQuestionsInput struct {
 type copyBankQuestionsOutput struct {
 	Body struct {
 		Questions     []map[string]any     `json:"questions" nullable:"false" doc:"The copies in the shared question format, in the order asked: for the editor to insert through the quiz's live rooms, or with insert as added"`
-		DroppedAssets []store.DroppedAsset `json:"droppedAssets" nullable:"false" doc:"Images the copies left out, by the bank question copied: not ready, or no longer there"`
+		DroppedAssets []store.DroppedAsset `json:"droppedAssets" nullable:"false" doc:"Images and films the copies left out, by the bank question copied: not ready, or no longer there"`
 	}
 }
 
@@ -387,6 +388,7 @@ func (a *api) duplicateItemBank(ctx context.Context, in *duplicateItemBankInput)
 	if err != nil {
 		return nil, bankError(err)
 	}
+	a.copyCloneThumbnails(ctx, bank.Thumbnails)
 	dropped, copies := bank.Dropped, bank.Copies
 	made, err := a.bankOutput(ctx, bank)
 	if err != nil {
@@ -419,14 +421,15 @@ func (a *api) copyItemBankQuestions(ctx context.Context, in *copyItemBankQuestio
 	if err := a.requireAccountEdit(ctx); err != nil {
 		return nil, err
 	}
-	ids, dropped, err := a.s.CopyItemBankQuestions(ctx, userID(ctx), in.BankID, in.Body.TargetBankID, in.Body.QuestionIDs, in.Body.Move)
+	ids, copied, err := a.s.CopyItemBankQuestions(ctx, userID(ctx), in.BankID, in.Body.TargetBankID, in.Body.QuestionIDs, in.Body.Move)
 	if err != nil {
 		return nil, bankError(err)
 	}
+	a.copyCloneThumbnails(ctx, copied.Thumbnails)
 	out := &copyItemBankQuestionsOutput{}
 	out.Body.Count = len(ids)
 	out.Body.QuestionIDs = ids
-	out.Body.DroppedAssets = droppedList(dropped)
+	out.Body.DroppedAssets = droppedList(copied.Dropped)
 	return out, nil
 }
 
@@ -469,6 +472,7 @@ func (a *api) createItemBankQuestion(ctx context.Context, in *createItemBankQues
 	if err != nil {
 		return nil, bankError(err)
 	}
+	a.copyCloneThumbnails(ctx, item.Thumbnails)
 	return &itemBankQuestionOutput{Body: ItemBankQuestionWrite{ItemBankQuestion: item, DroppedAssets: questionDrops(item)}}, nil
 }
 
@@ -484,6 +488,7 @@ func (a *api) updateItemBankQuestion(ctx context.Context, in *updateItemBankQues
 	if err != nil {
 		return nil, bankError(err)
 	}
+	a.copyCloneThumbnails(ctx, item.Thumbnails)
 	return &itemBankQuestionOutput{Body: ItemBankQuestionWrite{ItemBankQuestion: item, DroppedAssets: questionDrops(item)}}, nil
 }
 
@@ -519,7 +524,7 @@ func (a *api) createBankQuiz(ctx context.Context, in *createBankQuizInput) (*ban
 		}
 		topic = &in.Body.TopicID
 	}
-	res, dropped, err := a.s.CreateQuizFromBank(ctx, store.BankQuiz{
+	res, copied, err := a.s.CreateQuizFromBank(ctx, store.BankQuiz{
 		ActorID: userID(ctx), BankID: in.BankID, WorkspaceID: ws.ID, WorkspaceName: ws.Name,
 		QuestionIDs: in.Body.QuestionIDs, Title: string(in.Body.Title), GradedQuiz: gradedQuizForm(in.Body.GradedQuiz),
 		// Hidden from members until shown (Epo 2026-11-16, every quiz an
@@ -532,6 +537,7 @@ func (a *api) createBankQuiz(ctx context.Context, in *createBankQuizInput) (*ban
 	if err != nil {
 		return nil, bankError(err)
 	}
+	a.copyCloneThumbnails(ctx, copied.Thumbnails)
 	a.gradedQuizMade(ctx, res.AssignmentID)
 	role, err := a.s.MaterialEffectiveRole(ctx, userID(ctx), res.ID)
 	if err != nil {
@@ -545,7 +551,7 @@ func (a *api) createBankQuiz(ctx context.Context, in *createBankQuizInput) (*ban
 	if err != nil {
 		return nil, err
 	}
-	return &bankQuizOutput{Body: BankQuizMade{Material: made.Body, QuestionIDs: ids, DroppedAssets: droppedList(dropped)}}, nil
+	return &bankQuizOutput{Body: BankQuizMade{Material: made.Body, QuestionIDs: ids, DroppedAssets: droppedList(copied.Dropped)}}, nil
 }
 
 // quizQuestionIDs lists a quiz document's question ids, in order.
@@ -597,6 +603,7 @@ func (a *api) copyBankQuestionsToQuiz(ctx context.Context, in *copyBankQuestions
 	if err != nil {
 		return nil, bankError(err)
 	}
+	a.copyCloneThumbnails(ctx, copies.Thumbnails)
 	if in.Body.Insert {
 		if err := a.insertBankCopies(ctx, quiz, copies); err != nil {
 			return nil, err
@@ -611,16 +618,20 @@ func (a *api) copyBankQuestionsToQuiz(ctx context.Context, in *copyBankQuestions
 // insertBankCopies adds the copies, in order, after the quiz's last stored
 // question through the document authority, as the chat's edits are written
 // (a room puts an insert with no anchor first). When the authority refuses
-// (the quiz past its bounds), the copies' images are deleted at once, since
-// nothing names them, rather than left charged until the trash sweep.
+// (the quiz past its bounds), the copies' images and films are deleted at once,
+// since nothing names them, rather than left charged until the trash sweep or
+// listed in the workspace's files.
 func (a *api) insertBankCopies(ctx context.Context, quiz store.Material, copies store.BankQuizCopies) error {
-	// Nothing names the image copies this request made until the edit lands,
+	// Nothing names the copies this request made until the edit lands,
 	// so an edit refused, or one never sent, deletes them at once.
 	discard := func(err error) error {
 		for _, assetID := range copies.AssetIDs {
 			if derr := a.s.DeleteEditorAsset(ctx, userID(ctx), assetID); derr != nil {
 				obs.Log(ctx).Warn("bank copy image left after a refused insert", "asset_id", assetID, "error", derr)
 			}
+		}
+		if derr := a.s.DiscardFilmCopies(ctx, userID(ctx), copies.FilmIDs); derr != nil {
+			obs.Log(ctx).Warn("bank copy films left after a refused insert", "file_ids", copies.FilmIDs, "error", derr)
 		}
 		return err
 	}
@@ -649,12 +660,11 @@ func (a *api) insertBankCopies(ctx context.Context, quiz store.Material, copies 
 // checkBankQuestion validates the question as a quiz holds it, a calculated
 // template included and its part held to the template's first example as
 // agents' quiz writes are (Epo 2026-12-21, "Bank template check"), without
-// the topics or films a bank cannot hold, and
-// returns its tags trimmed, without blanks or repeats (case-insensitive, first
+// the topics a bank cannot hold, and returns its tags trimmed, without blanks or repeats (case-insensitive, first
 // spelling kept). A comma would split the Tags filter, so a tag holds none.
 func checkBankQuestion(req ItemBankQuestionReq) ([]string, error) {
 	delete(req.Question, "topicIds")
-	if err := questions.Validate(req.Question, questions.Policy{ItemBank: true}); err != nil {
+	if err := questions.Validate(req.Question, questions.Policy{}); err != nil {
 		return nil, huma.Error422UnprocessableEntity(err.Error())
 	}
 	if err := questions.CheckCalculatedParts(req.Question); err != nil {
