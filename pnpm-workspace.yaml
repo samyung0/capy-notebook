@@ -117,11 +117,16 @@ patchedDependencies:
 # - mammoth below 1.12.3 (GHSA-fp33-4hh4-xjj5 style-map tokenizer ReDoS) under
 #   @platejs/docx-io (^1.11) and vendored BlockSuite's linked-doc widget; a
 #   patch release within 1.12 (Epo 2026-12-22).
-# - parse5 7 (GHSA-wp8c-jm64-5g84 low-surrogate DoS, fixed only in 8.1.1) under
-#   @platejs/docx-io's juice > cheerio 1.0.0, which pins ^7.1.2; only DOCX
-#   export's CSS inlining parses HTML with it, our own generated markup. Its
-#   tree adapters stay on 7.x: their 8.x lines need domhandler 6, and cheerio's
-#   other parts use 5 (Epo 2026-12-22).
+# - parse5 7 (GHSA-wp8c-jm64-5g84 low-surrogate DoS, fixed only in 8.1.1): chat
+#   answers (Streamdown's rehype-raw > hast-util-raw), note paste (JuicePlugin's
+#   juice > cheerio 1.0.0, which pins ^7.1.2) and BlockSuite import
+#   (rehype-parse > hast-util-from-html) parse with it. hast-util-raw 9.1.0
+#   drives parse5 7 internals and loses chat text on 8, so it and
+#   hast-util-from-html move to their parse5 8 releases, 9.2.2 and 2.1.0, within
+#   their ranges; cheerio's tree adapters stay on 7.x, whose 8.x lines need
+#   domhandler 6 (Epo 2026-12-22, "Bump the hast pair"). They bring
+#   @types/hast 3.0.5, whose stricter property types vendored BlockSuite's
+#   adapters were not written for, so the one hast typing stays 3.0.4.
 overrides:
   # One Yjs instance (our patched one) for the app and BlockSuite, whose
   # packages ask for ^13.6.27.
@@ -138,7 +143,10 @@ overrides:
   "ws@>=8 <8.23.0": 8.23.0
   "css-what@<8.1.0": 8.1.0
   "mammoth@<1.12.3": 1.12.3
+  "hast-util-raw@<9.2.2": 9.2.2
+  "hast-util-from-html@<2.1.0": 2.1.0
   "parse5@>=7 <8.1.1": 8.1.1
+  "@types/hast": 3.0.4
   # Developer tools (eslint, execa under orval, ultracite): Windows command
   # injection advisories, fixed in 7.1.1.
   "cross-spawn@>=7 <7.1.1": 7.1.1

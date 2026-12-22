@@ -2,4 +2,4 @@
 # runtime set, parser/requirements.txt or pipeline/ppt-master-requirements.txt
 # that is not listed here: one advisory id per line (PYSEC-, GHSA- or CVE-),
 # then why it waits. Empty: nothing waits.
-CVE-2026-137940 Pillow 13.0.0 ImageMath integer divide/modulo traps on INT32_MIN / -1 from a crafted 32-bit TIFF (GHSA-rr9w-vmjp-9cg9); no fixed release yet and nothing here calls ImageMath. Recheck 2027-01-05 (Epo 2026-12-22, "Add it").
+CVE-2026-137940 Pillow 13.0.0 ImageMath integer divide/modulo traps on INT32_MIN / -1 from a crafted 32-bit TIFF (GHSA-rr9w-vmjp-9cg9); no fixed release yet and no code we run calls ImageMath (the retrieval image ships ppt-master's slice_images.py, which does, but runs only svg_quality_checker.py and svg_to_pptx.py). Recheck 2027-01-05 (Epo 2026-12-22, "Add it").

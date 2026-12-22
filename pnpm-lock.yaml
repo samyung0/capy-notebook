@@ -18,7 +18,10 @@ overrides:
   ws@>=8 <8.23.0: 8.23.0
   css-what@<8.1.0: 8.1.0
   mammoth@<1.12.3: 1.12.3
+  hast-util-raw@<9.2.2: 9.2.2
+  hast-util-from-html@<2.1.0: 2.1.0
   parse5@>=7 <8.1.1: 8.1.1
+  "@types/hast": 3.0.4
   cross-spawn@>=7 <7.1.1: 7.1.1
   glob@>=13 <14.0.6: 14.0.6
 
@@ -9888,12 +9891,6 @@ packages:
         integrity: sha512-WPs+bbQw5aCj+x6laNGWLH3wviHtoCv/P3+otBhbOhJgG8qtpdAMlTCxLtsTWA7LH1Oh/bFCHsBn0TPS5m30EQ==,
       }
 
-  "@types/hast@3.0.5":
-    resolution:
-      {
-        integrity: sha512-rp/ezSWaD1m44dPKICGhiskI13nVr7qTloFwDa/IYkhhf5nzwP+zIQcIJh3WIFSBOy/H1PzB40jPjMDksN4F+g==,
-      }
-
   "@types/json-schema@7.0.15":
     resolution:
       {
@@ -12774,10 +12771,10 @@ packages:
         integrity: sha512-yY1UDz6bC9rDvCWHpx12aIBGRG7krurX0p0Fm6pT547LwDIZZiNr8a+IHDogorAdreULSEzP82Nlv5SZkHZcjA==,
       }
 
-  hast-util-from-html@2.0.3:
+  hast-util-from-html@2.1.0:
     resolution:
       {
-        integrity: sha512-CUSRHXyKjzHov8yKsQjGOElXy/3EKpyX56ELnkHH34vDVw1N1XSQ1ZcAvTyAPtGqLTuKP/uxM+aLkSPqF/EtMw==,
+        integrity: sha512-873p9AuH93gBnATbH8rU3YvjTKxyrIeWd/M9tiLMzn3G82Os0xhQurctfnbYUSrDXoyjbJGpJ2qmTpefMw7ZaQ==,
       }
 
   hast-util-from-parse5@8.0.3:
@@ -12822,10 +12819,10 @@ packages:
         integrity: sha512-6h60VfI3uBQUxHqTyMymMZnEbNl1XmEGtOxxKYL7stY2o601COo62AWAYBQR9lZbYXYSBoxag8UpPRXK+9fqSQ==,
       }
 
-  hast-util-raw@9.1.0:
+  hast-util-raw@9.2.2:
     resolution:
       {
-        integrity: sha512-Y8/SBAHkZGoNkpzqqfCldijcuUKh7/su31kEBp67cFY09Wy0mTRgtsLYsiIxMJxlu0f6AA5SUTbDR8K0rxnbUw==,
+        integrity: sha512-JAT3l8Hv/HxrKo/6IyR5kz/5HYgrBHgT7NNTqFEQS+zngD8qVprN746bvWw2CdfIArPQBqJzCxMuJ5W7uCNd/g==,
       }
 
   hast-util-sanitize@5.0.2:
@@ -21203,7 +21200,7 @@ snapshots:
     dependencies:
       "@shikijs/types": 3.19.0
       "@shikijs/vscode-textmate": 10.0.2
-      "@types/hast": 3.0.5
+      "@types/hast": 3.0.4
       hast-util-to-html: 9.0.5
 
   "@shikijs/engine-javascript@3.19.0":
@@ -21228,7 +21225,7 @@ snapshots:
   "@shikijs/types@3.19.0":
     dependencies:
       "@shikijs/vscode-textmate": 10.0.2
-      "@types/hast": 3.0.5
+      "@types/hast": 3.0.4
 
   "@shikijs/vscode-textmate@10.0.2": {}
 
@@ -21694,10 +21691,6 @@ snapshots:
   "@types/har-format@1.2.16": {}
 
   "@types/hast@3.0.4":
-    dependencies:
-      "@types/unist": 3.0.3
-
-  "@types/hast@3.0.5":
     dependencies:
       "@types/unist": 3.0.3
 
@@ -23441,12 +23434,12 @@ snapshots:
 
   hast-util-embedded@3.0.0:
     dependencies:
-      "@types/hast": 3.0.5
+      "@types/hast": 3.0.4
       hast-util-is-element: 3.0.0
 
   hast-util-format@1.1.0:
     dependencies:
-      "@types/hast": 3.0.5
+      "@types/hast": 3.0.4
       hast-util-embedded: 3.0.0
       hast-util-minify-whitespace: 1.0.1
       hast-util-phrasing: 3.0.1
@@ -23454,9 +23447,9 @@ snapshots:
       html-whitespace-sensitive-tag-names: 3.0.1
       unist-util-visit-parents: 6.0.2
 
-  hast-util-from-html@2.0.3:
+  hast-util-from-html@2.1.0:
     dependencies:
-      "@types/hast": 3.0.5
+      "@types/hast": 3.0.4
       devlop: 1.1.0
       hast-util-from-parse5: 8.0.3
       parse5: 8.1.1
@@ -23465,7 +23458,7 @@ snapshots:
 
   hast-util-from-parse5@8.0.3:
     dependencies:
-      "@types/hast": 3.0.5
+      "@types/hast": 3.0.4
       "@types/unist": 3.0.3
       devlop: 1.1.0
       hastscript: 9.0.1
@@ -23476,19 +23469,19 @@ snapshots:
 
   hast-util-has-property@3.0.0:
     dependencies:
-      "@types/hast": 3.0.5
+      "@types/hast": 3.0.4
 
   hast-util-is-body-ok-link@3.0.1:
     dependencies:
-      "@types/hast": 3.0.5
+      "@types/hast": 3.0.4
 
   hast-util-is-element@3.0.0:
     dependencies:
-      "@types/hast": 3.0.5
+      "@types/hast": 3.0.4
 
   hast-util-minify-whitespace@1.0.1:
     dependencies:
-      "@types/hast": 3.0.5
+      "@types/hast": 3.0.4
       hast-util-embedded: 3.0.0
       hast-util-is-element: 3.0.0
       hast-util-whitespace: 3.0.0
@@ -23496,19 +23489,19 @@ snapshots:
 
   hast-util-parse-selector@4.0.0:
     dependencies:
-      "@types/hast": 3.0.5
+      "@types/hast": 3.0.4
 
   hast-util-phrasing@3.0.1:
     dependencies:
-      "@types/hast": 3.0.5
+      "@types/hast": 3.0.4
       hast-util-embedded: 3.0.0
       hast-util-has-property: 3.0.0
       hast-util-is-body-ok-link: 3.0.1
       hast-util-is-element: 3.0.0
 
-  hast-util-raw@9.1.0:
+  hast-util-raw@9.2.2:
     dependencies:
-      "@types/hast": 3.0.5
+      "@types/hast": 3.0.4
       "@types/unist": 3.0.3
       "@ungap/structured-clone": 1.3.3
       hast-util-from-parse5: 8.0.3
@@ -23524,13 +23517,13 @@ snapshots:
 
   hast-util-sanitize@5.0.2:
     dependencies:
-      "@types/hast": 3.0.5
+      "@types/hast": 3.0.4
       "@ungap/structured-clone": 1.3.3
       unist-util-position: 5.0.0
 
   hast-util-to-html@9.0.5:
     dependencies:
-      "@types/hast": 3.0.5
+      "@types/hast": 3.0.4
       "@types/unist": 3.0.3
       ccount: 2.0.1
       comma-separated-tokens: 2.0.3
@@ -23545,7 +23538,7 @@ snapshots:
   hast-util-to-jsx-runtime@2.3.6(supports-color@10.2.2):
     dependencies:
       "@types/estree": 1.0.9
-      "@types/hast": 3.0.5
+      "@types/hast": 3.0.4
       "@types/unist": 3.0.3
       comma-separated-tokens: 2.0.3
       devlop: 1.1.0
@@ -23564,7 +23557,7 @@ snapshots:
 
   hast-util-to-parse5@8.0.1:
     dependencies:
-      "@types/hast": 3.0.5
+      "@types/hast": 3.0.4
       comma-separated-tokens: 2.0.3
       devlop: 1.1.0
       property-information: 7.2.0
@@ -23574,18 +23567,18 @@ snapshots:
 
   hast-util-to-text@4.0.2:
     dependencies:
-      "@types/hast": 3.0.5
+      "@types/hast": 3.0.4
       "@types/unist": 3.0.3
       hast-util-is-element: 3.0.0
       unist-util-find-after: 5.0.0
 
   hast-util-whitespace@3.0.0:
     dependencies:
-      "@types/hast": 3.0.5
+      "@types/hast": 3.0.4
 
   hastscript@9.0.1:
     dependencies:
-      "@types/hast": 3.0.5
+      "@types/hast": 3.0.4
       comma-separated-tokens: 2.0.3
       hast-util-parse-selector: 4.0.0
       property-information: 7.2.0
@@ -24147,7 +24140,7 @@ snapshots:
 
   lowlight@3.3.0:
     dependencies:
-      "@types/hast": 3.0.5
+      "@types/hast": 3.0.4
       devlop: 1.1.0
       highlight.js: 11.11.1
 
@@ -24290,7 +24283,7 @@ snapshots:
 
   mdast-util-math@3.0.0(supports-color@10.2.2):
     dependencies:
-      "@types/hast": 3.0.5
+      "@types/hast": 3.0.4
       "@types/mdast": 4.0.4
       devlop: 1.1.0
       longest-streak: 3.1.0
@@ -24303,7 +24296,7 @@ snapshots:
   mdast-util-mdx-expression@2.0.1(supports-color@10.2.2):
     dependencies:
       "@types/estree-jsx": 1.0.5
-      "@types/hast": 3.0.5
+      "@types/hast": 3.0.4
       "@types/mdast": 4.0.4
       devlop: 1.1.0
       mdast-util-from-markdown: 2.0.3(supports-color@10.2.2)
@@ -24314,7 +24307,7 @@ snapshots:
   mdast-util-mdx-jsx@3.2.0(supports-color@10.2.2):
     dependencies:
       "@types/estree-jsx": 1.0.5
-      "@types/hast": 3.0.5
+      "@types/hast": 3.0.4
       "@types/mdast": 4.0.4
       "@types/unist": 3.0.3
       ccount: 2.0.1
@@ -24341,7 +24334,7 @@ snapshots:
   mdast-util-mdxjs-esm@2.0.1(supports-color@10.2.2):
     dependencies:
       "@types/estree-jsx": 1.0.5
-      "@types/hast": 3.0.5
+      "@types/hast": 3.0.4
       "@types/mdast": 4.0.4
       devlop: 1.1.0
       mdast-util-from-markdown: 2.0.3(supports-color@10.2.2)
@@ -24356,7 +24349,7 @@ snapshots:
 
   mdast-util-to-hast@13.2.1:
     dependencies:
-      "@types/hast": 3.0.5
+      "@types/hast": 3.0.4
       "@types/mdast": 4.0.4
       "@ungap/structured-clone": 1.3.3
       devlop: 1.1.0
@@ -25637,7 +25630,7 @@ snapshots:
 
   rehype-external-links@3.0.0:
     dependencies:
-      "@types/hast": 3.0.5
+      "@types/hast": 3.0.4
       "@ungap/structured-clone": 1.3.3
       hast-util-is-element: 3.0.0
       is-absolute-url: 4.0.1
@@ -25646,7 +25639,7 @@ snapshots:
 
   rehype-format@5.0.1:
     dependencies:
-      "@types/hast": 3.0.5
+      "@types/hast": 3.0.4
       hast-util-format: 1.1.0
 
   rehype-harden@1.1.8:
@@ -25655,24 +25648,24 @@ snapshots:
 
   rehype-parse@9.0.1:
     dependencies:
-      "@types/hast": 3.0.5
-      hast-util-from-html: 2.0.3
+      "@types/hast": 3.0.4
+      hast-util-from-html: 2.1.0
       unified: 11.0.5
 
   rehype-raw@7.0.0:
     dependencies:
-      "@types/hast": 3.0.5
-      hast-util-raw: 9.1.0
+      "@types/hast": 3.0.4
+      hast-util-raw: 9.2.2
       vfile: 6.0.3
 
   rehype-sanitize@6.0.0:
     dependencies:
-      "@types/hast": 3.0.5
+      "@types/hast": 3.0.4
       hast-util-sanitize: 5.0.2
 
   rehype-stringify@10.0.1:
     dependencies:
-      "@types/hast": 3.0.5
+      "@types/hast": 3.0.4
       hast-util-to-html: 9.0.5
       unified: 11.0.5
 
@@ -25722,7 +25715,7 @@ snapshots:
 
   remark-rehype@11.1.2:
     dependencies:
-      "@types/hast": 3.0.5
+      "@types/hast": 3.0.4
       "@types/mdast": 4.0.4
       mdast-util-to-hast: 13.2.1
       unified: 11.0.5
@@ -25936,7 +25929,7 @@ snapshots:
       "@shikijs/themes": 3.19.0
       "@shikijs/types": 3.19.0
       "@shikijs/vscode-textmate": 10.0.2
-      "@types/hast": 3.0.5
+      "@types/hast": 3.0.4
 
   siginfo@2.0.0: {}
 
