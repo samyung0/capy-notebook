@@ -166,6 +166,7 @@ import type {
   ReviewSession,
   ReviewStart,
   SearchResult,
+  SlideFilmTarget,
   SourceFile,
   SourceUploadPolicy,
   SpendingLimitReq,
@@ -1553,6 +1554,23 @@ export const useFileLinks = (
     ...fileLinksQuery(fileId),
     ...(read && { queryFn: read }),
     meta: queryMeta(options),
+  });
+/** The film a deck's slide link plays (Epo 2026-12-22): its copy in the
+ * deck's own place, else the link. Not retried: a failed read plays the link. */
+export const useSlideFilm = (
+  deckId: string,
+  linkId: string,
+  options?: QueryUiOptions
+) =>
+  useQuery({
+    enabled: !!deckId && !!linkId,
+    meta: queryMeta(options),
+    queryFn: () =>
+      api.get<SlideFilmTarget>(
+        `/files/${encodeURIComponent(deckId)}/films/${encodeURIComponent(linkId)}`
+      ),
+    queryKey: qk.slideFilm(deckId, linkId),
+    retry: false,
   });
 export const sourceUploadPolicyQuery = (wsId?: string) =>
   queryOptions({

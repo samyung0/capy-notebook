@@ -4590,6 +4590,24 @@ export const CreateSourceCollaborationTokenResponse = zod.object({
 
 
 /**
+ * @summary Resolve a deck's slide film link to the film it plays
+ */
+export const getSlideFilmPathLinkIdMax = 64;
+
+
+
+export const GetSlideFilmParams = zod.object({
+  "id": zod.string(),
+  "linkId": zod.string().max(getSlideFilmPathLinkIdMax)
+})
+
+export const GetSlideFilmResponse = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "fileId": zod.string()
+})
+
+
+/**
  * @summary Make a graded quiz whose question paper is a file of the workspace, answered by upload and marked by hand
  */
 export const makeFileGradedQuizPathIdMax = 64;

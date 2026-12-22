@@ -92,6 +92,7 @@ func (a *api) registerContent(api huma.API) {
 	reg(api, http.MethodPost, "/api/files/blank", "createStandaloneBlankFile", tag, "Create a blank Word or Excel file with no workspace", http.StatusCreated, a.createStandaloneBlankFile)
 	reg(api, http.MethodGet, "/api/files/{id}", "getFile", tag, "Get a file", http.StatusOK, a.getFile)
 	reg(api, http.MethodGet, "/api/files/{id}/links", "getFileLinks", tag, "Get presigned file reads", http.StatusOK, a.getFileLinks)
+	reg(api, http.MethodGet, "/api/files/{id}/films/{linkId}", "getSlideFilm", tag, "Resolve a deck's slide film link to the film it plays", http.StatusOK, a.getSlideFilm)
 	reg(api, http.MethodPatch, "/api/files/{id}", "updateFile", tag, "Update a file", http.StatusOK, a.updateFile)
 	reg(api, http.MethodDelete, "/api/files/{id}", "deleteFile", tag, "Move a file to the trash", http.StatusNoContent, a.deleteFile)
 	reg(api, http.MethodPost, "/api/files/move", "moveFiles", tag, "Move files into a workspace", http.StatusOK, a.moveFiles)
@@ -326,6 +327,29 @@ func (a *api) thumbnailNeeded(ctx context.Context, f store.File) (bool, error) {
 
 type fileLinksOutput struct {
 	Body apimodel.FileLinks
+}
+
+type slideFilmInput struct {
+	ID     string `path:"id"`
+	LinkID string `path:"linkId" maxLength:"64"`
+}
+
+type slideFilmOutput struct {
+	Body apimodel.SlideFilmTarget
+}
+
+// getSlideFilm answers the film a slide's link plays for a reader of deck id
+// (store.SlideFilmFile): its copy in the deck's place, so a copied deck plays
+// its own workspace's film while its bytes keep the original's id.
+func (a *api) getSlideFilm(ctx context.Context, in *slideFilmInput) (*slideFilmOutput, error) {
+	if _, err := a.fileRead(ctx, in.ID); err != nil {
+		return nil, hErr(err)
+	}
+	fileID, err := a.s.SlideFilmFile(ctx, in.ID, in.LinkID)
+	if err != nil {
+		return nil, hErr(err)
+	}
+	return &slideFilmOutput{Body: apimodel.SlideFilmTarget{FileID: fileID}}, nil
 }
 
 // getFileLinks presigns the source and citation-preview objects. Owners plus

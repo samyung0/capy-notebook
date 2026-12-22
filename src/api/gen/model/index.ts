@@ -516,6 +516,7 @@ export * from './shareItemBankReq.ts';
 export * from './shareRedemption.ts';
 export * from './shareRedemptionKind.ts';
 export * from './shareRole.ts';
+export * from './slideFilmTarget.ts';
 export * from './slot.ts';
 export * from './source.ts';
 export * from './sourceCandidateReadOutputBody.ts';

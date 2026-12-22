@@ -2789,6 +2789,13 @@ export const handlers = [
       ...links,
     });
   }),
+  // A slide's film link plays its copy in the deck's place (Go's
+  // SlideFilmFile); the mock keeps no copies, so a deck answers the link.
+  http.get('/api/files/:id/films/:linkId', ({ params }) => {
+    if (!db.files.some((x) => x.id === params.id))
+      return new HttpResponse(null, { status: 404 });
+    return HttpResponse.json({ fileId: String(params.linkId) });
+  }),
   http.patch('/api/files/:id', async ({ params, request }) => {
     const f = db.files.find((x) => x.id === params.id);
     if (!f) return new HttpResponse(null, { status: 404 });

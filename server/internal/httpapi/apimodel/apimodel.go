@@ -572,6 +572,12 @@ type FileLinks struct {
 	WorkspaceID string         `json:"workspaceId,omitempty" doc:"Absent for a file outside workspaces"`
 }
 
+// SlideFilmTarget is the film file a deck's slide link plays: the copy in the
+// deck's own place, else the linked file (Epo 2026-12-22).
+type SlideFilmTarget struct {
+	FileID string `json:"fileId"`
+}
+
 // Invoice is one Stripe invoice on the Subscription tab. Total is in the
 // currency's smallest unit, as Stripe reports it.
 type Invoice struct {

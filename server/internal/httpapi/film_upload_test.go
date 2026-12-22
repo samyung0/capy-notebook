@@ -343,3 +343,20 @@ func TestSharedQuizFilms(t *testing.T) {
 	readSharedFilm(t, th, "/api/public/quizzes/"+token+"/films/"+unlinked, http.StatusNotFound)
 	readSharedFilm(t, th, "/api/public/quizzes/"+token+"/films/"+other, http.StatusNotFound)
 }
+
+// A slide's film link resolves for a reader of the deck (Epo 2026-12-22,
+// "Resolve through the copy"), and is refused to anyone else as the deck's
+// own read is.
+func TestSlideFilmResolveNeedsTheDecksRead(t *testing.T) {
+	th := openThumbnailHarness(t)
+	th.file(t, "f_slide_resolve_deck", "ws_e2e_private", "deck.pptx", "slides")
+	th.file(t, "f_slide_resolve_film", "ws_e2e_private", "wave.cmv", "film")
+	path := "/api/files/f_slide_resolve_deck/films/f_slide_resolve_film"
+	rec := sendJSON(t, th.h, http.MethodGet, path, "u_editor", nil)
+	expectStatus(t, rec, http.StatusOK, "a deck reader resolves a slide film")
+	var target struct{ FileID string }
+	if err := json.Unmarshal(rec.Body.Bytes(), &target); err != nil || target.FileID != "f_slide_resolve_film" {
+		t.Fatalf("resolved %s (%v)", rec.Body, err)
+	}
+	expectStatus(t, sendJSON(t, th.h, http.MethodGet, path, "u_other", nil), http.StatusNotFound, "a stranger resolves a slide film")
+}

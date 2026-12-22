@@ -158,6 +158,8 @@ export type {
   RequestAccountDeletionReq,
   RetryProcessingInputBody as RetryProcessingReq,
   ShareRedemption,
+  // The film a deck's slide link plays (`GET /api/files/{id}/films/{linkId}`).
+  SlideFilmTarget,
   SourceImportStatus,
   SourceUploadPolicy,
   SpendingLimitReq,

@@ -151,6 +151,7 @@ export const changePDFAnnotationsBodySaveMax = 200;
 export const cloneFileBodyNameMax = 120;
 export const cloneFileBodyTopicNameMax = 60;
 export const createSourceCollaborationTokenBodyPreviousTokenMax = 8192;
+export const getSlideFilmPathLinkIdMax = 64;
 export const makeFileGradedQuizPathIdMax = 64;
 export const makeFileGradedQuizBodyGradedQuizAssigneesMax = 500;
 export const makeFileGradedQuizBodyGradedQuizAttemptsMax = 10;

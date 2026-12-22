@@ -503,6 +503,9 @@ export const qk = {
   reviewRoot: ['review'] as const,
   reviewSession: (id: string) => ['review', 'session', id] as const,
   search: (q: string) => ['search', q] as const,
+  /** The film a deck's slide link plays. */
+  slideFilm: (deckId: string, linkId: string) =>
+    ['slide-film', deckId, linkId] as const,
   sourceUploadPolicy: (wsId?: string) =>
     ['source-upload-policy', wsId ?? null] as const,
   study: (wsId: string) => ['workspace', wsId, 'study'] as const,

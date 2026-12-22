@@ -141,8 +141,9 @@ export default function PptxView({
         {!runtime.analysis && runtime.mode === 'view' && <OfficeStageLoading />}
         {runtime.slideFilm && (
           <SlideFilm
-            fileId={runtime.slideFilm.fileId}
+            deckId={file.id}
             key={`${runtime.slideFilm.fileId}:${runtime.slideFilm.rect.x}:${runtime.slideFilm.rect.y}`}
+            linkId={runtime.slideFilm.fileId}
             onClose={closeFilm}
             rect={runtime.slideFilm.rect}
           />

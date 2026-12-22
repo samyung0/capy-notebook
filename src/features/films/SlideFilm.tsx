@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { useFile, useFileLinks } from '@/api/hooks';
+import { useFile, useFileLinks, useSlideFilm } from '@/api/hooks';
 import { MenuPortalContext } from '@/components/ui/DropdownMenu';
 import { Skeleton } from '@/components/ui/feedback';
 import type { OfficeRect } from '@/features/files/officeProtocol';
@@ -22,16 +22,23 @@ const MIN_IN_PLACE = 320;
 /**
  * A slide picture's film, played over the picture in the slide frame (Epo
  * 2026-11-30, "in place A"): the file read with the reader's own access, so a
- * film they can't open (or one in the Trash) says it can't be shown. Escape,
- * the × or a press outside it closes it; the frame reports its own input, and
- * a change of the stage's size moves the picture from under it.
+ * film they can't open (or one in the Trash) says it can't be shown. A copied
+ * deck keeps the original's link in its bytes, so the link first resolves to
+ * the film's copy in the deck's own place (Epo 2026-12-22, "Resolve through
+ * the copy"); a failed resolve plays the link. Escape, the × or a press
+ * outside it closes it; the frame reports its own input, and a change of the
+ * stage's size moves the picture from under it.
  */
 export function SlideFilm({
-  fileId,
+  deckId,
+  linkId,
   onClose,
   rect,
 }: {
-  fileId: string;
+  /** The deck file the slide is in. */
+  deckId: string;
+  /** The film the picture's link names. */
+  linkId: string;
   /** `back`: Escape or the × closed it, so the keys go back to the slides. */
   onClose: (back: boolean) => void;
   rect: OfficeRect;
@@ -39,11 +46,16 @@ export function SlideFilm({
   const box = useRef<HTMLDivElement>(null);
   // its menus open inside the stage, which a show paints above everything
   const [layer, setLayer] = useState<HTMLDivElement | null>(null);
+  const { data: target, isPending: resolving } = useSlideFilm(deckId, linkId, {
+    errorBoundary: false,
+  });
+  // empty while it resolves, which reads as the film still loading
+  const fileId = resolving ? '' : (target?.fileId ?? linkId);
   const {
     data: file,
     isError: unreadable,
     isPending: reading,
-  } = useFile(fileId, { errorBoundary: false });
+  } = useFile(fileId || null, { errorBoundary: false });
   const readable = !!file && !file.trash && file.kind === 'film';
   const {
     data: links,

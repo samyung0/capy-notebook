@@ -230,6 +230,7 @@ import type {
   SharedCodingInputsParams,
   SharedQuestionAnswer200,
   SharedQuestionAnswerParams,
+  SlideFilmTarget,
   SourceCandidateReadOutputBody,
   SourceCandidateResponse,
   SourceCheckpoint,
@@ -6231,6 +6232,58 @@ const res = await fetch(getCreateSourceCollaborationTokenUrl(id),
 
   const data: createSourceCollaborationTokenResponse['data'] = body ? JSON.parse(body) : {}
   return { data, status: res.status, headers: res.headers } as createSourceCollaborationTokenResponse
+}
+
+
+
+export type getSlideFilmResponse200 = {
+  data: SlideFilmTarget
+  status: 200
+}
+
+export type getSlideFilmResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getSlideFilmResponseSuccess = (getSlideFilmResponse200) & {
+  headers: Headers;
+};
+export type getSlideFilmResponseError = (getSlideFilmResponseDefault) & {
+  headers: Headers;
+};
+
+export type getSlideFilmResponse = (getSlideFilmResponseSuccess | getSlideFilmResponseError)
+
+export const getGetSlideFilmUrl = (id: string,
+    linkId: string,) => {
+
+
+
+
+  return `/api/files/${id}/films/${linkId}`
+}
+
+/**
+ * @summary Resolve a deck's slide film link to the film it plays
+ */
+export const getSlideFilm = async (id: string,
+    linkId: string, options?: RequestInit): Promise<getSlideFilmResponse> => {
+
+  const res = await fetch(getGetSlideFilmUrl(id,linkId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getSlideFilmResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getSlideFilmResponse
 }
 
 
