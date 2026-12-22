@@ -1396,14 +1396,20 @@ and [material mode end-to-end coverage](../e2e/sharing/material-modes.spec.ts#L2
   "Files next to the copy", "Drop it, as workspace clones do";
   [films](films.md#single-clones), `materialFilmCopiesTx` in
   `store/share.go`): a film already in the destination keeps its link; one
-  the cloner reads (`FileEffectiveRole`'s rule, so a film hidden from members
-  is not a viewer's; from a standalone item, any film of its owner's, as its
-  readers play them) is copied as a file next to the copy, the cloner's to
-  pay; any other (hidden from them, in a workspace they can't read, trashed)
-  is dropped from the copy. Every cloned file lists the files it descends
-  from (`files.copied_from`, migration 0227): `GET
-  /api/files/{id}/films/{linkId}`, refused as the deck's own read is, answers
-  the film a slide link plays, its copy in the deck's place where there is one.
+  the cloner reads is copied as a file next to the copy, the cloner's to pay.
+  That is the read rule, as a pasted picture or molecule is adopted
+  (`AdoptEditorAssets`), not the clone rule (Epo 2026-12-22, FC-M1, "Same as
+  pictures"): `FileEffectiveRole`'s rule, so a film hidden from members is not
+  a viewer's, while a class student or a link or public viewer who can play
+  another workspace's film gets a copy, though Clone to… still refuses them
+  the film file; from a standalone item, any film of its owner's, as its
+  readers play them. Any other film (hidden from them, in a workspace they
+  can't read, trashed) is dropped from the copy. Every cloned file lists the
+  files it descends from, the nearest 32 (`files.copied_from`, migration
+  0227): `GET /api/files/{id}/films/{linkId}`, refused as the deck's own read
+  is, answers the film a slide link plays, its copy in the deck's place where
+  there is one, never a copy hidden from members to a reader who can't edit
+  the deck's workspace.
 - File clones (single and workspace) copy ready files and partial ones
   (`failed` with a served index, a part missing), which stay partial in the
   copy so its owner, who alone may Retry processing, can retry them (parts

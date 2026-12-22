@@ -96,21 +96,25 @@ embedded rows) through `store.materialFilmCopiesTx`, each distinct film once:
 
 - In the destination already (the copy's workspace, or for a copy in No
   workspace the cloner's own files there), it keeps its link.
-- Readable by the cloner (their own file read, so a film hidden from members
-  is not a viewer's; from a standalone item, any film of its owner's, which
-  its readers play), it is copied as an ordinary film file next to the copy
-  (the copy's topic, or the cloner's No workspace files), keeping its name, on
-  the same stored object, paid by the cloner through the clone's storage and
-  file-count gates, its thumbnail copied after the commit; the copy links it.
-  One past the cloner's per-file cap refuses the clone with the upload's
-  error.
+- Readable by the cloner, it is copied as an ordinary film file next to the
+  copy (the copy's topic, or the cloner's No workspace files), keeping its
+  name, on the same stored object, paid by the cloner, its thumbnail copied
+  after the commit; the copy links it. This is the read rule, as a pasted
+  picture is adopted, not the clone rule (Epo 2026-12-22, FC-M1, "Same as
+  pictures"): their own file read, so a film hidden from members is not a
+  viewer's, while a class student or a link or public viewer who can play a
+  film of another workspace gets a copy, though Clone to… refuses them the
+  film file itself; from a standalone item, any film of its owner's, which its
+  readers play. The copies count toward the destination workspace's file
+  total only, never an upload's batch cap ("Workspace total only"), and one
+  past the cloner's per-file cap refuses the clone with the upload's error.
 - Otherwise (hidden from the cloner, in a workspace they can't read, trashed,
   not ready) it is dropped, as a workspace clone drops it, before the copy is
   measured.
 
-Every cloned file records the files it descends from, nearest last
-(`files.copied_from`, migration 0227), so a slide's film link can find the
-film's copy ([on slides](#on-slides)).
+Every cloned file records the files it descends from, nearest last, at most
+the nearest 32 ("Cap lineage at 32"; `files.copied_from`, migration 0227), so
+a slide's film link can find the film's copy ([on slides](#on-slides)).
 
 ### Embed settings
 
@@ -202,15 +206,25 @@ link and reports a click on a linked picture; Capy decides it is a film.
   and captured.
 - A copied deck keeps the original film's id in its bytes (and saved edits),
   so the link resolves through copies (Epo 2026-12-22, "Resolve through the
-  copy"): `SlideFilm` asks `GET /api/files/{deckId}/films/{linkId}`
-  (`getSlideFilm`, refused as the deck's own read is;
-  `store.SlideFilmFile`) and plays its answer: the link when that file sits
-  in the deck's place (its workspace, or its owner's No workspace files), else
-  the newest ready, untrashed film there whose `copied_from` holds it, else
-  the link, whose own read decides. So a workspace clone's deck plays the
-  clone's copy of the film. While it resolves the film shows as loading; a
-  failed resolve plays the link. Known limit: a deck cloned alone copies no
-  films and plays the original wherever the reader can read it.
+  copy", then the review's fixes): `SlideFilm` asks `GET
+  /api/files/{deckId}/films/{linkId}` (`getSlideFilm`, refused as the deck's
+  own read is; `store.SlideFilmFile`) and plays its answer:
+  - the link when that file sits, untrashed, in the deck's place (its
+    workspace, or its owner's No workspace files);
+  - else a ready, untrashed film there whose `copied_from` holds it, skipping
+    copies hidden from members for a reader who can't edit the deck's
+    workspace: the copy made straight from it (the link last in its lineage)
+    first, then the newest;
+  - else the link, whose own read decides.
+
+  So a workspace clone's deck plays the clone's copy of the film. The lookup
+  is asked again on each click, with no cache, and the link's own file read
+  starts with it, so a link the lookup answers waits for nothing more and only
+  a copy takes one more read. The film shows as loading until the lookup
+  answers; a failed lookup plays the link. As built: any file the reader can
+  read is taken as the deck, and a deck opened from the Trash plays its link.
+  Known limit: a deck cloned alone copies no films and plays the original
+  wherever the reader can read it.
 
 ## The file
 

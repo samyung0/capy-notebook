@@ -234,11 +234,14 @@ and `read_skill`'s catalog offers `deck_building` for the topics and
 A slide's picture may link a Capy film ([films](films.md#on-slides)); the
 PPTX keeps the film's id. In a copy of the deck the link resolves through
 copies (Epo 2026-12-22, "Resolve through the copy"): `GET
-/api/files/{id}/films/{linkId}` answers the film's copy in the deck's own
-place (its workspace, or its owner's No workspace files), found by
-`files.copied_from`, else the link. The deck's bytes and saved edits stay as
-they are. Known limit: a deck cloned alone copies no films and plays the
-original when the reader can read it.
+/api/files/{id}/films/{linkId}` answers the link when it sits live in the
+deck's own place (its workspace, or its owner's No workspace files), else the
+film's copy there, found by `files.copied_from` (the copy made straight from
+the link first, one hidden from members only for an editor of the deck's
+workspace), else the link. It is asked on each film click with no cache,
+alongside the link's own read. The deck's bytes and saved edits stay as they
+are. Known limit: a deck cloned alone copies no films and plays the original
+when the reader can read it.
 
 ## Not used yet
 

@@ -1280,9 +1280,12 @@ own. A note, set or quiz clone also copies each film it links that is not
 in the destination already and that the cloner may read (Epo 2026-12-22,
 "Files next to the copy"; [films](films.md#single-clones)): a file row on the
 film's stored object, its blob path locked with the assets', charged to the
-cloner in the same gate (its bytes and its thumbnail's), counted by the
-destination's file-count gate, and refused whole with `file_too_large` when
-past the payer's per-file cap. A film it drops costs nothing.
+cloner in the same gate (its bytes and its thumbnail's), counted toward the
+destination workspace's file total only, never an upload's batch cap (Epo
+2026-12-22, FC-L1, "Workspace total only"; `gateWorkspaceFileTotalTx`), and
+refused whole with `file_too_large` when past the payer's per-file cap. A film
+it drops costs nothing. A file's lineage (`files.copied_from`) keeps its
+nearest 32 ancestors, so a chain of clones stores no more per row.
 Contended clones poll the per-source advisory hierarchy without retaining a
 pool connection while they wait, then take the repeatable-read snapshot once
 the locks are held; a clone burst therefore cannot starve unrelated database
