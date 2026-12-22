@@ -5,7 +5,9 @@ import { getLocale } from '@/i18n';
 
 /* A copied deck keeps the original film's id in its bytes: the slide's link
    plays the film's copy in the deck's own place, and the link itself when the
-   resolve fails (Epo 2026-12-22, "Resolve through the copy"). */
+   resolve fails (Epo 2026-12-22, "Resolve through the copy"). The link's own
+   read starts with the lookup, and nothing plays until the lookup answers
+   ("No extra wait"). */
 
 getLocale();
 const { document, window } = parseHTML(
@@ -21,22 +23,31 @@ Object.assign(globalThis, {
   window,
 });
 
-const resolve = vi.hoisted(() => ({ failed: false }));
+const resolve = vi.hoisted(() => ({
+  read: [] as string[],
+  state: 'copy' as 'copy' | 'failed' | 'pending',
+}));
 vi.mock('@/api/hooks', () => ({
-  useFile: (id: string | null) => ({
-    data: id ? { id, kind: 'film', name: 'wave.cmv' } : undefined,
-    isError: false,
-    isPending: !id,
-  }),
+  useFile: (id: string) => {
+    resolve.read.push(id);
+    return {
+      data: { id, kind: 'film', name: 'wave.cmv' },
+      isError: false,
+      isPending: false,
+    };
+  },
   useFileLinks: (id: string) => ({
     data: id ? { url: `https://film.test/${id}.cmv` } : undefined,
     isError: false,
     refetch: vi.fn(),
   }),
-  useSlideFilm: (_deckId: string, linkId: string) =>
-    resolve.failed
+  useSlideFilm: (_deckId: string, linkId: string) => {
+    if (resolve.state === 'pending')
+      return { data: undefined, isPending: true };
+    return resolve.state === 'failed'
       ? { data: undefined, isPending: false }
-      : { data: { fileId: `${linkId}_copy` }, isPending: false },
+      : { data: { fileId: `${linkId}_copy` }, isPending: false };
+  },
 }));
 vi.mock('@/features/films/FilmView', () => ({
   default: ({ id }: { id: string }) => <div data-film-id={id} />,
@@ -64,10 +75,16 @@ it("plays the film's copy a slide link resolves to, or the link", async () => {
   const played = () =>
     host.querySelector('[data-film-id]')?.getAttribute('data-film-id');
 
+  resolve.state = 'pending';
+  await show('pending');
+  expect(resolve.read).toContain('f_film');
+  expect(played()).toBeUndefined();
+
+  resolve.state = 'copy';
   await show('copy');
   await vi.waitFor(() => expect(played()).toBe('f_film_copy'));
 
-  resolve.failed = true;
+  resolve.state = 'failed';
   await show('link');
   await vi.waitFor(() => expect(played()).toBe('f_film'));
   await act(async () => root.unmount());

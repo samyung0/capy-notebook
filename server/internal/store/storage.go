@@ -509,6 +509,17 @@ func (s *Store) workspaceFileUsageTx(ctx context.Context, tx pgx.Tx, workspaceID
 // unexpired source upload sessions count as reserved slots so concurrent
 // session creates cannot all pass a check against 99.
 func (s *Store) gateWorkspaceFilesTx(ctx context.Context, tx pgx.Tx, workspaceID string, requested int) error {
+	return s.gateWorkspaceFileCountTx(ctx, tx, workspaceID, requested, true)
+}
+
+// gateWorkspaceFileTotalTx is gateWorkspaceFilesTx without the batch cap, an
+// upload's: a single clone's film copies count toward the workspace's total
+// alone (Epo 2026-12-22, FC-L1), as a workspace clone's files do.
+func (s *Store) gateWorkspaceFileTotalTx(ctx context.Context, tx pgx.Tx, workspaceID string, requested int) error {
+	return s.gateWorkspaceFileCountTx(ctx, tx, workspaceID, requested, false)
+}
+
+func (s *Store) gateWorkspaceFileCountTx(ctx context.Context, tx pgx.Tx, workspaceID string, requested int, batch bool) error {
 	if requested < 0 {
 		return fmt.Errorf("negative file request: %d", requested)
 	}
@@ -524,7 +535,7 @@ func (s *Store) gateWorkspaceFilesTx(ctx context.Context, tx pgx.Tx, workspaceID
 	if err != nil {
 		return err
 	}
-	if requested > limits.FilesPerUpload {
+	if batch && requested > limits.FilesPerUpload {
 		return &FileLimitExceededError{
 			WorkspaceID: workspaceID,
 			Used:        files,

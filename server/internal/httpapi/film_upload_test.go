@@ -346,17 +346,29 @@ func TestSharedQuizFilms(t *testing.T) {
 
 // A slide's film link resolves for a reader of the deck (Epo 2026-12-22,
 // "Resolve through the copy"), and is refused to anyone else as the deck's
-// own read is.
+// own read is. A copy hidden from members answers the deck's editor, while a
+// viewer gets the link ("Skip hidden copies").
 func TestSlideFilmResolveNeedsTheDecksRead(t *testing.T) {
 	th := openThumbnailHarness(t)
 	th.file(t, "f_slide_resolve_deck", "ws_e2e_private", "deck.pptx", "slides")
 	th.file(t, "f_slide_resolve_film", "ws_e2e_private", "wave.cmv", "film")
-	path := "/api/files/f_slide_resolve_deck/films/f_slide_resolve_film"
-	rec := sendJSON(t, th.h, http.MethodGet, path, "u_editor", nil)
-	expectStatus(t, rec, http.StatusOK, "a deck reader resolves a slide film")
-	var target struct{ FileID string }
-	if err := json.Unmarshal(rec.Body.Bytes(), &target); err != nil || target.FileID != "f_slide_resolve_film" {
-		t.Fatalf("resolved %s (%v)", rec.Body, err)
+	th.file(t, "f_slide_resolve_copy", "ws_e2e_private", "away.cmv", "film")
+	if _, err := th.st.Pool().Exec(t.Context(), `UPDATE files SET hidden=true, copied_from=ARRAY['f_slide_resolve_away']
+		WHERE id='f_slide_resolve_copy'`); err != nil {
+		t.Fatal(err)
 	}
-	expectStatus(t, sendJSON(t, th.h, http.MethodGet, path, "u_other", nil), http.StatusNotFound, "a stranger resolves a slide film")
+	resolve := func(user, link, want string) {
+		t.Helper()
+		rec := sendJSON(t, th.h, http.MethodGet, "/api/files/f_slide_resolve_deck/films/"+link, user, nil)
+		expectStatus(t, rec, http.StatusOK, user+" resolves a slide film")
+		var target struct{ FileID string }
+		if err := json.Unmarshal(rec.Body.Bytes(), &target); err != nil || target.FileID != want {
+			t.Fatalf("%s resolved %s (%v), want %s", user, rec.Body, err, want)
+		}
+	}
+	resolve("u_editor", "f_slide_resolve_film", "f_slide_resolve_film")
+	resolve("u_editor", "f_slide_resolve_away", "f_slide_resolve_copy")
+	resolve("u_viewer", "f_slide_resolve_away", "f_slide_resolve_away")
+	expectStatus(t, sendJSON(t, th.h, http.MethodGet, "/api/files/f_slide_resolve_deck/films/f_slide_resolve_film", "u_other", nil),
+		http.StatusNotFound, "a stranger resolves a slide film")
 }

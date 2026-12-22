@@ -46,23 +46,31 @@ export function SlideFilm({
   const box = useRef<HTMLDivElement>(null);
   // its menus open inside the stage, which a show paints above everything
   const [layer, setLayer] = useState<HTMLDivElement | null>(null);
-  const { data: target, isPending: resolving } = useSlideFilm(deckId, linkId, {
-    errorBoundary: false,
-  });
-  // empty while it resolves, which reads as the film still loading
-  const fileId = resolving ? '' : (target?.fileId ?? linkId);
+  const { data: resolved, isPending: resolving } = useSlideFilm(
+    deckId,
+    linkId,
+    {
+      errorBoundary: false,
+    }
+  );
+  // The link's own read starts with the lookup (Epo 2026-12-22, "No extra
+  // wait"): a link the lookup answers waits for nothing more, a copy for one
+  // more read. A failed lookup plays the link. Until the lookup answers, the
+  // film shows as loading.
+  const fileId = resolving ? linkId : (resolved?.fileId ?? linkId);
   const {
     data: file,
     isError: unreadable,
     isPending: reading,
-  } = useFile(fileId || null, { errorBoundary: false });
-  const readable = !!file && !file.trash && file.kind === 'film';
+  } = useFile(fileId, { errorBoundary: false });
+  const readable = !resolving && !!file && !file.trash && file.kind === 'film';
   const {
     data: links,
     isError: linkFailed,
     refetch,
   } = useFileLinks(readable ? fileId : '', { errorBoundary: false });
-  const gone = unreadable || linkFailed || (!!file && !readable);
+  const gone =
+    !resolving && (unreadable || linkFailed || (!!file && !readable));
 
   useEffect(() => {
     const own = () => !!box.current?.contains(document.fullscreenElement);

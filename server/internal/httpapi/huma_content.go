@@ -340,12 +340,14 @@ type slideFilmOutput struct {
 
 // getSlideFilm answers the film a slide's link plays for a reader of deck id
 // (store.SlideFilmFile): its copy in the deck's place, so a copied deck plays
-// its own workspace's film while its bytes keep the original's id.
+// its own workspace's film while its bytes keep the original's id. A copy
+// hidden from members answers only an editor of the deck.
 func (a *api) getSlideFilm(ctx context.Context, in *slideFilmInput) (*slideFilmOutput, error) {
-	if _, err := a.fileRead(ctx, in.ID); err != nil {
+	role, err := a.s.FileReadRole(ctx, userID(ctx), in.ID)
+	if err != nil {
 		return nil, hErr(err)
 	}
-	fileID, err := a.s.SlideFilmFile(ctx, in.ID, in.LinkID)
+	fileID, err := a.s.SlideFilmFile(ctx, in.ID, in.LinkID, store.RoleCanEdit(role))
 	if err != nil {
 		return nil, hErr(err)
 	}

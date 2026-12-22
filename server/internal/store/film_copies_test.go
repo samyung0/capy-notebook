@@ -247,3 +247,39 @@ func TestSetAndQuizClonesCopyFilms(t *testing.T) {
 		t.Fatalf("clone of a note with an over-cap film = %v, want FileTooLargeError at %d", err, limit)
 	}
 }
+
+// A single clone's film copies count toward the workspace's file total alone
+// (Epo 2026-12-22, FC-L1, "Workspace total only"): a note linking more films
+// than an upload batch takes clones into a workspace with all of them.
+func TestNoteCloneCopiesMoreFilmsThanAnUploadBatch(t *testing.T) {
+	s := openMaterialTestStore(t)
+	ctx := context.Background()
+	owner := newBlobTestUser(t, s, "u_film_batch_owner")
+	source, err := s.CreateWorkspace(ctx, owner, WorkspaceCreate{Name: "Films"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	target, err := s.CreateWorkspace(ctx, owner, WorkspaceCreate{Name: "Target"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	batch := mustPlanLimits(t, s, PlanFree).FilesPerUpload
+	films := make([]string, batch+1)
+	for i := range films {
+		films[i] = filmCopyFilm(t, s, source.ID, owner, "wave.cmv", 1, false)
+	}
+	note, err := s.CreateMaterial(ctx, Material{
+		CreatedBy: owner, WorkspaceID: source.ID, WorkspaceName: source.Name, Kind: "note", Title: "Many", Content: filmCopyNote(t, films...),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	clone, _, err := s.CloneMaterial(ctx, owner, note.ID, CloneTarget{WorkspaceID: target.ID, Name: "Many copy"})
+	if err != nil {
+		t.Fatalf("clone of a note linking %d films: %v", len(films), err)
+	}
+	if copies := filmCopyRows(t, s, `workspace_id=$1`, target.ID); len(copies) != len(films) ||
+		len(filmCopyLinks(t, clone.Content)) != len(films) {
+		t.Fatalf("%d film copies, %d links; want %d", len(copies), len(filmCopyLinks(t, clone.Content)), len(films))
+	}
+}

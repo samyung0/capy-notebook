@@ -1556,7 +1556,9 @@ export const useFileLinks = (
     meta: queryMeta(options),
   });
 /** The film a deck's slide link plays (Epo 2026-12-22): its copy in the
- * deck's own place, else the link. Not retried: a failed read plays the link. */
+ * deck's own place, else the link. Asked again on each film click (kept by no
+ * cache, so a copy a clone just made plays) and not retried: a failed read
+ * plays the link. */
 export const useSlideFilm = (
   deckId: string,
   linkId: string,
@@ -1564,6 +1566,7 @@ export const useSlideFilm = (
 ) =>
   useQuery({
     enabled: !!deckId && !!linkId,
+    gcTime: 0,
     meta: queryMeta(options),
     queryFn: () =>
       api.get<SlideFilmTarget>(
@@ -1571,6 +1574,7 @@ export const useSlideFilm = (
       ),
     queryKey: qk.slideFilm(deckId, linkId),
     retry: false,
+    staleTime: 0,
   });
 export const sourceUploadPolicyQuery = (wsId?: string) =>
   queryOptions({

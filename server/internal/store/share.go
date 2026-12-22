@@ -822,8 +822,13 @@ func snapshotCloneFilesTx(ctx context.Context, tx pgx.Tx, where string, arg any)
 // reprocess mark travels, so a copy of bytes an export-only publication left
 // unindexed is indexed like its source). It keeps the source's hidden flag (Epo
 // 2026-11-04), which means nothing without a workspace, and records the source
-// as its nearest ancestor (copied_from, Epo 2026-12-22). Its thumbnail is
-// copied under the new id once the transaction commits.
+// as its nearest ancestor (copied_from, Epo 2026-12-22), keeping the nearest
+// copiedFromMax. Its thumbnail is copied under the new id once the transaction
+// commits.
+// copiedFromMax is how many ancestors a file's lineage keeps, nearest first
+// (Epo 2026-12-22, "Cap lineage at 32"): a chain of clones stays bounded.
+const copiedFromMax = 32
+
 func insertCloneFileTx(
 	ctx context.Context,
 	tx pgx.Tx,
@@ -833,6 +838,10 @@ func insertCloneFileTx(
 	name string,
 	position int64,
 ) (*ThumbnailCopy, error) {
+	lineage := f.copiedFrom
+	if len(lineage) >= copiedFromMax {
+		lineage = lineage[len(lineage)-copiedFromMax+1:]
+	}
 	// The cloner pays and is credited (uploader pays).
 	if _, err := tx.Exec(ctx, `INSERT INTO files
 		(id, workspace_id, user_id, created_by, topic_id, position, name, kind, size_bytes, added_at, status, indexed, parser, blob_path,
@@ -841,7 +850,7 @@ func insertCloneFileTx(
 		VALUES ($1,NULLIF($2,''),$3,$3,$4,$5,$6,$7,$8,now(),$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25)`,
 		newID, workspaceID, actorID, topicID, position, name, f.kind, f.sizeBytes, f.status, f.indexed, f.parser, f.blobPath,
 		f.sourceETag, f.contentHash, f.sourceSHA256, f.parseMode, f.everParsed, f.indexLimit, f.provenance, f.preview, f.revision,
-		f.scopeFileNames, f.hidden && workspaceID != "", f.filmDisplay, append(slices.Clip(f.copiedFrom), f.id)); err != nil {
+		f.scopeFileNames, f.hidden && workspaceID != "", f.filmDisplay, append(slices.Clip(lineage), f.id)); err != nil {
 		return nil, err
 	}
 	// Saved edits travel (Epo 2026-10-11): the base state, the rows saved over
@@ -2263,13 +2272,15 @@ func (s *Store) CloneMaterial(ctx context.Context, userID, matID string, target 
 // materialFilmCopiesTx decides each film a single clone's contents link (Epo
 // 2026-12-22, "Files next to the copy", "Drop it, as workspace clones do"). A
 // film already in the destination (its workspace, or for No workspace the
-// cloner's own files) keeps its link. One the cloner reads (their own file
+// cloner's own files) keeps its link. One the cloner reads is copied next to
+// the copy, once however often it is linked: the read rule (their own file
 // read; or, from a standalone source, a film of its owner's, as its readers
-// play it) is copied next to the copy, once however often it is linked. Any
-// other film (unreadable, trashed, not ready) is left out of links, so
-// RewriteFilmFileIDs drops it. It answers the links, the films to copy (each
-// under links[id]) and their bytes, and refuses a film past the payer's
-// per-file cap with the upload's error, as Clone to… does.
+// play it), never the clone rule, as a pasted picture is adopted (Epo
+// 2026-12-22, FC-M1, "Same as pictures"). Any other film (unreadable,
+// trashed, not ready) is left out of links, so RewriteFilmFileIDs drops it.
+// It answers the links, the films to copy (each under links[id]) and their
+// bytes, and refuses a film past the payer's per-file cap with the upload's
+// error, as Clone to… does.
 func (s *Store) materialFilmCopiesTx(
 	ctx context.Context,
 	tx pgx.Tx,
@@ -2454,7 +2465,7 @@ func (s *Store) cloneMaterialOnce(
 		return "", nil, err
 	}
 	if dest.workspaceID != "" && len(films) > 0 {
-		if err := s.gateWorkspaceFilesTx(ctx, tx, dest.workspaceID, len(films)); err != nil {
+		if err := s.gateWorkspaceFileTotalTx(ctx, tx, dest.workspaceID, len(films)); err != nil {
 			return "", nil, err
 		}
 	}
