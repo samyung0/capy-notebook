@@ -17,6 +17,8 @@ overrides:
   minimatch@>=11 <11.0.10: 11.0.10
   ws@>=8 <8.23.0: 8.23.0
   css-what@<8.1.0: 8.1.0
+  mammoth@<1.12.3: 1.12.3
+  parse5@>=7 <8.1.1: 8.1.1
   cross-spawn@>=7 <7.1.1: 7.1.1
   glob@>=13 <14.0.6: 14.0.6
 
@@ -3666,8 +3668,8 @@ importers:
         specifier: 4.18.1
         version: 4.18.1
       mammoth:
-        specifier: 1.11.0
-        version: 1.11.0
+        specifier: 1.12.3
+        version: 1.12.3
       zod:
         specifier: ^4.6.6
         version: 4.6.7
@@ -12066,13 +12068,6 @@ packages:
       }
     engines: { node: ">=0.12" }
 
-  entities@6.0.1:
-    resolution:
-      {
-        integrity: sha512-aN97NXWF6AWBTahfVOIrB/NShkzi5H7F9r1s9mD3cDj4Ko5f2qhhVoYMibXF7GlLveb/D2ioWay8lxI97Ven3g==,
-      }
-    engines: { node: ">=0.12" }
-
   entities@7.0.1:
     resolution:
       {
@@ -12084,6 +12079,13 @@ packages:
     resolution:
       {
         integrity: sha512-kxL7msIffSuh9aaFAMD7rxAIuTRMAHMeBtgHW2yUdWw732ZNh4MehkF2gdjvtdmikkaIP9bFDDJOPlsvm7avrA==,
+      }
+    engines: { node: ">=20.19.0" }
+
+  entities@9.0.0:
+    resolution:
+      {
+        integrity: sha512-oJFNDJg3kTPwAD1cNn2+WmUq4wFoo09npc3Ydf1D7ED4smRiWrsKnaLxykrTWgyGEcusc87P5dxlAleol9kpkg==,
       }
     engines: { node: ">=20.19.0" }
 
@@ -13976,19 +13978,13 @@ packages:
         integrity: sha512-iDwf7mA03WPiR8QxvcVHmVWEPfMY1RZXerDVNCRYW7dUr2ppH3J58Rwb39/WG39yTZdRSxr3x+2v22tvI0VEvA==,
       }
 
-  mammoth@1.11.0:
+  mammoth@1.12.3:
     resolution:
       {
-        integrity: sha512-BcEqqY/BOwIcI1iR5tqyVlqc3KIaMRa4egSoK83YAVrBf6+yqdAAbtUcFDCWX8Zef8/fgNZ6rl4VUv+vVX8ddQ==,
+        integrity: sha512-kkv2MrSFk3f/w3uLsz4FG/91LdWp2j+qmp7AjG2v7w2xgX5YDxiaFlaWourXrXtyUR6335+9guyIlPBnhHLvKw==,
       }
     engines: { node: ">=12.0.0" }
-
-  mammoth@1.12.0:
-    resolution:
-      {
-        integrity: sha512-cwnK1RIcRdDMi2HRx2EXGYlxqIEh0Oo3bLhorgnsVJi2UkbX1+jKxuBNR9PC5+JaX7EkmJxFPmo6mjLpqShI2w==,
-      }
-    engines: { node: ">=12.0.0" }
+    hasBin: true
 
   markdown-table@3.0.4:
     resolution:
@@ -14893,10 +14889,10 @@ packages:
         integrity: sha512-JyeQc9iwFLn5TbvvqACIF/VXG6abODeB3Fwmv/TGdLk2LfbWkaySGY72at4+Ty7EkPZj854u4CrICqNk2qIbow==,
       }
 
-  parse5@7.3.0:
+  parse5@8.1.1:
     resolution:
       {
-        integrity: sha512-IInvU7fabl34qmi9gY8XOVxhYyMyuH2xUNpb2q8/Y+7552KlejkRvqvD19nMoUW/uQGGbqNpA6Tufu5FL5BZgw==,
+        integrity: sha512-EcR/6WDcU7b2N3vQSxKALCk9lXGtUMQxXio008OEMBE0kavu/7JLfBEeFPzi43nMqVDSbEn3QCK+BMCc9zO//w==,
       }
 
   parseley@0.12.1:
@@ -16719,6 +16715,7 @@ packages:
       {
         integrity: sha512-7bziOlRqH0hJx80h/3mbicLW7o8qLsH5+RaLR2t+OHM3D0JlWGODQKQ4cxbK7WlvmUxpcj6Kgu6EKqjrGFe3QQ==,
       }
+    deprecated: Versions prior to 1.5.0 are no longer maintained. Please update to version 1.5.0+
 
   twitch-video-element@0.1.6:
     resolution:
@@ -19461,7 +19458,7 @@ snapshots:
       jszip: 3.10.1
       juice: 11.1.1
       lodash: 4.18.1
-      mammoth: 1.12.0
+      mammoth: 1.12.3
       mime-types: 2.1.35
       nanoid: 5.1.16
       platejs: 53.3.3(@types/react@19.2.18)(immer@10.2.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(scheduler@0.27.0)(use-sync-external-store@1.6.0(react@19.2.8))
@@ -22355,7 +22352,7 @@ snapshots:
       domutils: 3.2.2
       encoding-sniffer: 0.2.1
       htmlparser2: 9.1.0
-      parse5: 7.3.0
+      parse5: 8.1.1
       parse5-htmlparser2-tree-adapter: 7.1.0
       parse5-parser-stream: 7.1.2
       undici: 6.29.1
@@ -23000,11 +22997,11 @@ snapshots:
 
   entities@4.5.0: {}
 
-  entities@6.0.1: {}
-
   entities@7.0.1: {}
 
   entities@8.1.0: {}
+
+  entities@9.0.0: {}
 
   err-code@3.0.1: {}
 
@@ -23462,7 +23459,7 @@ snapshots:
       "@types/hast": 3.0.5
       devlop: 1.1.0
       hast-util-from-parse5: 8.0.3
-      parse5: 7.3.0
+      parse5: 8.1.1
       vfile: 6.0.3
       vfile-message: 4.0.3
 
@@ -23518,7 +23515,7 @@ snapshots:
       hast-util-to-parse5: 8.0.1
       html-void-elements: 3.0.0
       mdast-util-to-hast: 13.2.1
-      parse5: 7.3.0
+      parse5: 8.1.1
       unist-util-position: 5.0.0
       unist-util-visit: 5.0.0
       vfile: 6.0.3
@@ -24182,20 +24179,7 @@ snapshots:
 
   make-event-props@1.6.2: {}
 
-  mammoth@1.11.0:
-    dependencies:
-      "@xmldom/xmldom": 0.8.15
-      argparse: 2.0.1
-      base64-js: 1.5.1
-      bluebird: 3.4.7
-      dingbat-to-unicode: 1.0.1
-      jszip: 3.10.1
-      lop: 0.4.2
-      path-is-absolute: 1.0.1
-      underscore: 1.13.8
-      xmlbuilder: 10.1.1
-
-  mammoth@1.12.0:
+  mammoth@1.12.3:
     dependencies:
       "@xmldom/xmldom": 0.8.15
       argparse: 2.0.1
@@ -25025,15 +25009,15 @@ snapshots:
   parse5-htmlparser2-tree-adapter@7.1.0:
     dependencies:
       domhandler: 5.0.3
-      parse5: 7.3.0
+      parse5: 8.1.1
 
   parse5-parser-stream@7.1.2:
     dependencies:
-      parse5: 7.3.0
+      parse5: 8.1.1
 
-  parse5@7.3.0:
+  parse5@8.1.1:
     dependencies:
-      entities: 6.0.1
+      entities: 9.0.0
 
   parseley@0.12.1:
     dependencies:
