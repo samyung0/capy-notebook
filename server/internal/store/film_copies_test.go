@@ -286,8 +286,8 @@ func TestNoteCloneCopiesMoreFilmsThanAnUploadBatch(t *testing.T) {
 }
 
 // A quiz question whose part holds only a film leaves a clone with the film it
-// cannot take, here one in the trash: the quiz, a note's or the whole
-// workspace still clones, with its other questions.
+// cannot take, here one in the trash: the quiz and its workspace still clone,
+// with its other questions.
 func TestClonesLeaveOutAQuestionEmptiedOfItsFilm(t *testing.T) {
 	f := newStudyFixture(t, "film-emptied-clone")
 	ctx := context.Background()
@@ -328,4 +328,87 @@ func TestClonesLeaveOutAQuestionEmptiedOfItsFilm(t *testing.T) {
 		t.Fatal(err)
 	}
 	holds("the workspace clone's quiz", content)
+}
+
+// The same for the quiz inside a note. A workspace clone gives the note's copy
+// the source's index only while both read the same, so not once its quiz left
+// a question out.
+func TestNoteClonesLeaveOutAnEmbeddedQuestionEmptiedOfItsFilm(t *testing.T) {
+	f := newStudyFixture(t, "film-emptied-note")
+	ctx := context.Background()
+	film := filmCopyFilm(t, f.s, f.ws.ID, f.user, "wave.cmv", 100, false)
+	question := func(id, stem string, block map[string]any) map[string]any {
+		return map[string]any{"id": id, "stem": []any{map[string]any{"type": "text", "text": stem}}, "layout": "paper", "labels": "letters",
+			"parts": []any{map[string]any{"id": id + ":part:1", "blocks": []any{block},
+				"answer": map[string]any{"type": "boolean", "correct": true}, "marks": 1, "solution": []any{}}}}
+	}
+	played := question("q1", "Which wave is this?", map[string]any{"type": "film", "fileId": film})
+	written := question("q2", "Name the wave.", map[string]any{"type": "text", "text": "True?"})
+	indexed := func(title string, questions ...any) Material {
+		t.Helper()
+		note, err := f.s.CreateMaterial(ctx, Material{CreatedBy: f.user, WorkspaceID: f.ws.ID, WorkspaceName: f.ws.Name,
+			Kind: "note", Title: title, Content: materialTestContent(t, "intro")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := json.Marshal(questions)
+		if err != nil {
+			t.Fatal(err)
+		}
+		quiz, err := f.s.CreateEmbeddedMaterial(ctx, f.user, note.ID, EmbeddedDraft{Kind: "quiz", Questions: raw})
+		if err != nil {
+			t.Fatal(err)
+		}
+		content := noteWithRefs(t, quiz)
+		if _, err := f.s.UpdateMaterial(ctx, note.ID, MaterialPatch{Content: &content, UpdatedBy: f.user}); err != nil {
+			t.Fatal(err)
+		}
+		index := uid("rgc")
+		if _, err := f.s.pool.Exec(ctx, `INSERT INTO rag_contents(id,workspace_id,content_hash,status) VALUES($1,$2,$1,'ready')`, index, f.ws.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.s.pool.Exec(ctx, `INSERT INTO rag_material_contents(material_id,workspace_id,content_id) VALUES($1,$2,$3)`, note.ID, f.ws.ID, index); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.s.pool.Exec(ctx, `UPDATE materials SET index_dirty_at=NULL, index_job_id=NULL, index_error=NULL WHERE id=$1`, note.ID); err != nil {
+			t.Fatal(err)
+		}
+		return note
+	}
+	lecture := indexed("Lecture", played, written)
+	indexed("Plain", written)
+	if _, err := f.s.TrashFile(ctx, f.user, film, AgentOperation{}); err != nil {
+		t.Fatal(err)
+	}
+	holds := func(what, noteID string) {
+		t.Helper()
+		var content string
+		if err := f.s.pool.QueryRow(ctx, `SELECT content::text FROM materials WHERE parent_material_id=$1`, noteID).Scan(&content); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(content, "Which wave") || !strings.Contains(content, "Name the wave.") {
+			t.Fatalf("%s's quiz = %s", what, content)
+		}
+	}
+	single, _, err := f.s.CloneMaterial(ctx, f.user, lecture.ID, CloneTarget{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	holds("the note's clone", single.ID)
+	clone, err := f.s.CloneWorkspace(ctx, f.user, f.ws.ID, WorkspaceCreate{Name: "Clone"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for title, kept := range map[string]bool{"Lecture": false, "Plain": true} {
+		var id string
+		var shares, dirty bool
+		if err := f.s.pool.QueryRow(ctx, `SELECT m.id, EXISTS (SELECT 1 FROM rag_material_contents mc WHERE mc.material_id=m.id),
+			m.index_dirty_at IS NOT NULL FROM materials m WHERE m.workspace_id=$1 AND m.title=$2`, clone.ID, title).Scan(&id, &shares, &dirty); err != nil {
+			t.Fatal(err)
+		}
+		holds("the workspace clone's "+title, id)
+		if shares != kept || dirty == kept {
+			t.Fatalf("%s: takes the source's index = %v, dirty = %v; want %v", title, shares, dirty, kept)
+		}
+	}
 }

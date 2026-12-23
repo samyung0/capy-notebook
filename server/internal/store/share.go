@@ -917,8 +917,6 @@ type workspaceCloneMaterial struct {
 	preview   json.RawMessage
 	sizeBytes int64
 	cardIDs   []string
-	// The copy indexes to the same text, so it may share the source's index.
-	indexKept bool
 }
 
 // sameIndexText reports whether a note's copy indexes to the source's text,
@@ -1246,21 +1244,6 @@ func (s *Store) snapshotWorkspaceForClone(
 		materialSnapshot.sizeBytes = sizeBytes
 		snapshot.bytes += sizeBytes
 	}
-	// Compared once every embedded row's copy is rewritten.
-	sourceItems, copyItems := map[string]string{}, map[string]string{}
-	for _, m := range snapshot.materials {
-		if m.material.ParentMaterialID != "" {
-			sourceItems[m.material.ID], copyItems[m.newID] = m.material.Content, m.content
-		}
-	}
-	for i := range snapshot.materials {
-		m := &snapshot.materials[i]
-		if m.material.Kind == "note" {
-			if m.indexKept, err = sameIndexText(m.material.Content, sourceItems, m.content, copyItems); err != nil {
-				return workspaceCloneSnapshot{}, err
-			}
-		}
-	}
 
 	return snapshot, nil
 }
@@ -1582,6 +1565,7 @@ func (s *Store) cloneWorkspaceOnce(
 
 	// Materials (clone lands private; retained history shares the same fresh
 	// asset/card ID maps as current content, while comments are not copied).
+	written := map[string]string{}
 	{
 		// Parents first: an embedded row references its note through a FK.
 		ordered := make([]workspaceCloneMaterial, 0, len(snapshot.materials))
@@ -1640,6 +1624,7 @@ func (s *Store) cloneWorkspaceOnce(
 					return "", nil, 0, err
 				}
 			}
+			written[nid] = content
 			createdAt := time.Now().UTC()
 			// The attribution footer travels with the copy: dropping it would
 			// strip the source books' licence credit.
@@ -1692,12 +1677,26 @@ func (s *Store) cloneWorkspaceOnce(
 	}
 
 	// The index follows files and notes; a note the source had not indexed yet,
-	// or whose copy reads differently (mentions turned plain), starts dirty so
-	// the scheduler builds its index in the clone.
+	// or whose copy reads differently (mentions turned plain, a question its
+	// quiz left out), starts dirty so the scheduler builds its index in the
+	// clone. Compared as written, once every row's copy is final.
+	sourceItems := map[string]string{}
+	for _, m := range snapshot.materials {
+		if m.material.ParentMaterialID != "" {
+			sourceItems[m.material.ID] = m.material.Content
+		}
+	}
 	indexedMaterials := map[string]string{}
-	for _, materialSnapshot := range snapshot.materials {
-		if materialSnapshot.indexKept {
-			indexedMaterials[materialSnapshot.material.ID] = materialSnapshot.newID
+	for _, m := range snapshot.materials {
+		if m.material.Kind != "note" {
+			continue
+		}
+		same, err := sameIndexText(m.material.Content, sourceItems, written[m.newID], written)
+		if err != nil {
+			return "", nil, 0, err
+		}
+		if same {
+			indexedMaterials[m.material.ID] = m.newID
 		}
 	}
 	// Notes' indexes copy here; files' in the background (Epo 2026-10-28).
