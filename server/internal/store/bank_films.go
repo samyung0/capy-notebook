@@ -24,28 +24,6 @@ import (
 const liveFilmSQL = `f.kind='film' AND f.status='ready' AND f.trashed_at IS NULL
 	AND f.submission_position IS NULL AND COALESCE(f.blob_path,'') <> ''`
 
-// linkQuestionFilms points each film of q's content at link's answer, dropping
-// it on "", and is false when that emptied a part, as RewriteAssetIDs is.
-func linkQuestionFilms(q map[string]any, link func(fileID string) string) bool {
-	held := func(raw any) int {
-		part, _ := raw.(map[string]any)
-		blocks, _ := part["blocks"].([]any)
-		return len(blocks)
-	}
-	parts, _ := q["parts"].([]any)
-	had := make([]int, len(parts))
-	for i, part := range parts {
-		had[i] = held(part)
-	}
-	materialdoc.QuestionFilms(q, link)
-	for i, part := range parts {
-		if had[i] > 0 && held(part) == 0 {
-			return false
-		}
-	}
-	return true
-}
-
 func questionFilmIDs(q map[string]any) []string {
 	var ids []string
 	materialdoc.QuestionFilms(q, func(id string) string {
@@ -173,7 +151,7 @@ func (s *Store) adoptBankFilmsTx(ctx context.Context, tx pgx.Tx, actorID, questi
 				dropped = append(dropped, DroppedAsset{QuestionID: questionID, AssetID: id, LimitBytes: over[id]})
 			}
 		}
-		if !linkQuestionFilms(question, func(id string) string { return links[id] }) {
+		if !materialdoc.LinkQuestionFilms(question, func(id string) string { return links[id] }) {
 			if from.from != "" {
 				return nil, nil, &EmptiedQuestionsError{Dropped: questionLeftOut(question, from.from, dropped)}
 			}

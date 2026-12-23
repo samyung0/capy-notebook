@@ -1811,7 +1811,7 @@ func (s *Store) readBankCopies(ctx context.Context, actorID, bankID, workspaceID
 		}
 		trial := cloneQuestion(q)
 		whole := questions.RewriteAssetIDs(trial, keep)
-		whole = linkQuestionFilms(trial, func(film string) string {
+		whole = materialdoc.LinkQuestionFilms(trial, func(film string) string {
 			if owners[film] != id || links[film] == "" {
 				lost = append(lost, DroppedAsset{AssetID: film, LimitBytes: over[film]})
 				return ""
@@ -1836,7 +1836,7 @@ func (s *Store) readBankCopies(ctx context.Context, actorID, bankID, workspaceID
 	}
 	out.from, out.dropped = from, append(leftOut, out.dropped...)
 	for i, q := range out.questions {
-		linkQuestionFilms(q, func(id string) string {
+		materialdoc.LinkQuestionFilms(q, func(id string) string {
 			if owners[id] != from[i] || links[id] == "" {
 				out.dropped = append(out.dropped, DroppedAsset{QuestionID: from[i], AssetID: id, LimitBytes: over[id]})
 				return ""
