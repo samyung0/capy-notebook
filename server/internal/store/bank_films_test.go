@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"testing"
 	"time"
@@ -389,6 +390,76 @@ func TestBankCopiesLeaveOutEmptiedQuestions(t *testing.T) {
 	said("the refused quiz copy", emptied.Dropped)
 	if _, _, err := f.s.CopyItemBankQuestions(ctx, f.user, bank.ID, mine, []string{kept.ID, gone.ID}, true); !errors.As(err, &emptied) || emptied.Dropped[0].QuestionID != gone.ID {
 		t.Fatalf("a move = %v", err)
+	}
+}
+
+// A question left out for a deleted picture and an oversized film names both,
+// in one part or in two, whether copied, moved or duplicated between banks or
+// copied into a quiz (Epo 2026-12-23, "Give both reasons"). In one part only the
+// film stops a move, which loses nothing by a picture already gone.
+func TestBankCopiesGiveBothReasons(t *testing.T) {
+	f := newStudyFixture(t, "bank-film-both")
+	ctx := context.Background()
+	limits, err := f.s.PayerPlanLimits(ctx, f.user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	quiz, err := f.s.CreateQuiz(ctx, Quiz{UserID: f.user, Name: "Pictures", WorkspaceID: f.ws.ID, WorkspaceName: f.ws.Name,
+		Questions: json.RawMessage(assignmentQuestions), Privacy: PrivacyPrivate})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mine := defaultBank(t, f.s, f.user)
+	for name, parts := range map[string]int{"one part": 1, "two parts": 2} {
+		bank, err := f.s.CreateItemBank(ctx, f.user, "Waves", "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		picture := map[string]any{"type": "image", "image": map[string]any{"assetId": readyAsset(t, f.s, quiz.ID, f.user, "image")},
+			"width": 10.0, "height": 10.0}
+		film := filmBlock(filmCopyFilm(t, f.s, "", f.user, "large.cmv", 100, false))
+		q := bankQuestion(t, "q1", "")
+		first := q["parts"].([]any)[0].(map[string]any)
+		first["blocks"] = []any{picture, film}
+		if parts == 2 {
+			second := maps.Clone(first)
+			second["id"] = "p2"
+			first["blocks"], second["blocks"] = []any{picture}, []any{film}
+			q["parts"] = []any{first, second}
+		}
+		saved, err := f.s.CreateItemBankQuestion(ctx, f.user, bank.ID, q, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gone, large := questions.AssetIDs(saved.Question)[0], questionFilmIDs(saved.Question)[0]
+		if err := f.s.DeleteEditorAsset(ctx, f.user, gone); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.s.pool.Exec(ctx, `UPDATE files SET size_bytes=$2 WHERE id=$1`, large, limits.SourceFileBytes+1); err != nil {
+			t.Fatal(err)
+		}
+		only := []string{saved.ID}
+		copied := func(move bool) error {
+			_, _, err := f.s.CopyItemBankQuestions(ctx, f.user, bank.ID, mine, only, move)
+			return err
+		}
+		_, duplicated := f.s.DuplicateItemBank(ctx, f.user, bank.ID, "")
+		_, quizzed := f.s.CopyBankQuestionsToQuiz(ctx, f.user, quiz.ID, bank.ID, only)
+		for what, err := range map[string]error{"copy": copied(false), "move": copied(true), "duplicate": duplicated, "quiz": quizzed} {
+			var tooLarge *FileTooLargeError
+			if parts == 1 && what == "move" {
+				if !errors.As(err, &tooLarge) || tooLarge.Name != "large.cmv" {
+					t.Errorf("%s, %s = %v", name, what, err)
+				}
+				continue
+			}
+			var emptied *EmptiedQuestionsError
+			if !errors.As(err, &emptied) || len(emptied.Dropped) != 2 ||
+				emptied.Dropped[0].AssetID != gone || emptied.Dropped[0].LimitBytes != 0 ||
+				emptied.Dropped[1].AssetID != large || emptied.Dropped[1].LimitBytes != limits.SourceFileBytes {
+				t.Errorf("%s, %s = %v", name, what, err)
+			}
+		}
 	}
 }
 

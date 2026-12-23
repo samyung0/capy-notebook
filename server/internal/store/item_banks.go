@@ -1295,10 +1295,12 @@ func (s *Store) writeBankQuestionTx(ctx context.Context, tx pgx.Tx, actorID, id 
 		}
 	}
 	if !questions.RewriteAssetIDs(question, idMap) {
-		if from.from != "" {
-			return ItemBankQuestion{}, &EmptiedQuestionsError{Dropped: questionLeftOut(question, from.from, dropped)}
+		if from.from == "" {
+			return ItemBankQuestion{}, ErrBankQuestionAssets
 		}
-		return ItemBankQuestion{}, ErrBankQuestionAssets
+		// Refused with what its films lose too.
+		_, _, err := s.adoptBankFilmsTx(ctx, tx, actorID, id, question, from, dropped, false)
+		return ItemBankQuestion{}, err
 	}
 	// The pictures on its canvases, its own now, fit a board (P8).
 	if err := checkCanvasPicturesTx(ctx, tx, questions.QuestionPictures(question), func(asset EditorAsset) bool {
@@ -1313,7 +1315,7 @@ func (s *Store) writeBankQuestionTx(ctx context.Context, tx pgx.Tx, actorID, id 
 	if _, err := tx.Exec(ctx, `DELETE FROM editor_assets WHERE bank_question_id=$1 AND NOT (id = ANY($2::text[]))`, id, kept); err != nil {
 		return ItemBankQuestion{}, err
 	}
-	droppedFilms, thumbnails, err := s.adoptBankFilmsTx(ctx, tx, actorID, id, question, from)
+	droppedFilms, thumbnails, err := s.adoptBankFilmsTx(ctx, tx, actorID, id, question, from, dropped, true)
 	if err != nil {
 		return ItemBankQuestion{}, err
 	}

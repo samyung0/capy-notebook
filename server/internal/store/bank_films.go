@@ -80,12 +80,15 @@ func (s *Store) EditsBankFilm(ctx context.Context, userID, fileID string) (bool,
 // storage gate; a film gone or not theirs to read is dropped and answered. A
 // film past the caller's per-file cap refuses a save and a move with the
 // upload's error, and a bank copy leaves it out, naming the cap (Epo
-// 2026-12-23, "Leave out, tell them"). A copied question this leaves with an
-// empty part is EmptiedQuestionsError. Rows the question no longer links are
-// deleted.
-func (s *Store) adoptBankFilmsTx(ctx context.Context, tx pgx.Tx, actorID, questionID string, question map[string]any, from bankAssetSource) (dropped []DroppedAsset, thumbnails []ThumbnailCopy, err error) {
+// 2026-12-23, "Leave out, tell them"). A copied question left with an empty
+// part, by this or already by its pictures (whole false), is
+// EmptiedQuestionsError, naming the pictures it lost and every film gone or
+// over the cap (Epo 2026-12-23, "Give both reasons"). Rows the question no
+// longer links are deleted.
+func (s *Store) adoptBankFilmsTx(ctx context.Context, tx pgx.Tx, actorID, questionID string, question map[string]any, from bankAssetSource, pictures []DroppedAsset, whole bool) (dropped []DroppedAsset, thumbnails []ThumbnailCopy, err error) {
 	ids := questionFilmIDs(question)
 	links := map[string]string{}
+	over := map[string]int64{}
 	var copied []string
 	if len(ids) > 0 {
 		// Share-locked as adoptBankAssetsTx locks its pictures.
@@ -123,7 +126,6 @@ func (s *Store) adoptBankFilmsTx(ctx context.Context, tx pgx.Tx, actorID, questi
 			}
 		}
 		roles := map[string]WorkspaceRole{}
-		over := map[string]int64{}
 		for _, f := range films {
 			if f.bankQuestionID == questionID {
 				continue
@@ -134,12 +136,14 @@ func (s *Store) adoptBankFilmsTx(ctx context.Context, tx pgx.Tx, actorID, questi
 					return nil, nil, err
 				}
 			}
-			switch fileCap := from.limits.FileBytes(f.name); {
+			if fileCap := from.limits.FileBytes(f.name); reads && held[f.blob] == "" && f.size > fileCap {
+				over[f.id] = fileCap
+			}
+			switch {
 			case !reads:
 			case held[f.blob] != "":
 				links[f.id] = held[f.blob]
-			case f.size > fileCap && from.from != "" && !from.strict:
-				over[f.id] = fileCap
+			case over[f.id] > 0 && from.from != "" && !from.strict:
 			default:
 				links[f.id] = uid("f")
 				held[f.blob] = links[f.id]
@@ -151,12 +155,20 @@ func (s *Store) adoptBankFilmsTx(ctx context.Context, tx pgx.Tx, actorID, questi
 				dropped = append(dropped, DroppedAsset{QuestionID: questionID, AssetID: id, LimitBytes: over[id]})
 			}
 		}
-		if !materialdoc.LinkQuestionFilms(question, func(id string) string { return links[id] }) {
-			if from.from != "" {
-				return nil, nil, &EmptiedQuestionsError{Dropped: questionLeftOut(question, from.from, dropped)}
-			}
+		whole = materialdoc.LinkQuestionFilms(question, func(id string) string { return links[id] }) && whole
+	}
+	if !whole {
+		if from.from == "" {
 			return nil, nil, ErrBankQuestionAssets
 		}
+		lost := append(slices.Clone(pictures), dropped...)
+		for _, id := range ids {
+			// A move links it, for copyFilmsTx to refuse.
+			if links[id] != "" && over[id] > 0 {
+				lost = append(lost, DroppedAsset{AssetID: id, LimitBytes: over[id]})
+			}
+		}
+		return nil, nil, &EmptiedQuestionsError{Dropped: questionLeftOut(question, from.from, lost)}
 	}
 	kept := make([]string, 0, len(links))
 	for _, id := range links {
