@@ -99,6 +99,7 @@ gives 64); the dev defaults are shorter and work only locally.
 | `COLLABORATION_METRICS_SECRET`                                                  | Collaboration server (app host) and Ops              | Opens collab's `/metrics` alone (Epo 2026-12-11). Deploy UAT (or Promote production) first, then Deploy Ops: in between Ops' Collaboration memory card shows an error; nothing else reads with it. |
 | `POSTGRES_PASSWORD`, `*_DATABASE_URL`, `OPS_*_DATABASE_URL`, `UAT_DATABASE_URL` | The database role and its clients                    | `ALTER ROLE … PASSWORD` right before the deploy.                                                 |
 | `UAT_INBOX_TOKEN`                                                               | The UAT inbox Worker's `READ_TOKEN` and the journeys | `wrangler secret put READ_TOKEN --config wrangler.uat-inbox.jsonc`, then push; no deploy needed. |
+| Sentry autofix `GITHUB_TOKEN`, `SENTRY_CLIENT_SECRET` | The Sentry autofix Worker only (runbook §5 step 10) | A new fine-grained token, or Sentry's Rotate on the `Capy autofix` integration, then `wrangler secret put <NAME> --config wrangler.sentry-autofix.jsonc`; no deploy needed. |
 
 Yearly, and whenever someone with access leaves.
 
