@@ -14,6 +14,7 @@ import (
 
 	"github.com/samyung0/capy-notebook/server/internal/agenttools"
 	"github.com/samyung0/capy-notebook/server/internal/materialdoc"
+	"github.com/samyung0/capy-notebook/server/internal/questions"
 )
 
 func filmBlock(id string) map[string]any { return map[string]any{"type": "film", "fileId": id} }
@@ -388,6 +389,123 @@ func TestBankCopiesLeaveOutEmptiedQuestions(t *testing.T) {
 	said("the refused quiz copy", emptied.Dropped)
 	if _, _, err := f.s.CopyItemBankQuestions(ctx, f.user, bank.ID, mine, []string{kept.ID, gone.ID}, true); !errors.As(err, &emptied) || emptied.Dropped[0].QuestionID != gone.ID {
 		t.Fatalf("a move = %v", err)
+	}
+}
+
+// Several questions around the ones left out keep their order in a copy, a
+// duplicate and a quiz, and a picture copied before its question was left out
+// is not charged. One is left out for a picture, one for its film.
+func TestBankCopiesKeepOrderAroundLeftOutQuestions(t *testing.T) {
+	f := newStudyFixture(t, "bank-film-order")
+	ctx := context.Background()
+	limits, err := f.s.PayerPlanLimits(ctx, f.user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	holder, err := f.s.CreateQuiz(ctx, Quiz{UserID: f.user, Name: "Pictures", WorkspaceID: f.ws.ID, WorkspaceName: f.ws.Name,
+		Questions: json.RawMessage(assignmentQuestions), Privacy: PrivacyPrivate})
+	if err != nil {
+		t.Fatal(err)
+	}
+	picture := map[string]any{"type": "image", "image": map[string]any{"assetId": readyAsset(t, f.s, holder.ID, f.user, "image")},
+		"width": 10.0, "height": 10.0}
+	bank, err := f.s.CreateItemBank(ctx, f.user, "Waves", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A question of text alone, or one whose part holds only block.
+	add := func(text string, block map[string]any, stem ...map[string]any) ItemBankQuestion {
+		t.Helper()
+		q := bankQuestion(t, "q1", text, stem...)
+		if block != nil {
+			q["parts"].([]any)[0].(map[string]any)["blocks"] = []any{block}
+		}
+		saved, err := f.s.CreateItemBankQuestion(ctx, f.user, bank.ID, q, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return saved
+	}
+	a := add("A", nil)
+	unpictured := add("", picture)
+	b := add("B", nil)
+	filmed := add("", filmBlock(filmCopyFilm(t, f.s, "", f.user, "large.cmv", 100, false)), picture)
+	c := add("C", nil)
+	lost := questions.AssetIDs(unpictured.Question)[0]
+	if err := f.s.DeleteEditorAsset(ctx, f.user, lost); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.pool.Exec(ctx, `UPDATE files SET size_bytes=$2 WHERE id=$1`, questionFilmIDs(filmed.Question)[0], limits.SourceFileBytes+1); err != nil {
+		t.Fatal(err)
+	}
+	text := func(q map[string]any) string {
+		return q["parts"].([]any)[0].(map[string]any)["blocks"].([]any)[0].(map[string]any)["text"].(string)
+	}
+	banked := func(ids []string) string {
+		t.Helper()
+		out := ""
+		for _, id := range ids {
+			var q map[string]any
+			if err := f.s.pool.QueryRow(ctx, `SELECT question FROM item_bank_questions WHERE id=$1`, id).Scan(&q); err != nil {
+				t.Fatal(err)
+			}
+			out += text(q)
+		}
+		return out
+	}
+	reasons := func(what string, dropped []DroppedAsset) {
+		t.Helper()
+		large := map[string]bool{}
+		for _, d := range dropped {
+			if d.Question == nil || *d.Question != "" {
+				t.Fatalf("%s left out %+v", what, d)
+			}
+			large[d.QuestionID] = d.LimitBytes > 0
+		}
+		if len(dropped) != 2 || large[unpictured.ID] || !large[filmed.ID] {
+			t.Fatalf("%s left out %+v", what, dropped)
+		}
+	}
+	order := []string{c.ID, unpictured.ID, a.ID, filmed.ID, b.ID}
+	used := filmCopyUsed(t, f.s, f.user)
+	ids, copied, err := f.s.CopyItemBankQuestions(ctx, f.user, bank.ID, defaultBank(t, f.s, f.user), order, false)
+	if err != nil || banked(ids) != "CAB" {
+		t.Fatalf("copy = %v, err %v", ids, err)
+	}
+	reasons("the copy", copied.Dropped)
+	dup, err := f.s.DuplicateItemBank(ctx, f.user, bank.ID, "")
+	if err != nil || banked(dup.Copies) != "CBA" {
+		t.Fatalf("duplicate = %v, err %v", dup.Copies, err)
+	}
+	reasons("the duplicate", dup.Dropped)
+	if now := filmCopyUsed(t, f.s, f.user); now != used {
+		t.Fatalf("the copies are charged %d bytes for what was left out", now-used)
+	}
+	made, copied, err := f.s.CreateQuizFromBank(ctx, BankQuiz{ActorID: f.user, BankID: bank.ID, WorkspaceID: f.ws.ID,
+		WorkspaceName: f.ws.Name, QuestionIDs: order, Title: "Quiz"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var content struct {
+		Value []struct {
+			Children []struct{ Question map[string]any }
+		}
+	}
+	if err := json.Unmarshal([]byte(made.Content), &content); err != nil {
+		t.Fatal(err)
+	}
+	asked := ""
+	for _, node := range content.Value[0].Children {
+		asked += text(node.Question)
+	}
+	if asked != "CAB" {
+		t.Fatalf("quiz = %s", made.Content)
+	}
+	reasons("the quiz", copied.Dropped)
+	var pictures int
+	if err := f.s.pool.QueryRow(ctx, `SELECT count(*) FROM editor_assets WHERE material_id=$1`, made.ID).Scan(&pictures); err != nil ||
+		pictures != 0 || len(filmCopyRows(t, f.s, "workspace_id=$1", f.ws.ID)) != 0 {
+		t.Fatalf("the quiz holds %d pictures, err %v, or a film", pictures, err)
 	}
 }
 

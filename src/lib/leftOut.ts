@@ -24,13 +24,26 @@ function questionNames(dropped: DroppedAsset[]) {
  * goes unsaid: the source already shows it can't be shown. */
 export function leftOutText(dropped: DroppedAsset[]): string | undefined {
   const questions = dropped.filter((asset) => asset.question !== undefined);
-  const over = new Set(
-    questions.filter((a) => a.limitBytes).map((a) => a.questionId)
-  );
+  const holding = (large: boolean) =>
+    new Set(
+      questions
+        .filter((asset) => Boolean(asset.limitBytes) === large)
+        .map((asset) => asset.questionId)
+    );
+  const over = holding(true);
+  const missing = holding(false);
+  const named = (large: boolean, gone: boolean) =>
+    questionNames(
+      questions.filter(
+        ({ questionId }) =>
+          over.has(questionId) === large && missing.has(questionId) === gone
+      )
+    );
   const limit = dropped.find((asset) => asset.limitBytes)?.limitBytes ?? 0;
   const mb = Math.round(limit / 1024 / 1024);
-  const large = questionNames(questions.filter((a) => over.has(a.questionId)));
-  const gone = questionNames(questions.filter((a) => !over.has(a.questionId)));
+  const large = named(true, false);
+  const both = named(true, true);
+  const gone = named(false, true);
   const films = new Set(
     dropped
       .filter((asset) => asset.limitBytes && asset.question === undefined)
@@ -39,6 +52,8 @@ export function leftOutText(dropped: DroppedAsset[]): string | undefined {
   const said = [
     large.count === 1 && m.bank_question_left_out_large({ ...large, mb }),
     large.count > 1 && m.bank_questions_left_out_large({ ...large, mb }),
+    both.count === 1 && m.bank_question_left_out_both({ ...both, mb }),
+    both.count > 1 && m.bank_questions_left_out_both({ ...both, mb }),
     gone.count === 1 && m.bank_question_left_out_gone(gone),
     gone.count > 1 && m.bank_questions_left_out_gone(gone),
     films === 1 && m.bank_film_left_out({ mb }),

@@ -1985,9 +1985,10 @@ or drawn sample becomes a new `editor_assets` row of the quiz (`material_id`)
 sharing the stored object, charged to the caller after the storage gate
 (uploader pays). An image no longer there or not ready (its payer's account
 was purged, or they deleted it from their Files page, where a bank question's
-images are listed) is dropped as a re-save drops it (Epo 2026-11-14), and only
-a part left with nothing in it, or an image over the caller's plan cap, fails
-the copy (422). So a bank edit never reaches a quiz.
+images are listed) is dropped as a re-save drops it (Epo 2026-11-14). A
+question left with an empty part is left out whole, and only a copy with no
+question left, or an image over the caller's plan cap, fails (422; Epo
+2026-12-23). So a bank edit never reaches a quiz.
 
 The quiz editor's add bar (`QuestionPane`: beside the open card, at the bottom
 on narrow panes, spread across a phone, and the empty quiz's bar) has **From
@@ -2024,14 +2025,15 @@ refusal on.
 **Dropped images and films are named** (Epo 2026-11-18, no silent deletes). The bank
 question writes (`POST`/`PUT …/questions`), `…/questions/copy`,
 `…/duplicate`, `…/quizzes` and `/api/quizzes/{id}/bank-questions` answer
-`droppedAssets`, `[{questionId, assetId, limitBytes?}]`, a film's `assetId` its file id: the
+`droppedAssets`, `[{questionId, assetId, limitBytes?, question?}]`, a film's `assetId` its file id: the
 images and films a write could not adopt
 (`writeBankQuestionTx`) or a copy left out (`quizCopies`,
 `copyBankQuestionsTx`), each with the question written or copied. `limitBytes`
-marks a film a copy left out as over the caller's per-file cap; the app's
-copies, duplicates and quizzes say so in a toast (Epo 2026-12-23), and nothing
-for the rest, whose question already shows them as gone. MCP passes them all on
-as `images_dropped`.
+marks a film a copy left out as over the caller's per-file cap, and `question`
+(its first text) a question left out whole because a part held nothing else;
+the app's copies, duplicates and quizzes say both in a toast (Epo 2026-12-23),
+and nothing for the rest, whose question already shows them as gone. MCP passes
+them all on as `images_dropped` (`limit_bytes`, `question_left_out`).
 
 Images and drawn samples are editor assets. A write keeps the question's own
 (`editor_assets.bank_question_id`), copies any other asset the caller may read

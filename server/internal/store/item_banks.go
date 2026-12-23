@@ -60,9 +60,9 @@ var (
 	ErrDefaultItemBank = errors.New("the default bank cannot be renamed or deleted")
 	// ErrSameItemBank: a copy or move names its source as its target.
 	ErrSameItemBank = errors.New("pick another bank to copy into")
-	// ErrBankQuestionAssets: copying the question left a part with nothing in
+	// ErrBankQuestionAssets: saving the question left a part with nothing in
 	// it, because its only figure could not be copied; or a move would lose an
-	// image it could not copy.
+	// image or film it could not copy. A copy's is EmptiedQuestionsError.
 	ErrBankQuestionAssets = errors.New("an image or film of this question could not be copied")
 	ErrBankTagComma       = errors.New("a tag holds no comma")
 	// ErrTooManyBankQuestionIDs: a read by id names more than BankQuestionIDsMax.

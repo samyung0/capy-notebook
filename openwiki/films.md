@@ -159,7 +159,10 @@ film, in no workspace, charged to whoever added it.
   it held alone too large or gone, is left out whole (Epo 2026-12-23): its
   `droppedAssets` carry `question`, its first text, and the toast names it and
   why. A copy with no question left, and a move of one, refuse with
-  `bank_questions_emptied` and the same list (`EmptiedQuestionsError`).
+  `bank_questions_emptied` and the same list (`EmptiedQuestionsError`). A copy
+  between banks checks storage and the bank's question cap with that question
+  counted, so on a nearly full account the others are copied on their own
+  (known limit, Epo 2026-12-23).
 - It opens for whoever reads the bank (`FileReadRole`, `bankFilmRole`): the
   question's card, dialog and viewer play it by `GET /api/files/{id}` and its
   links. As a file it does not exist: no file list, search, Recent or chat

@@ -404,10 +404,14 @@ func mapHTTPError(err error) error {
 	// and the cap for the clone dialog.
 	var tooLarge *store.FileTooLargeError
 	if errors.As(err, &tooLarge) {
+		detail := fmt.Sprintf("uploads support files up to %d MB", tooLarge.LimitBytes>>20)
+		if tooLarge.Name != "" {
+			detail = fmt.Sprintf("the film %q is over the user's file limit of %d MB", tooLarge.Name, tooLarge.LimitBytes>>20)
+		}
 		return &huma.ErrorModel{
 			Status: http.StatusBadRequest,
 			Title:  http.StatusText(http.StatusBadRequest),
-			Detail: fmt.Sprintf("uploads support files up to %d MB", tooLarge.LimitBytes>>20),
+			Detail: detail,
 			Errors: []*huma.ErrorDetail{{
 				Message: "file_too_large",
 				Value:   map[string]any{"maxBytes": tooLarge.LimitBytes, "text": tooLarge.Text, "name": tooLarge.Name},

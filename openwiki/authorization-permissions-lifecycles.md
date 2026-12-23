@@ -529,8 +529,9 @@ unchanged.
 - **A quiz's films** (Epo 2026-12-23). A film in a class quiz has two routes,
   each with its own gate: Files, shut while the film is hidden, and the quiz. A
   hidden film reads as a viewer's file (`FileReadRole`, `hiddenQuizFilms`) for a
-  member who can open a quiz that shows it, or who started the graded quiz
-  whose questions show it, and for no one else; everything else keeps the
+  member who can open a quiz that shows it, who started the graded quiz
+  whose questions show it, or whose submitted copy of one shows it, and for no
+  one else; everything else keeps the
   hidden rule ([hidden films](films.md#hidden-films)).
 - **Owned by a graded quiz** (Epo 2026-11-14). A quiz a marked assignment owns
   (`materials.assignment_id`, migration 0174) is hidden for good: claiming it

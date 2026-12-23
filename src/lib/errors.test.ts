@@ -69,10 +69,10 @@ describe('frontend error normalization', () => {
       droppedAssets: [film],
     });
     expect(describeError(error)).toEqual({
-      description: m.bank_question_left_out_large({
+      description: `Nothing was copied. ${m.bank_question_left_out_large({
         mb: 10,
         names: '"Watch the wave"',
-      }),
+      })}`,
       title: m.error_questions_not_copied_title(),
     });
     expect(unexpectedErrorId(error)).toBeNull();

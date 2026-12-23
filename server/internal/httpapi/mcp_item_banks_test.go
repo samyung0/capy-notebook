@@ -627,6 +627,8 @@ func TestMCPItemBankCopy(t *testing.T) {
 		ImagesDropped []struct {
 			QuestionID string `json:"question_id"`
 			AssetID    string `json:"asset_id"`
+			LimitBytes int64  `json:"limit_bytes"`
+			LeftOut    bool   `json:"question_left_out"`
 		} `json:"images_dropped"`
 	}
 	// Each copy's text, by the ids a copy returned.
@@ -719,6 +721,57 @@ func TestMCPItemBankCopy(t *testing.T) {
 	if out.Bank == nil || out.Bank.Name != "Source copy" || out.Copied != 2 ||
 		!slices.Equal(texts(out.Bank.ID, out.QuestionIDs), []string{"Question 1", "Question 0"}) {
 		t.Fatalf("duplicate = %+v", out)
+	}
+
+	// A question holding only a film over the plan's file size is left out and
+	// named with the cap; alone, or moved, it is refused naming the reason, and
+	// so is a move of one that holds more (Epo 2026-12-23).
+	limits, err := f.st.PayerPlanLimits(ctx, f.user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	filmed := func(bare bool) (string, string) {
+		t.Helper()
+		film := "f_" + rand.Text()
+		if _, err := f.st.Pool().Exec(ctx, `INSERT INTO files (id, user_id, name, kind, status, size_bytes, blob_path)
+			VALUES ($1,$2,'wave.cmv','film','ready',500,'films/'||$1)`, film, f.user); err != nil {
+			t.Fatal(err)
+		}
+		q := mcpBankQuestion("Watch")
+		block := map[string]any{"type": "film", "fileId": film}
+		if bare {
+			q["parts"].([]any)[0].(map[string]any)["blocks"] = []any{block}
+		} else {
+			q["stem"] = []any{block}
+		}
+		made, err := f.st.CreateItemBankQuestion(ctx, f.user, source.ID, q, []string{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var own string
+		if err := f.st.Pool().QueryRow(ctx, `UPDATE files SET size_bytes=$2 WHERE bank_question_id=$1 RETURNING id`, made.ID, limits.SourceFileBytes+1).Scan(&own); err != nil {
+			t.Fatal(err)
+		}
+		return made.ID, own
+	}
+	bare, bareFilm := filmed(true)
+	texted, _ := filmed(false)
+	out = copyOut{}
+	callMCPTool(t, s, "copy_bank_questions", map[string]any{"bank_id": source.ID, "question_ids": []string{bare, ids[1]}, "target_bank_id": target.ID}, &out)
+	if out.Copied != 1 || !slices.Equal(texts(target.ID, out.QuestionIDs), []string{"Question 1"}) || len(out.ImagesDropped) != 1 ||
+		out.ImagesDropped[0].QuestionID != bare || out.ImagesDropped[0].AssetID != bareFilm ||
+		out.ImagesDropped[0].LimitBytes != limits.SourceFileBytes || !out.ImagesDropped[0].LeftOut {
+		t.Fatalf("a question left out = %+v", out)
+	}
+	for _, move := range []bool{false, true} {
+		if text, isErr := callMCPTool(t, s, "copy_bank_questions", map[string]any{"bank_id": source.ID, "question_ids": []string{bare}, "target_bank_id": target.ID, "move": move}, nil); !isErr ||
+			!strings.Contains(text, "file limit of") {
+			t.Fatalf("nothing left, move %v = %s", move, text)
+		}
+	}
+	if text, isErr := callMCPTool(t, s, "copy_bank_questions", map[string]any{"bank_id": source.ID, "question_ids": []string{texted}, "target_bank_id": target.ID, "move": true}, nil); !isErr ||
+		!strings.Contains(text, `the film "wave.cmv" is over`) {
+		t.Fatalf("a move losing a film = %s", text)
 	}
 
 	// The pictured question's image is unfinished: a copy into a bank leaves

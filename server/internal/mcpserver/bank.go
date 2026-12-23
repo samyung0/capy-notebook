@@ -334,13 +334,14 @@ func fitBankQuestion(row map[string]any, room int) map[string]any {
 type imageDropped struct {
 	QuestionID      string `json:"question_id" jsonschema:"The question written, or for a copy the bank question copied"`
 	AssetID         string `json:"asset_id" jsonschema:"The image's id, or a film's file id"`
+	LimitBytes      int64  `json:"limit_bytes,omitempty" jsonschema:"Set for a film over the user's plan's file size, which this is; absent for one that is gone, unfinished or not the user's to open"`
 	QuestionLeftOut bool   `json:"question_left_out,omitempty" jsonschema:"The question was not copied: a part of it held nothing else"`
 }
 
 func droppedImages(dropped []store.DroppedAsset) []imageDropped {
 	var out []imageDropped
 	for _, d := range dropped {
-		out = append(out, imageDropped{QuestionID: d.QuestionID, AssetID: d.AssetID, QuestionLeftOut: d.Question != nil})
+		out = append(out, imageDropped{QuestionID: d.QuestionID, AssetID: d.AssetID, LimitBytes: d.LimitBytes, QuestionLeftOut: d.Question != nil})
 	}
 	return out
 }

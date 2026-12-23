@@ -21,8 +21,11 @@ it('counts the films a copy left out as too large', () => {
 // size limit".
 it('names the questions a copy left out and why', () => {
   const large = { ...big, question: 'Watch the wave' };
-  expect(leftOutText([large, { ...gone, question: 'Watch the wave' }])).toBe(
+  expect(leftOutText([large, large])).toBe(
     'Question "Watch the wave" was left out: it contains a film over your 10 MB file limit.'
+  );
+  expect(leftOutText([large, { ...gone, question: 'Watch the wave' }])).toBe(
+    'Question "Watch the wave" was left out: it contains a film over your 10 MB file limit, and a film or picture that is no longer available.'
   );
   expect(leftOutText([{ ...gone, question: '' }])).toBe(
     m.bank_question_left_out_gone({ names: `"${m.quiz_row_figure()}"` })

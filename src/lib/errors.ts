@@ -140,7 +140,10 @@ function questionsEmptiedCopy({
     (body?.droppedAssets ?? []) as DroppedAsset[]
   );
   return description
-    ? { description, title: m.error_questions_not_copied_title() }
+    ? {
+        description: m.error_questions_not_copied_body({ reason: description }),
+        title: m.error_questions_not_copied_title(),
+      }
     : null;
 }
 
