@@ -344,7 +344,10 @@ func (s *Store) DrawingPictures(ctx context.Context, drawingID string) ([]Drawin
 // instead of holding copies, so whoever reads the drawing loads them from the
 // question, uncharged to the drawer. A running assignment reads its current
 // questions. Submitted work and practice read the attempt's own copy.
-// One whose asset is gone is left out: the board shows it as missing.
+// Only an image of the attempt's own quiz, or of its graded quiz and the quiz
+// that owns, is one of its question's: the ids come from question JSON, which
+// its author wrote. Any other, or one whose asset is gone, is left out: the
+// board shows it as missing.
 func (s *Store) DrawingQuestionPictures(ctx context.Context, d Drawing) ([]DrawingPicture, error) {
 	var raw []byte
 	err := s.pool.QueryRow(ctx, `SELECT COALESCE(a.questions, t.questions) FROM attempts t
@@ -367,8 +370,11 @@ func (s *Store) DrawingQuestionPictures(ctx context.Context, d Drawing) ([]Drawi
 	for _, asset := range pictures {
 		assets = append(assets, asset)
 	}
-	rows, err := s.pool.Query(ctx, `SELECT id, object_path, size_bytes, content_type FROM editor_assets
-		WHERE id = ANY($1) AND status='ready'`, assets)
+	rows, err := s.pool.Query(ctx, `SELECT e.id, e.object_path, e.size_bytes, e.content_type
+		FROM editor_assets e JOIN attempts t ON t.id=$2
+		WHERE e.id = ANY($1) AND e.status='ready' AND e.purpose='image'
+			AND (e.material_id=t.material_id OR e.assignment_id=t.assignment_id
+				OR e.material_id=(SELECT m.id FROM materials m WHERE m.assignment_id=t.assignment_id))`, assets, d.AttemptID)
 	if err != nil {
 		return nil, err
 	}

@@ -1573,7 +1573,10 @@ Details live in [study-progress.md](study-progress.md).
   of its rows exist yet.
   A student's drawing points to its question canvas's pictures:
   `GET /api/drawings/{id}` answers their links to whoever may read the
-  drawing (its drawer, the assignment's staff), from the attempt's question.
+  drawing (its drawer, the assignment's staff), from the attempt's question,
+  and only images of the attempt's own quiz, or of its graded quiz and the
+  quiz that owns: creating a quiz does not check the ids its canvases name, so
+  any other item's reads as missing (`DrawingQuestionPictures`).
 
 Sources: [study routes](../server/internal/httpapi/huma_study.go) and
 [study store](../server/internal/store/study.go).

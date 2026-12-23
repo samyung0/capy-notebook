@@ -648,8 +648,7 @@ func NoteFilmFileIDs(raw string) ([]string, error) {
 // questionFilms passes each film of a question's content to visit (only
 // content: answers and drawing boards have no film links), keeping it linked
 // to the id visit answers and dropping it on "".
-func questionFilms(q map[string]any, visit func(fileID string) string) bool {
-	changed := false
+func questionFilms(q map[string]any, visit func(fileID string) string) {
 	walk := func(section map[string]any, key string) {
 		blocks, _ := section[key].([]any)
 		kept := slices.DeleteFunc(blocks, func(raw any) bool {
@@ -657,7 +656,6 @@ func questionFilms(q map[string]any, visit func(fileID string) string) bool {
 			if b["type"] != "film" {
 				return false
 			}
-			changed = true
 			id, _ := b["fileId"].(string)
 			if id = visit(id); id == "" {
 				return true
@@ -677,19 +675,45 @@ func questionFilms(q map[string]any, visit func(fileID string) string) bool {
 			walk(section, "blocks")
 		}
 	}
-	return changed
+}
+
+// linkQuestionFilms points each film of q's content at link's answer, dropping
+// it on "". It is false when that emptied a part, as questions.RewriteAssetIDs
+// is for images: the question can no longer be stored.
+func linkQuestionFilms(q map[string]any, link func(fileID string) string) bool {
+	blocks := func(raw any) int {
+		part, _ := raw.(map[string]any)
+		held, _ := part["blocks"].([]any)
+		return len(held)
+	}
+	parts, _ := q["parts"].([]any)
+	had := make([]int, len(parts))
+	for i, part := range parts {
+		had[i] = blocks(part)
+	}
+	questionFilms(q, link)
+	for i, part := range parts {
+		if had[i] > 0 && blocks(part) == 0 {
+			return false
+		}
+	}
+	return true
 }
 
 // eachFilm passes every film a note, set or quiz document links to visit: a
 // top-level film block, a quiz's question content, a card face. A film stays,
-// linked to the id visit answers, or goes on ""; a card keeps its text. It
-// answers the nodes kept and whether it met any film.
-func eachFilm(nodes []map[string]any, visit func(fileID string) string) ([]map[string]any, bool) {
+// linked to the id visit answers, or goes on "", with its question when a part
+// held nothing else; a card keeps its text. It answers the nodes kept and
+// whether it met any film.
+func eachFilm(nodes []map[string]any, link func(fileID string) string) ([]map[string]any, bool) {
 	kept := make([]map[string]any, 0, len(nodes))
 	met := false
+	visit := func(fileID string) string {
+		met = true
+		return link(fileID)
+	}
 	for _, node := range nodes {
 		if node["type"] == FilmType {
-			met = true
 			fileID, _ := node["fileId"].(string)
 			if fileID = visit(fileID); fileID == "" {
 				continue
@@ -697,18 +721,21 @@ func eachFilm(nodes []map[string]any, visit func(fileID string) string) ([]map[s
 			node["fileId"] = fileID
 		}
 		if node["type"] == "quiz" {
-			for _, child := range children(node) {
-				q, _ := child["question"].(map[string]any)
-				if questionFilms(q, visit) {
-					met = true
-				}
+			rows, _ := node["children"].([]any)
+			rows = slices.DeleteFunc(rows, func(raw any) bool {
+				row, _ := raw.(map[string]any)
+				q, _ := row["question"].(map[string]any)
+				return !linkQuestionFilms(q, visit)
+			})
+			if len(rows) == 0 {
+				rows = []any{textLeaf("")}
 			}
+			node["children"] = rows
 		}
 		if node["type"] == "flashcards" {
 			for _, card := range children(node) {
 				for _, key := range cardFilmKeys {
 					if film := cardFilm(card, key); film != nil {
-						met = true
 						if linked := visit(film.FileID); linked != "" {
 							card[key] = map[string]any{"fileId": linked}
 						} else {
@@ -742,8 +769,9 @@ func FilmFileIDs(raw string) ([]string, error) {
 
 // RewriteFilmFileIDs points every linked film at its file's copy, for clones,
 // and drops a film ids does not map (not copied: trashed, unreadable, in
-// another workspace), as RewriteMaterialRefIDs drops a reference; a card keeps
-// its text.
+// another workspace), as RewriteMaterialRefIDs drops a reference; a question
+// whose part held nothing else goes with it, as RewriteClonedEditorAssetIDs
+// drops one, and a card keeps its text.
 func RewriteFilmFileIDs(raw string, ids map[string]string) (string, error) {
 	doc, err := Parse(raw)
 	if err != nil {

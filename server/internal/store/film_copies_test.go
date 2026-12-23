@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/samyung0/capy-notebook/server/internal/materialdoc"
@@ -282,4 +283,49 @@ func TestNoteCloneCopiesMoreFilmsThanAnUploadBatch(t *testing.T) {
 		len(filmCopyLinks(t, clone.Content)) != len(films) {
 		t.Fatalf("%d film copies, %d links; want %d", len(copies), len(filmCopyLinks(t, clone.Content)), len(films))
 	}
+}
+
+// A quiz question whose part holds only a film leaves a clone with the film it
+// cannot take, here one in the trash: the quiz, a note's or the whole
+// workspace still clones, with its other questions.
+func TestClonesLeaveOutAQuestionEmptiedOfItsFilm(t *testing.T) {
+	f := newStudyFixture(t, "film-emptied-clone")
+	ctx := context.Background()
+	film := filmCopyFilm(t, f.s, f.ws.ID, f.user, "wave.cmv", 100, false)
+	emptied := bankQuestion(t, "q1", "")
+	emptied["parts"].([]any)[0].(map[string]any)["blocks"] = []any{map[string]any{"type": "film", "fileId": film}}
+	kept := bankQuestion(t, "q2", "Name the wave.")
+	kept["parts"].([]any)[0].(map[string]any)["id"] = "p2"
+	raw, err := json.Marshal([]any{emptied, kept})
+	if err != nil {
+		t.Fatal(err)
+	}
+	quiz, err := f.s.CreateQuiz(ctx, Quiz{UserID: f.user, Name: "Waves", WorkspaceID: f.ws.ID, WorkspaceName: f.ws.Name,
+		Questions: raw, Privacy: PrivacyPrivate})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.TrashFile(ctx, f.user, film, AgentOperation{}); err != nil {
+		t.Fatal(err)
+	}
+	holds := func(what, content string) {
+		t.Helper()
+		if strings.Contains(content, `"film"`) || strings.Count(content, `"quiz_question"`) != 1 || !strings.Contains(content, "Name the wave.") {
+			t.Fatalf("%s = %s", what, content)
+		}
+	}
+	single, _, err := f.s.CloneMaterial(ctx, f.user, quiz.ID, CloneTarget{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	holds("the quiz's clone", single.Content)
+	clone, err := f.s.CloneWorkspace(ctx, f.user, f.ws.ID, WorkspaceCreate{Name: "Clone"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var content string
+	if err := f.s.pool.QueryRow(ctx, `SELECT content::text FROM materials WHERE workspace_id=$1 AND kind='quiz' AND title='Waves'`, clone.ID).Scan(&content); err != nil {
+		t.Fatal(err)
+	}
+	holds("the workspace clone's quiz", content)
 }

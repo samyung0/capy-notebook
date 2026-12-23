@@ -598,3 +598,45 @@ func TestABoardsPicturesAreStoredWithItAndReadByItsLinks(t *testing.T) {
 		t.Fatalf("the check kept %d pictures, err %v", kept, err)
 	}
 }
+
+// TestADrawingOpensOnlyItsQuizsPictures: a question's canvas names its pictures
+// by asset id in JSON its author writes, so a drawing links only those of the
+// quiz it answers, never another account's by an id its author remembered.
+func TestADrawingOpensOnlyItsQuizsPictures(t *testing.T) {
+	h, st, _ := openGradingAPI(t, "full")
+	ctx := context.Background()
+	picture := func(id, quiz, user string) {
+		t.Helper()
+		if _, err := st.Pool().Exec(ctx, `INSERT INTO editor_assets
+			(id, material_id, user_id, created_by, name, purpose, object_path, content_type, size_bytes, status, completed_at)
+			VALUES ($1,$2,$3,$3,'picture','image','editor-assets/'||$1||'/blob','image/webp',1,'ready',now())`, id, quiz, user); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stamp := fmt.Sprint(time.Now().UnixNano())
+	private, own := "asset_private_"+stamp, "asset_own_"+stamp
+	picture(private, drawingQuiz(t, h, nil), "u_owner")
+	question := drawingQuestion(nil)
+	question["parts"].([]any)[0].(map[string]any)["blocks"].([]any)[1] = map[string]any{"type": "canvas", "board": "c_board",
+		"image": "c_image", "pictures": map[string]any{"mine": own, "theirs": private}}
+	rec := doReq(t, h, http.MethodPost, "/api/quizzes", "u_viewer", map[string]any{
+		"name": "Drawn " + stamp, "privacy": "private", "questions": []any{question}})
+	expectStatus(t, rec, http.StatusCreated, "create")
+	var quiz struct{ ID string }
+	_ = json.Unmarshal(rec.Body.Bytes(), &quiz)
+	t.Cleanup(func() { doReq(t, h, http.MethodDelete, "/api/quizzes/"+quiz.ID, "u_viewer", nil) })
+	picture(own, quiz.ID, "u_viewer")
+	expectStatus(t, doReq(t, h, http.MethodPost, "/api/quizzes/"+quiz.ID+"/check", "u_viewer", map[string]any{
+		"questionId": "q1", "answers": map[string]any{"draw-a": drawingDone(t)}}), http.StatusOK, "check")
+	var drawing string
+	if err := st.Pool().QueryRow(ctx, `SELECT d.id FROM drawings d JOIN attempts t ON t.id=d.attempt_id WHERE t.material_id=$1`, quiz.ID).Scan(&drawing); err != nil {
+		t.Fatal(err)
+	}
+	read := doReq(t, h, http.MethodGet, "/api/drawings/"+drawing, "u_viewer", nil)
+	expectStatus(t, read, http.StatusOK, "read")
+	var body struct{ Pictures []struct{ SourceID string } }
+	_ = json.Unmarshal(read.Body.Bytes(), &body)
+	if len(body.Pictures) != 1 || body.Pictures[0].SourceID != "mine" {
+		t.Fatalf("the drawing's pictures = %s", read.Body.String())
+	}
+}

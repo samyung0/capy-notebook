@@ -1537,6 +1537,47 @@ func TestFilmFileIDs(t *testing.T) {
 	}
 }
 
+// A clone that drops a film drops the question whose part held nothing else,
+// as it does for an image, and keeps the rest; a quiz left with none is an
+// empty quiz. An unstorable copy failed the whole workspace's clone.
+func TestRewriteFilmFileIDsDropsAnEmptiedQuestion(t *testing.T) {
+	question := func(id, stem, blocks string) string {
+		return `{"id":"` + id + `","stem":[` + stem + `],"layout":"paper","labels":"letters",
+			"groups":[{"id":"` + id + `g","blocks":[{"type":"film","fileId":"f_gone"}]}],
+			"parts":[{"id":"` + id + `:part:1","group":"` + id + `g","blocks":[` + blocks + `],
+			"answer":{"type":"boolean","correct":true},"marks":1,"solution":[]}]}`
+	}
+	const film, text = `{"type":"film","fileId":"f_gone"}`, `{"type":"text","text":"True?"}`
+	left := func(questions ...string) []string {
+		t.Helper()
+		raw, err := QuizDocument(json.RawMessage("["+strings.Join(questions, ",")+"]"), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		copied, err := RewriteFilmFileIDs(raw, map[string]string{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		doc, err := Parse(copied)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids := []string{}
+		for _, child := range children(doc.Value[0]) {
+			if q, ok := child["question"].(map[string]any); ok {
+				ids = append(ids, q["id"].(string))
+			}
+		}
+		return ids
+	}
+	if got := left(question("q1", "", film), question("q2", film, text), question("q3", text, text+","+film)); !slices.Equal(got, []string{"q2", "q3"}) {
+		t.Fatalf("questions kept = %v", got)
+	}
+	if got := left(question("q1", text, film)); len(got) != 0 {
+		t.Fatalf("a quiz of one emptied question keeps %v", got)
+	}
+}
+
 // A note of nothing but empty text is blank; one block that keeps its content
 // in fields (a table view, an equation, an uncaptioned diagram) is not, though
 // it holds no text (the MCP tester's table-view-only note, 2026-12-06).

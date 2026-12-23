@@ -110,7 +110,8 @@ embedded rows) through `store.materialFilmCopiesTx`, each distinct film once:
   past the cloner's per-file cap refuses the clone with the upload's error.
 - Otherwise (hidden from the cloner, in a workspace they can't read, trashed,
   not ready) it is dropped, as a workspace clone drops it, before the copy is
-  measured.
+  measured. In both clones a quiz question whose part held nothing else goes
+  with it, as it does for an image (`RewriteFilmFileIDs`).
 
 Every cloned file records the files it descends from, nearest last, at most
 the nearest 32 ("Cap lineage at 32"; `files.copied_from`, migration 0227), so
