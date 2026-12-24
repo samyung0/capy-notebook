@@ -768,7 +768,7 @@ components:
         draft:
           type: boolean
         droppedAssets:
-          description: Films over the caller's per-file plan cap that the copy left out
+          description: Films, pictures and clips over the caller's plan cap for one that the copy left out
           items:
             $ref: "#/components/schemas/DroppedAsset"
           type: array
@@ -1892,7 +1892,7 @@ components:
         description:
           type: string
         droppedAssets:
-          description: "Images and films the copies left out, by the bank question copied: not ready, no longer there, or a film over the caller's per-file plan cap"
+          description: "Images and films the copies left out, by the bank question copied: not ready, no longer there, or over the caller's plan cap for one"
           items:
             $ref: "#/components/schemas/DroppedAsset"
           type: array
@@ -3065,7 +3065,7 @@ components:
           readOnly: true
           type: string
         droppedAssets:
-          description: "Images and films the copies left out, by the bank question copied: not ready, no longer there, or a film over the caller's per-file plan cap"
+          description: "Images and films the copies left out, by the bank question copied: not ready, no longer there, or over the caller's plan cap for one"
           items:
             $ref: "#/components/schemas/DroppedAsset"
           type: array
@@ -5619,7 +5619,7 @@ components:
           format: date-time
           type: string
         droppedAssets:
-          description: "Images and films (by file id) the question named that were left out: the caller cannot read them, they are not ready, a cover, an image over the caller's plan cap, or neither"
+          description: "Images and films (by file id) the question named that were left out: the caller cannot read them, they are not ready, a cover, over the caller's plan cap for one, or neither"
           items:
             $ref: "#/components/schemas/DroppedAsset"
           type: array
@@ -6663,7 +6663,7 @@ components:
         description:
           type: string
         droppedAssets:
-          description: Films over the caller's per-file plan cap that the copy left out, and the images and films of each quiz question left out whole (number); empty for a material that is no copy
+          description: Films, pictures and clips over the caller's plan cap for one that the copy left out, and the images and films of each quiz question left out whole (number); empty for a material that is no copy
           items:
             $ref: "#/components/schemas/DroppedAsset"
           type: array

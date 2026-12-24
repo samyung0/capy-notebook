@@ -30,7 +30,7 @@ type materialCopyOutput struct {
 
 type MaterialCopy struct {
 	apimodel.Material
-	DroppedAssets []store.DroppedAsset `json:"droppedAssets" nullable:"false" doc:"Films over the caller's per-file plan cap that the copy left out, and the images and films of each quiz question left out whole (number); empty for a material that is no copy"`
+	DroppedAssets []store.DroppedAsset `json:"droppedAssets" nullable:"false" doc:"Films, pictures and clips over the caller's plan cap for one that the copy left out, and the images and films of each quiz question left out whole (number); empty for a material that is no copy"`
 }
 
 type materialUpdateOutput struct {

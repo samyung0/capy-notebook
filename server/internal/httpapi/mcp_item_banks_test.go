@@ -770,7 +770,7 @@ func TestMCPItemBankCopy(t *testing.T) {
 		}
 	}
 	if text, isErr := callMCPTool(t, s, "copy_bank_questions", map[string]any{"bank_id": source.ID, "question_ids": []string{texted}, "target_bank_id": target.ID, "move": true}, nil); !isErr ||
-		!strings.Contains(text, `the film "wave.cmv" is over`) {
+		!strings.Contains(text, `"wave.cmv" is over`) {
 		t.Fatalf("a move losing a film = %s", text)
 	}
 

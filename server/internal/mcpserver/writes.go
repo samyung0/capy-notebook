@@ -638,7 +638,7 @@ type copiedItem struct {
 	WorkspaceID string `json:"workspace_id,omitempty" jsonschema:"Absent outside workspaces"`
 	TopicID     string `json:"topic_id,omitempty"`
 	// Epo 2026-12-23 ("One rule everywhere").
-	ImagesDropped []imageDropped `json:"images_dropped,omitempty" jsonschema:"What a note's, quiz's or set's copy left out: films over the user's plan's file size, and each quiz question whose part held only an image or film that could not be copied"`
+	ImagesDropped []imageDropped `json:"images_dropped,omitempty" jsonschema:"What a note's, quiz's or set's copy left out: films, images and clips over the user's plan's size for one, and each quiz question whose part held only an image or film that could not be copied"`
 }
 
 // copyItem runs POST /api/files/{id}/clone or /api/materials/{id}/clone

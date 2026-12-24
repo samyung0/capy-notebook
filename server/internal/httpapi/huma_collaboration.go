@@ -242,7 +242,8 @@ func (a *api) adoptMaterialChildren(ctx context.Context, in *materialChildrenInp
 		for i, block := range blocks {
 			out.Body.Materials = append(out.Body.Materials, adoptedMaterialChild{SourceID: block.SourceID, ID: adopted[i]})
 		}
-	} // Last: a film copy is a file of its own, left behind should a step after
+	}
+	// Last: a film copy is a file of its own, left behind should a step after
 	// it fail.
 	if len(in.Body.FilmIDs) > 0 {
 		adopted, paste, err := a.s.AdoptFilms(ctx, actor, workspaceID, in.ID, in.Body.FilmIDs, limits)

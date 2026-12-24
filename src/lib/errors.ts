@@ -116,16 +116,16 @@ export function isNonDisclosing(error: unknown): boolean {
   );
 }
 
-/** A bank question refused for a film over the caller's file limit (Epo
- * 2026-12-23); the refusal names the film. */
-function filmTooLargeCopy({ body, code }: ApiError): ErrorDescription | null {
+/** A bank question refused for a film, picture or clip over the caller's limit
+ * for one (Epo 2026-12-23); the refusal names it. */
+function namedTooLargeCopy({ body, code }: ApiError): ErrorDescription | null {
   if (code !== 'file_too_large' || !body?.name) return null;
   return {
-    description: m.error_film_too_large_body({
+    description: m.error_named_file_too_large_body({
       mb: Math.round(Number(body.maxBytes) / 1024 / 1024),
       name: String(body.name),
     }),
-    title: m.error_film_too_large_title(),
+    title: m.error_named_file_too_large_title(),
   };
 }
 
@@ -441,7 +441,7 @@ export function describeError(error: unknown): ErrorDescription {
   const kind = errorKind(error);
   const coded =
     kind !== 'offline' && isApiError(error) && error.code
-      ? (filmTooLargeCopy(error) ??
+      ? (namedTooLargeCopy(error) ??
         questionsEmptiedCopy(error) ??
         codeCopy(error.code))
       : null;

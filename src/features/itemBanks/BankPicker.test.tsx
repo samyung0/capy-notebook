@@ -1,3 +1,4 @@
+import { QueryClient, useMutation } from '@tanstack/react-query';
 import { parseHTML } from 'linkedom';
 import { expect, it, vi } from 'vitest';
 import type {
@@ -53,7 +54,7 @@ const copy = vi.hoisted(() => vi.fn());
 // Next's check: what it answers would be left out.
 const dropped = vi.hoisted((): { now: DroppedAsset[] } => ({ now: [] }));
 const check = vi.hoisted(() =>
-  vi.fn((_body, { onSuccess }) => onSuccess({ droppedAssets: dropped.now }))
+  vi.fn(() => Promise.resolve({ droppedAssets: dropped.now }))
 );
 const toast = vi.hoisted(() => vi.fn());
 vi.mock('@/components/ui/userToast', () => ({ userToast: toast }));
@@ -82,8 +83,10 @@ const bank = (
   shares: [],
   updatedAt: '2026-12-01T10:00:00Z',
 });
+// The check is a mutation of its own, so leaving before it answers is real.
+const client = new QueryClient();
 vi.mock('@/api/itemBanks', () => ({
-  useCheckBankQuiz: () => ({ isPending: false, mutate: check }),
+  useCheckBankQuiz: () => useMutation({ mutationFn: check }, client),
   useItemBankQuestions: () => ({
     data: {
       pageParams: [''],
@@ -173,7 +176,7 @@ const form = { kind: 'marked', title: 'Cells check' } as AssignmentFormReq;
 // sends it.
 function Harness() {
   const send = (source: GradedSource) => void source.send(form);
-  const { body, leftOutDialog, next, note } = useBankPicker({
+  const { body, leftOutDialog, next, note, stopCheck } = useBankPicker({
     active: true,
     graded: true,
     label: m.action_continue(),
@@ -188,6 +191,9 @@ function Harness() {
       <button onClick={() => next(send)} type="button">
         {m.action_next()}
       </button>
+      <button onClick={stopCheck} type="button">
+        {m.action_back()}
+      </button>
       {leftOutDialog(send)}
     </>
   );
@@ -196,6 +202,12 @@ function Harness() {
 const click = (element: Element | null | undefined) =>
   act(async () => {
     element?.dispatchEvent(new window.Event('click', { bubbles: true }));
+  });
+/** Waits for what the check's answer brings. */
+const answered = (seen: () => void) =>
+  vi.waitFor(async () => {
+    await act(async () => {});
+    seen();
   });
 const byText = (selector: string, text: string) =>
   [...document.querySelectorAll(selector)].find((element) =>
@@ -308,20 +320,50 @@ it('names the picked questions that cannot be copied on Next', async () => {
   await act(async () => root.render(<Harness />));
   await click(byText('button', m.bank_select_all({ count: 2 })));
   await click(byText('button', m.action_next()));
-  expect(create).not.toHaveBeenCalled();
-  expect(document.querySelector('[data-confirm]')?.textContent).toBe(
-    [
-      m.bank_question_cannot_copy({ numbers: '2' }),
-      m.bank_question_film_gone({ numbers: '2' }),
-      m.bank_continue_without_one(),
-    ].join('')
+  await answered(() =>
+    expect(document.querySelector('[data-confirm]')?.textContent).toBe(
+      [
+        m.bank_question_cannot_copy({ numbers: '2' }),
+        m.bank_question_film_gone({ numbers: '2' }),
+        m.bank_continue_without_one(),
+      ].join('')
+    )
   );
+  expect(create).not.toHaveBeenCalled();
   await click(byText('button', m.bank_continue_without_one()));
   expect(create).toHaveBeenCalledWith(
     expect.objectContaining({ questionIds: ['bq1'] })
   );
   expect(note()).toContain(m.question_ui_one_question());
   dropped.now = [];
+  await act(async () => root.unmount());
+});
+
+// Back while Next checks leaves the picker, on a phone the only way out, and
+// the answer then goes nowhere.
+it('drops the check when left before it answers', async () => {
+  let answer = (_: { droppedAssets: DroppedAsset[] }) => {};
+  check.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        answer = resolve;
+      })
+  );
+  create.mockClear();
+  const root = createRoot(document.getElementById('root') as never);
+  await act(async () => root.render(<Harness />));
+  await click(byText('button', m.bank_select_all({ count: 2 })));
+  await click(byText('button', m.action_next()));
+  await answered(() =>
+    expect(document.querySelector('[inert]')).not.toBeNull()
+  );
+  await click(byText('button', m.action_back()));
+  await answered(() => expect(document.querySelector('[inert]')).toBeNull());
+  await act(async () => {
+    answer({ droppedAssets: [] });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+  expect(create).not.toHaveBeenCalled();
   await act(async () => root.unmount());
 });
 

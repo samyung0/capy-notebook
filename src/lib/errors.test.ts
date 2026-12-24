@@ -38,9 +38,9 @@ describe('frontend error normalization', () => {
     expect(errorCopy(error, 'fallback')).toBe(m.error_upload_incomplete());
   });
 
-  // A bank question's save or move with a film over the caller's file limit
-  // (Epo 2026-12-23); an upload's refusal names no film.
-  it('names the film over the file limit', () => {
+  // A bank question's save or move with a film or picture over the caller's
+  // limit (Epo 2026-12-23); an upload's refusal names none.
+  it('names the file over the limit', () => {
     const refused = (name?: string) =>
       new ApiError(400, 'Bad Request', undefined, {
         code: 'file_too_large',
@@ -48,11 +48,14 @@ describe('frontend error normalization', () => {
         name,
       });
     expect(describeError(refused('wave.cmv'))).toEqual({
-      description: m.error_film_too_large_body({ mb: 10, name: 'wave.cmv' }),
-      title: m.error_film_too_large_title(),
+      description: m.error_named_file_too_large_body({
+        mb: 10,
+        name: 'wave.cmv',
+      }),
+      title: m.error_named_file_too_large_title(),
     });
     expect(describeError(refused()).title).not.toBe(
-      m.error_film_too_large_title()
+      m.error_named_file_too_large_title()
     );
   });
 

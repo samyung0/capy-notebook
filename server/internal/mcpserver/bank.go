@@ -332,7 +332,7 @@ func fitBankQuestion(row map[string]any, room int) map[string]any {
 // imageDropped is an image or film a bank write or copy left out (§3.3, Epo
 // 2026-11-18: no silent deletes).
 type imageDropped struct {
-	QuestionID      string `json:"question_id,omitempty" jsonschema:"The question written, or for a copy the question copied; absent for a film outside questions"`
+	QuestionID      string `json:"question_id,omitempty" jsonschema:"The question written, or for a copy the question copied; absent for what copy_item left out while keeping its question, if any"`
 	AssetID         string `json:"asset_id" jsonschema:"The image's id, or a film's file id"`
 	LimitBytes      int64  `json:"limit_bytes,omitempty" jsonschema:"Set for one over the user's plan's size for its kind, which this is; absent for one that is gone, unfinished or not the user's to open"`
 	Name            string `json:"name,omitempty" jsonschema:"Its file name, with limit_bytes"`

@@ -19,7 +19,7 @@ export interface AssignmentCopy {
   closedAt?: string;
   closedForGood: boolean;
   draft: boolean;
-  /** Films over the caller's per-file plan cap that the copy left out */
+  /** Films, pictures and clips over the caller's plan cap for one that the copy left out */
   droppedAssets: DroppedAsset[];
   dueAt?: string;
   files: AssignmentFile[];

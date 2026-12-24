@@ -726,10 +726,55 @@ func TestQuizCopiesNamePicturesTheyLose(t *testing.T) {
 	if err != nil || !slices.Equal(copied.Dropped, []DroppedAsset{{QuestionID: saved.ID, AssetID: own, LimitBytes: limit, Name: "map.png"}}) {
 		t.Fatalf("the quiz left out %+v, %v", copied.Dropped, err)
 	}
+	// A move, and a save or Add to bank of a part holding nothing else, refuse
+	// by name.
+	elsewhere, err := f.s.CreateItemBank(ctx, f.user, "Maps", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tooLarge *FileTooLargeError
+	if _, _, err := f.s.CopyItemBankQuestions(ctx, f.user, bank, elsewhere.ID, []string{saved.ID}, true); !errors.As(err, &tooLarge) ||
+		*tooLarge != (FileTooLargeError{LimitBytes: limit, Name: "map.png"}) {
+		t.Fatalf("the move = %v", err)
+	}
+	large := picture(t, f.s, source.ID, f.user, "image/png", int(limit)+1)
+	for what, save := range map[string]func(context.Context, string, string, map[string]any, []string) (ItemBankQuestion, error){
+		"save": f.s.CreateItemBankQuestion, "Add to bank": f.s.AddToItemBank} {
+		alone := bankQuestion(t, "q1", "")
+		alone["parts"].([]any)[0].(map[string]any)["blocks"] = []any{image(large)}
+		tooLarge = nil
+		if _, err := save(ctx, f.user, bank, alone, nil); !errors.As(err, &tooLarge) ||
+			*tooLarge != (FileTooLargeError{LimitBytes: limit, Name: "picture"}) {
+			t.Fatalf("the %s = %v", what, err)
+		}
+	}
+	// A move of a part that held a picture gone since, with a large one in its
+	// stem, gives both reasons (Epo 2026-12-23); a save blames neither.
+	gone := readyAsset(t, f.s, source.ID, f.user, "image")
+	both := bankQuestion(t, "q1", "", image(readyAsset(t, f.s, source.ID, f.user, "image")))
+	both["parts"].([]any)[0].(map[string]any)["blocks"] = []any{image(gone)}
+	kept, err := f.s.CreateItemBankQuestion(ctx, f.user, bank, both, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	held := questions.AssetIDs(kept.Question)
+	if _, err := f.s.pool.Exec(ctx, `UPDATE editor_assets SET size_bytes=$2 WHERE id=$1`, held[0], limit+1); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.DeleteEditorAsset(ctx, f.user, held[1]); err != nil {
+		t.Fatal(err)
+	}
+	var refused *EmptiedQuestionsError
+	if _, _, err := f.s.CopyItemBankQuestions(ctx, f.user, bank, elsewhere.ID, []string{kept.ID}, true); !errors.As(err, &refused) ||
+		len(refused.Dropped) != 2 || refused.Dropped[0].LimitBytes != limit || refused.Dropped[1].LimitBytes != 0 {
+		t.Fatalf("the move of both = %v", err)
+	}
+	if _, err := f.s.CreateItemBankQuestion(ctx, f.user, bank, kept.Question, nil); !errors.Is(err, ErrBankQuestionAssets) {
+		t.Fatalf("the save of both = %v", err)
+	}
 
 	// The same in a copy of a quiz: a graded quiz's, a clone's and its
 	// workspace's.
-	large := picture(t, f.s, source.ID, f.user, "image/png", int(limit)+1)
 	pictured := bankQuestion(t, "q1", "Label it", image(large))
 	raw, err := json.Marshal([]any{pictured})
 	if err != nil {

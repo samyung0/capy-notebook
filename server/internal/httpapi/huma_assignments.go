@@ -36,7 +36,7 @@ type assignmentCopyOutput struct {
 
 type AssignmentCopy struct {
 	store.Assignment
-	DroppedAssets []store.DroppedAsset `json:"droppedAssets" nullable:"false" doc:"Films over the caller's per-file plan cap that the copy left out"`
+	DroppedAssets []store.DroppedAsset `json:"droppedAssets" nullable:"false" doc:"Films, pictures and clips over the caller's plan cap for one that the copy left out"`
 }
 type assignmentIDInput struct {
 	ID string `path:"id"`

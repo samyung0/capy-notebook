@@ -77,7 +77,7 @@ type FileTooLargeError struct {
 	LimitBytes int64
 	Text       bool
 	// Name is the file's, when the request named another item (a question's
-	// film).
+	// film, picture or clip).
 	Name string
 }
 

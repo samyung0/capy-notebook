@@ -192,8 +192,9 @@ the payer's account, releases one, and the payer deletes one from their Files
 page as they do an image (Epo 2026-12-23). A film picked again into the same
 question, and a quiz that already has the film in its workspace, charge
 nothing. A copy leaves out a film past the copier's per-file cap, and a picture
-or clip past its own, and names it; a save or move refuses it (films.md). A
-move between banks is gated on what it adds to the mover's account once its
+or clip past its own, and names it. A move refuses any of them by name; a save
+refuses a film, and a picture or clip only where a part held nothing else
+(films.md). A move between banks is gated on what it adds to the mover's account once its
 source questions are gone (`gateStorageGrowthTx`, Epo 2026-12-23).
 
 **Workspace icons** (2026-12-13). A saved workspace can reference another

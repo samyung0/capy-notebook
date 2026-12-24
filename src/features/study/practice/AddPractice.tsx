@@ -192,6 +192,12 @@ export function AddPracticeDialog({
       ? bank.ready && !bank.checking
       : tab === 'create' || !!source;
 
+  // Back while Next checks a bank's picks drops the answer, so Settings never
+  // opens over the ways.
+  const back = () => {
+    bank.stopCheck();
+    setTab(null);
+  };
   // Back to the ways sits beside the action from sm, as on Extract's step;
   // phones have the header's arrow.
   const footer = (note: ReactNode, action: ReactNode) => (
@@ -202,12 +208,7 @@ export function AddPracticeDialog({
         </p>
       )}
       <span className="contents max-sm:hidden">
-        <Button
-          onClick={() => setTab(null)}
-          size="md"
-          type="button"
-          variant="outline"
-        >
+        <Button onClick={back} size="md" type="button" variant="outline">
           {m.action_back()}
         </Button>
       </span>
@@ -346,7 +347,7 @@ export function AddPracticeDialog({
         graded={graded && { onNext: graded.onNext }}
         onDone={made}
         tabs={{
-          onBack: tab ? () => setTab(null) : undefined,
+          onBack: tab ? back : undefined,
           other,
           settings: graded?.settings,
           // A way's step is under its name; the cards and Settings under the

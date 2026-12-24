@@ -114,7 +114,11 @@ export function useBankPicker({
   // New graded quiz's Next: the picks go on to its Settings, which sends them,
   // once each can be copied into the workspace; else a dialog names those that
   // can't and why, and goes on without them (Epo 2026-12-23, "On Continue").
-  const { isPending: checking, mutate: check } = useCheckBankQuiz();
+  const {
+    isPending: checking,
+    mutate: check,
+    reset: stopCheck,
+  } = useCheckBankQuiz();
   const [dropped, setDropped] = useState<DroppedAsset[]>([]);
   const leftOut = questionsLeftOut(dropped);
   const source = (picks: Picked): GradedSource => {
@@ -186,6 +190,7 @@ export function useBankPicker({
     next,
     note,
     ready,
+    stopCheck,
   };
 }
 

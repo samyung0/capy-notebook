@@ -1337,11 +1337,20 @@ func (s *Store) writeBankQuestionTx(ctx context.Context, tx pgx.Tx, actorID, id 
 	}
 	if !questions.RewriteAssetIDs(question, idMap) {
 		if from.from == "" {
+			// The cap is the reason only when nothing else was lost.
+			if len(dropped) > 0 && !slices.ContainsFunc(dropped, func(lost DroppedAsset) bool { return lost.LimitBytes == 0 }) {
+				return ItemBankQuestion{}, &FileTooLargeError{LimitBytes: dropped[0].LimitBytes, Name: dropped[0].Name}
+			}
 			return ItemBankQuestion{}, ErrBankQuestionAssets
 		}
 		// Refused with what its films lose too.
 		_, _, err := s.adoptBankFilmsTx(ctx, tx, actorID, id, question, from, dropped, false)
 		return ItemBankQuestion{}, err
+	}
+	for _, lost := range dropped {
+		if from.strict && lost.LimitBytes > 0 {
+			return ItemBankQuestion{}, &FileTooLargeError{LimitBytes: lost.LimitBytes, Name: lost.Name}
+		}
 	}
 	// The pictures on its canvases, its own now, fit a board (P8).
 	if err := checkCanvasPicturesTx(ctx, tx, questions.QuestionPictures(question), func(asset EditorAsset) bool {
@@ -1406,7 +1415,8 @@ type bankAssetSource struct {
 // may read (the resolve rule, or from's own), ready and under the caller's
 // plan cap becomes a new ready row sharing the stored object, charged to the
 // caller after the storage gate. Anything else, another's upload no save took
-// included, maps to nothing, or refuses a strict write.
+// included, maps to nothing, or refuses a strict write; over names those past
+// the cap, for the caller to refuse a strict write with every reason.
 func (s *Store) adoptBankAssetsTx(ctx context.Context, tx pgx.Tx, actorID, questionID string, ids []string, from bankAssetSource) (idMap map[string]string, over map[string]DroppedAsset, err error) {
 	idMap, over = map[string]string{}, map[string]DroppedAsset{}
 	if len(ids) == 0 {
@@ -1459,7 +1469,7 @@ func (s *Store) adoptBankAssetsTx(ctx context.Context, tx pgx.Tx, actorID, quest
 			ok, over[asset.ID] = false, DroppedAsset{LimitBytes: limit, Name: asset.Name}
 		}
 		if !ok {
-			if from.strict {
+			if _, large := over[asset.ID]; from.strict && !large {
 				return nil, nil, ErrBankQuestionAssets
 			}
 			continue

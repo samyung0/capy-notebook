@@ -203,7 +203,8 @@ film, in no workspace, charged to whoever added it.
   is left out of a bank copy, a duplicate, a quiz's copies and Add to bank
   (`POST …/questions?copied=true`), the rest copied, and named in a toast
   ([copies](#copies-and-pastes)). A save and a move refuse instead
-  (`file_too_large` with the film's `name`).
+  (`file_too_large` with the film's `name`), as a move does a picture or clip
+  past its own cap, and a save one a part held alone.
 - A copied question that would be left with an empty part, a film or picture
   it held alone too large or gone, is left out whole (Epo 2026-12-23): its
   `droppedAssets` carry `number`, the one its card shows, and every film and

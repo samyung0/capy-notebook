@@ -32,7 +32,7 @@ export interface MaterialCopy {
   cover?: Cover;
   createdAt: string;
   description?: string;
-  /** Films over the caller's per-file plan cap that the copy left out, and the images and films of each quiz question left out whole (number); empty for a material that is no copy */
+  /** Films, pictures and clips over the caller's plan cap for one that the copy left out, and the images and films of each quiz question left out whole (number); empty for a material that is no copy */
   droppedAssets: DroppedAsset[];
   embedCredits?: MaterialCopyEmbedCredits;
   hidden?: boolean;

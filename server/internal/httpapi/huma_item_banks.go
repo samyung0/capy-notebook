@@ -177,7 +177,7 @@ type updateItemBankQuestionInput struct {
 // write left out.
 type ItemBankQuestionWrite struct {
 	store.ItemBankQuestion
-	DroppedAssets []store.DroppedAsset `json:"droppedAssets" nullable:"false" doc:"Images and films (by file id) the question named that were left out: the caller cannot read them, they are not ready, a cover, an image over the caller's plan cap, or neither"`
+	DroppedAssets []store.DroppedAsset `json:"droppedAssets" nullable:"false" doc:"Images and films (by file id) the question named that were left out: the caller cannot read them, they are not ready, a cover, over the caller's plan cap for one, or neither"`
 }
 
 type itemBankQuestionOutput struct {
@@ -199,7 +199,7 @@ type BankQuizReq struct {
 type BankQuizMade struct {
 	apimodel.Material
 	QuestionIDs   []string             `json:"questionIds" nullable:"false" doc:"The new quiz's question ids, in the order of questionIds, without a question left out (droppedAssets)"`
-	DroppedAssets []store.DroppedAsset `json:"droppedAssets" nullable:"false" doc:"Images and films the copies left out, by the bank question copied: not ready, no longer there, or a film over the caller's per-file plan cap"`
+	DroppedAssets []store.DroppedAsset `json:"droppedAssets" nullable:"false" doc:"Images and films the copies left out, by the bank question copied: not ready, no longer there, or over the caller's plan cap for one"`
 }
 
 type bankQuizOutput struct {
@@ -246,7 +246,7 @@ type copyBankQuestionsInput struct {
 type copyBankQuestionsOutput struct {
 	Body struct {
 		Questions     []map[string]any     `json:"questions" nullable:"false" doc:"The copies in the shared question format, in the order asked: for the editor to insert through the quiz's live rooms, or with insert as added"`
-		DroppedAssets []store.DroppedAsset `json:"droppedAssets" nullable:"false" doc:"Images and films the copies left out, by the bank question copied: not ready, no longer there, or a film over the caller's per-file plan cap"`
+		DroppedAssets []store.DroppedAsset `json:"droppedAssets" nullable:"false" doc:"Images and films the copies left out, by the bank question copied: not ready, no longer there, or over the caller's plan cap for one"`
 	}
 }
 
