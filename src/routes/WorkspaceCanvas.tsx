@@ -13,6 +13,7 @@ import {
 import { CanvasMaterialCards } from '@/features/canvas/CanvasMaterialCards';
 import { useCanvasBoard } from '@/features/canvas/useCanvasBoard';
 import {
+  linkFilm,
   linkMaterial,
   useCanvasFilms,
   useCanvasLinks,
@@ -146,10 +147,18 @@ function CanvasBoard({
   const { mutateAsync: createMaterial } = useCreateMaterial(workspaceId);
   const films = useCanvasFilms(workspaceId);
   const linked = useMemo(
-    () =>
-      materials &&
-      films && [...materials.flatMap((item) => linkMaterial(item)), ...films],
-    [materials, films]
+    () => ({
+      films: films?.map((file) =>
+        linkFilm(
+          file,
+          file.workspaceId && file.workspaceId !== workspaceId
+            ? { name: file.workspaceName ?? '' }
+            : undefined
+        )
+      ),
+      materials: materials?.flatMap((item) => linkMaterial(item)),
+    }),
+    [materials, films, workspaceId]
   );
   // Its quiz, flashcard and film cards (Epo 2026-11-09, 2026-11-27).
   const {
@@ -157,6 +166,7 @@ function CanvasBoard({
     materials: listed,
     onBoard,
   } = useCanvasLinks({
+    canvasId: id,
     // The New tile: an unfiled quiz or set, named as the Create page names
     // one ("Biology 101 quiz 2"), past one just made too.
     create: async (kind) => {
@@ -170,7 +180,7 @@ function CanvasBoard({
       });
       return { id: made.id, title: made.title };
     },
-    materials: linked,
+    ...linked,
     open: (id, kind) => (kind === 'film' ? onOpenFile(id) : onOpenMaterial(id)),
     readAt,
     workspaceId,
@@ -196,7 +206,7 @@ function CanvasBoard({
       >
         {/* Reopening the canvas tries again. */}
         <CanvasBoardPanel onRetry={onRetry} state={state} />
-        <CanvasMaterialCards link={link} materials={listed} />
+        <CanvasMaterialCards canvasId={id} link={link} materials={listed} />
         <BoardPresenceMarks presence={state.presence} />
         {planeEditor}
         {statisticsEditor}

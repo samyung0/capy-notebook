@@ -10,7 +10,7 @@ import {
   updateMaterialBodyTitleMax,
 } from '@/api/gen/validatorLimits';
 import {
-  filmQuizzesQuery,
+  filmsShownInQuery,
   useDeleteFile,
   useDeleteMaterial,
   useMoveFile,
@@ -184,13 +184,14 @@ export function ContentActions({
     (content.kind === 'quiz' || content.kind === 'flashcards');
   const moveTo = canMoveTo && content?.type === 'file';
   const queryClient = useQueryClient();
-  // Deleting a film first asks which published graded quizzes show it (Epo
-  // 2026-12-23, "Warn before deleting").
-  const film =
-    content?.type === 'file' && content.kind === 'film' && !!workspaceId;
-  const shownIn = filmQuizzesQuery(content ? [content.id] : []);
-  const { data: quizTitles, error: quizzesError } = useQuery({
-    ...shownIn,
+  // Deleting a film first asks where it is shown (Epo 2026-12-24, "warn for
+  // any item").
+  const film = content?.type === 'file' && content.kind === 'film';
+  const shownInQuery = filmsShownInQuery({
+    fileIds: content ? [content.id] : [],
+  });
+  const { data: shownIn, error: shownInError } = useQuery({
+    ...shownInQuery,
     enabled: film && confirmOpen,
   });
   // Deleted, it keeps only what needs no server: Properties and the page's
@@ -333,12 +334,12 @@ export function ContentActions({
     }
   };
 
-  // The menu's second click deletes a film no graded quiz shows; for another
-  // the dialog opens with its warning.
+  // The menu's second click deletes a film shown nowhere; for another the
+  // dialog opens with its warning.
   const deleteFilm = async () => {
     try {
-      const titles = await queryClient.fetchQuery(shownIn);
-      if (titles.length === 0) return await deleteContent();
+      const uses = await queryClient.fetchQuery(shownInQuery);
+      if (!filmWarning(uses)) return await deleteContent();
       setDeleteError(null);
       setConfirmOpen(true);
     } catch (error) {
@@ -408,7 +409,6 @@ export function ContentActions({
           {moveToOpen && (
             <MoveFileDialog
               file={{
-                film,
                 id: content.id,
                 name: content.name,
                 topicId: content.topicId,
@@ -452,10 +452,10 @@ export function ContentActions({
 
           {(!confirmInMenu || film) && (
             <TrashConfirmDialog
-              disabled={film && quizTitles === undefined}
+              disabled={film && shownIn === undefined}
               error={
                 deleteError ??
-                (quizzesError ? trashErrorMessage(quizzesError) : null)
+                (shownInError ? trashErrorMessage(shownInError) : null)
               }
               isSubmitting={deletingFile}
               name={content.name}
@@ -464,7 +464,7 @@ export function ContentActions({
               }}
               onConfirm={() => void deleteContent()}
               open={confirmOpen}
-              warning={filmWarning(quizTitles)}
+              warning={filmWarning(shownIn)}
             />
           )}
 

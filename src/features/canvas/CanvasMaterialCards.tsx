@@ -13,6 +13,7 @@ import type { MaterialListItem, MaterialPreview } from '@/api/types';
 import { ThumbnailPanel } from '@/components/app/ThumbnailPanel';
 import { useNearScreen } from '@/features/collaboration/useNearScreen';
 import { FilmEmbed } from '@/features/films/FilmEmbed';
+import { ItemFilms } from '@/features/films/ItemFilms';
 import { EmbedLoading } from '@/features/materials/embeds/EmbedView';
 import { materialIconName } from '@/lib/fileIcons';
 import { type OpenLink, OpenLinkContext, scopedOpenLink } from '@/lib/openLink';
@@ -45,9 +46,11 @@ type Listed = Pick<MaterialListItem, 'id' | 'preview'>;
  * (`setCardEditable`). It opens the material in the page's dialog, never in the
  * card, which is too small to edit in (Epo 2026-12-07). */
 export function CanvasMaterialCards({
+  canvasId,
   link,
   materials,
 }: {
+  canvasId: string;
   /** The page's URL for what fills the screen: a card's drawing answer is
    * named there under the card's id. */
   link?: OpenLink;
@@ -71,7 +74,9 @@ export function CanvasMaterialCards({
   );
   if (!cards.length) return null;
   return (
-    <PlacedCards cards={cards} link={link ?? null} materials={materials} />
+    <ItemFilms materialId={canvasId}>
+      <PlacedCards cards={cards} link={link ?? null} materials={materials} />
+    </ItemFilms>
   );
 }
 
@@ -96,11 +101,9 @@ function PlacedCards({
         createPortal(
           <OpenLinkContext.Provider value={scopedOpenLink(link, id)}>
             {kind === 'film' ? (
-              // The film itself, view-only (Epo 2026-11-27); a gone one's
-              // card says so in its own chrome.
-              listed?.has(materialId) !== false && (
-                <FilmEmbed contain fileId={materialId} />
-              )
+              // The film itself, view-only (Epo 2026-11-27), through the
+              // canvas for a reader who can't open its file.
+              <FilmEmbed contain fileId={materialId} />
             ) : (
               <CanvasMaterial
                 blockId={id}
@@ -162,13 +165,16 @@ function CanvasMaterial({
         ) : near ? (
           <Suspense fallback={<EmbedLoading />}>
             {/* The workspace's own quiz or set, not a note's copy: there is no
-                owner to wait for, so no ownerId. */}
-            <AppEmbed
-              fill
-              live={false}
-              materialId={materialId}
-              refKind={kind}
-            />
+                owner to wait for, so no ownerId. Its films are its own, not the
+                canvas's. */}
+            <ItemFilms materialId={materialId}>
+              <AppEmbed
+                fill
+                live={false}
+                materialId={materialId}
+                refKind={kind}
+              />
+            </ItemFilms>
           </Suspense>
         ) : (
           <ThumbnailPanel icon={materialIconName(kind)} preview={preview} />

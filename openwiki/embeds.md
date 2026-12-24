@@ -30,7 +30,7 @@ lists to cover are in the central todo list). Decisions: `human/frontend/plate-e
   A note's `film` (Epo 2026-11-27) is a top-level void naming a film file by
   `fileId` (required). Its closed fields allow an optional resize `width` and
   the boolean overrides `transparent` and `hideControls`. It is a live link
-  the reader's access decides. Agents use a `film` JSON fence with the file ID and optional display overrides. Quiz media uses `{type:"film",fileId}`
+  that plays for whoever can open the note. Agents use a `film` JSON fence with the file ID and optional display overrides. Quiz media uses `{type:"film",fileId}`
   ([films](films.md#in-notes-and-on-the-canvas)).
   Each face of a `flashcard` holds at most one fixed visual and no chart,
   plot or graph (Epo 2026-12-18): a picture (`image` on the front,
@@ -70,8 +70,8 @@ lists to cover are in the central todo list). Decisions: `human/frontend/plate-e
   an element in a material kind the catalog does not list for it. A canvas
   material's document is one `canvas_board` block (top level, not indexed,
   only in a `canvas`): `id` (the constant `board`), `version` and `images`
-  are required, its fields are closed, and its assets are
-  `images[].assetId`. It no longer has `boardAssetId` (Epo 2026-11-18: the
+  are required, its fields are closed, its assets are `images[].assetId`, and
+  `films[].fileId` its film cards' files (Epo 2026-12-24). It no longer has `boardAssetId` (Epo 2026-11-18: the
   board is the canvas's collaboration room, not an asset), and the room's
   projection is its only writer after `CreateCanvas`'s empty block
   (`version` 0, no images); a canvas's room admits by size, not by this

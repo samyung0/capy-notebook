@@ -91,7 +91,7 @@ fn documents() -> BTreeMap<&'static str, Vec<Value>> {
     ] }),
     ];
     let canvas = vec![json!({ "type": "canvas_board", "id": "canvas",
-        "version": 1, "images": [{ "assetId": "asset_2" }], "children": leaf() })];
+        "version": 1, "images": [{ "assetId": "asset_2" }], "films": [{ "fileId": "f_1" }], "children": leaf() })];
     BTreeMap::from([
         ("note", note),
         ("quiz", quiz),
@@ -707,7 +707,7 @@ fn admission_checks_placement_values_and_the_embed_count() {
     }
 
     // A canvas's block counts its board's version in whole numbers and lists
-    // its images by asset id.
+    // its images by asset id and its films by file id.
     let canvas = self::room(&docs["canvas"]);
     let board = |key: &'static str, value: Value| {
         let update = edit(&canvas, 13, |peer| {
@@ -725,6 +725,7 @@ fn admission_checks_placement_values_and_the_embed_count() {
         ("version", json!(1.5)),
         ("images", json!("asset_2")),
         ("images", json!([{ "assetId": 2 }])),
+        ("films", json!([{ "fileId": 2 }])),
     ] {
         assert!(
             refused_as(board(key, value.clone()), limits::BAD_VALUE),
@@ -734,6 +735,7 @@ fn admission_checks_placement_values_and_the_embed_count() {
     for (key, value) in [
         ("version", json!(2)),
         ("images", json!([{ "assetId": "asset_3" }])),
+        ("films", json!([{ "fileId": "f_2" }])),
     ] {
         assert!(
             board(key, value.clone()).is_ok(),

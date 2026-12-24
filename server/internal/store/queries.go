@@ -1624,7 +1624,7 @@ func (s *Store) createMaterialTx(ctx context.Context, tx pgx.Tx, mt Material) (s
 			return "", err
 		}
 	}
-	return mt.ID, nil
+	return mt.ID, linkContentFilmsTx(ctx, tx, mt.ID, creatorID, mt.Content)
 }
 
 // ErrEmptyMaterial means a draft carried no questions, cards or diagram, or a
@@ -2276,6 +2276,11 @@ func (s *Store) UpdateMaterial(ctx context.Context, id string, p MaterialPatch) 
 			return Material{}, err
 		}
 		if err := pruneMaterialAssetsTx(ctx, tx, id, kept); err != nil {
+			return Material{}, err
+		}
+		// Whoever saves need not have written what is in it: only what every
+		// editor manages is linked here.
+		if err := linkContentFilmsTx(ctx, tx, id, "", *p.Content); err != nil {
 			return Material{}, err
 		}
 	}

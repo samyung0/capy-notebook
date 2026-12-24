@@ -41,7 +41,7 @@ A card showing a quiz, flashcard set or film, which people open from the canvas:
 {"type": "material", "materialId": "<id>", "x": 0, "y": 0, "w": 440, "h": 500}
 ```
 
-- materialId is a quiz or flashcard set of its own (not one inside a note, nor a graded quiz's) or a film, from list_files. On a canvas in a workspace it is one of that workspace's; a canvas outside workspaces shows no films.
+- materialId is a quiz or flashcard set of its own (not one inside a note, nor a graded quiz's) or a film, from list_files. On a canvas in a workspace a quiz or set is one of that workspace's; a film is any the user uploaded or one in a workspace they own or edit (get_guide films).
 - Capy fills in kind (`"quiz"`, `"flashcards"` or `"film"`) and the title from the material. To show another, set materialId.
 - The editor makes a quiz 440 × 500, a set 400 × 340 and a film 480 × 308, and none smaller than 240 × 140.
 

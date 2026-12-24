@@ -1653,7 +1653,7 @@ func (s *Store) CopyQuizToGradedQuiz(ctx context.Context, in QuizCopy, now time.
 		return Assignment{}, MaterialCopied{}, err
 	}
 	plan, err := s.planFilms(ctx, s.pool, limits, filmTarget{workspaceID: in.WorkspaceID, ownerID: in.ActorID}, films,
-		s.itemFilmReads(ctx, s.pool, in.ActorID, Material{}))
+		s.takesFilm(ctx, s.pool, in.ActorID))
 	if err != nil {
 		return Assignment{}, MaterialCopied{}, err
 	}
@@ -1713,6 +1713,9 @@ func (s *Store) createQuizCopyTx(ctx context.Context, tx pgx.Tx, mt Material, pi
 		return "", "", nil, err
 	}
 	if thumbnails, err = s.copyQuizFilmsTx(ctx, tx, mt.CreatedBy, mt.WorkspaceID, mt.TopicID, mt.Hidden || mt.GradedQuiz != nil, picked); err != nil {
+		return "", "", nil, err
+	}
+	if err := linkFilmsTx(ctx, tx, mt.ID, mt.CreatedBy, slices.Collect(maps.Values(picked.filmLinks))); err != nil {
 		return "", "", nil, err
 	}
 	if len(lost) > 0 {

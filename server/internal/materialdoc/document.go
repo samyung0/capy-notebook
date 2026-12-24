@@ -119,11 +119,6 @@ func (c Card) ShowsPicture(assetID string) bool {
 	return (c.Image != nil && c.Image.AssetID == assetID) || (c.BackImage != nil && c.BackImage.AssetID == assetID)
 }
 
-// ShowsFilm holds when either face links the film file.
-func (c Card) ShowsFilm(fileID string) bool {
-	return (c.Film != nil && c.Film.FileID == fileID) || (c.BackFilm != nil && c.BackFilm.FileID == fileID)
-}
-
 // CardImage is a card face's picture. It names an editor asset of the set,
 // like a quiz image block.
 type CardImage struct {
@@ -255,6 +250,11 @@ func (p Projection) MaterialRefs() []MaterialRef {
 // EditorAssetIDs is EditorAssetIDs for the projection's value.
 func (p Projection) EditorAssetIDs() []string {
 	return editorAssetIDs(p.value)
+}
+
+// FilmFileIDs is FilmFileIDs for the projection's value.
+func (p Projection) FilmFileIDs() []string {
+	return filmFileIDs(p.value)
 }
 
 // CanvasPictureIDs is CanvasPictureIDs for the projection's value.
@@ -630,21 +630,6 @@ func RewriteMaterialRefIDs(raw string, ids map[string]string) (string, error) {
 	return Marshal(doc)
 }
 
-// NoteFilmFileIDs returns the files a note's top-level film blocks link.
-func NoteFilmFileIDs(raw string) ([]string, error) {
-	doc, err := Parse(raw)
-	if err != nil {
-		return nil, err
-	}
-	var ids []string
-	for _, node := range doc.Value {
-		if fileID, _ := node["fileId"].(string); node["type"] == FilmType {
-			ids = append(ids, fileID)
-		}
-	}
-	return ids, nil
-}
-
 // QuestionFilms passes each film of a question's content to visit (only
 // content: answers and drawing boards have no film links), keeping it linked
 // to the id visit answers and dropping it on "".
@@ -751,20 +736,34 @@ func eachFilm(nodes []map[string]any, link func(fileID string) string) ([]map[st
 }
 
 // FilmFileIDs lists, once each in document order, the film files a note, set
-// or quiz document links (eachFilm's places).
+// or quiz document links (eachFilm's places), or a canvas's block names.
 func FilmFileIDs(raw string) ([]string, error) {
 	doc, err := Parse(raw)
 	if err != nil {
 		return nil, err
 	}
+	return filmFileIDs(doc.Value), nil
+}
+
+func filmFileIDs(nodes []map[string]any) []string {
 	var ids []string
-	eachFilm(doc.Value, func(id string) string {
+	add := func(id string) string {
 		if id != "" && !slices.Contains(ids, id) {
 			ids = append(ids, id)
 		}
 		return id
-	})
-	return ids, nil
+	}
+	eachFilm(nodes, add)
+	for _, node := range nodes {
+		films, _ := node["films"].([]any)
+		for _, raw := range films {
+			if film, _ := raw.(map[string]any); node["type"] == CanvasBoardType {
+				id, _ := film["fileId"].(string)
+				add(id)
+			}
+		}
+	}
+	return ids
 }
 
 // RewriteFilmFileIDs points every linked film at its file's copy, for clones,

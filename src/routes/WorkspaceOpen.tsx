@@ -265,8 +265,10 @@ function missing(error: unknown): boolean {
  * message is acted on at once (`followMoves`): into the target workspace
  * when this user can read it, else the file closes here. Without it (an old
  * bookmark, a PDF, a tab that was closed), a fresh settled file read naming
- * another workspace opens the file there once that workspace reads, a
- * standalone file at `/files`; an unreadable file shows the usual panel. A
+ * another workspace opens the file there once that workspace reads, and at
+ * `/files` when it is standalone or its workspace is not theirs to enter (a
+ * class's attached file that moved, Epo 2026-12-24); an unreadable file
+ * shows the usual panel. A
  * file read is fresh once this page saw it within its staleness window, and
  * stays so however long the workspace read takes (L4); a row restored from
  * storage, a read in flight or one seen fresh on another page never moves
@@ -344,7 +346,7 @@ function useFollowOpenFile(workspaceId: string, fileId: string | null) {
   useEffect(() => {
     if (elsewhere === '') follow('');
     else if (elsewhere && target) follow(elsewhere);
-    else if (elsewhere && missing(targetError)) follow(null);
+    else if (elsewhere && missing(targetError)) follow('');
   }, [elsewhere, follow, target, targetError]);
 }
 

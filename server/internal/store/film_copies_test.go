@@ -75,6 +75,15 @@ func leaveFree(t *testing.T, s *Store, userID string, free int64) {
 	}
 }
 
+// filmReader is a new user who reads workspaceID as a viewer: they play the
+// films its items show and manage none.
+func filmReader(t *testing.T, s *Store, workspaceID, label string) string {
+	t.Helper()
+	reader := newBlobTestUser(t, s, label)
+	itemCloneMember(t, s, workspaceID, reader, "viewer")
+	return reader
+}
+
 // filmCopyRow is a film file's copy: where it sits, what it shares and whom
 // it descends from.
 type filmCopyRow struct {
@@ -110,14 +119,13 @@ func filmCopyLinks(t *testing.T, content string) []string {
 	return ids
 }
 
-// A single note clone (Epo 2026-12-22, "Files next to the copy") copies each
-// film it links once, as a file in the copy's chapter on the same stored
-// object, paid by the cloner and descended from the original; the copy links
-// it. A film hidden from the cloner, a viewer, plays in the note and so comes
-// too (Epo 2026-12-23, "Plays in the note"), still hidden; one from a
-// workspace they are not in is dropped. Into the film's own workspace the link
-// stays and nothing is copied; into No workspace the copies are the cloner's
-// own files, and a copy from there into No workspace again keeps those links.
+// A single note clone by someone who only plays its films (Epo 2026-12-22,
+// "Files next to the copy") copies each once, as a file in the copy's chapter
+// on the same stored object, paid by the cloner and descended from the
+// original; the copy links it. A hidden film and one of a workspace they are
+// not in play in the note and so come too; one the note never linked is
+// dropped. Its manager's clone links the same films, wherever it goes (Epo
+// 2026-12-24, "The same film, linked"), as the cloner's of their own copies.
 func TestNoteCloneCopiesItsFilms(t *testing.T) {
 	s := openMaterialTestStore(t)
 	ctx := context.Background()
@@ -183,16 +191,21 @@ func TestNoteCloneCopiesItsFilms(t *testing.T) {
 		t.Fatalf("the cloner's storage grew %d, want the films' 1010 and the note's %d", grew, noteBytes)
 	}
 
-	// The owner's copy into the films' own workspace keeps both links.
-	again, _, err := s.CloneMaterial(ctx, owner, note.ID, CloneTarget{WorkspaceID: source.ID, Name: "Again"})
-	if err != nil {
-		t.Fatal(err)
+	// The owner's copies link both films, in their workspace or none.
+	for _, target := range []CloneTarget{{WorkspaceID: source.ID, Name: "Again"}, {Name: "Loose"}} {
+		again, _, err := s.CloneMaterial(ctx, owner, note.ID, target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if links := filmCopyLinks(t, again.Content); !slices.Equal(links, []string{film, hidden}) {
+			t.Fatalf("their manager's copy links %v", links)
+		}
+		if _, err := s.MaterialFilm(ctx, again.ID, hidden); err != nil {
+			t.Fatalf("and does not play them: %v", err)
+		}
 	}
-	if links := filmCopyLinks(t, again.Content); !slices.Equal(links, []string{film, hidden}) {
-		t.Fatalf("same-workspace copy links %v", links)
-	}
-	if n := len(filmCopyRows(t, s, `workspace_id=$1`, source.ID)); n != 2 {
-		t.Fatalf("the source holds %d films, want its own 2", n)
+	if n := len(filmCopyRows(t, s, `user_id=$1`, owner)); n != 2 {
+		t.Fatalf("the owner holds %d films, want their own 2", n)
 	}
 
 	mine, _, err := s.CloneMaterial(ctx, cloner, note.ID, CloneTarget{Name: "Mine"})
@@ -219,15 +232,30 @@ func TestNoteCloneCopiesItsFilms(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	unread := filmCopyFilm(t, s, elsewhere.ID, owner, "away.cmv", 10, false)
 	away, err := s.CreateMaterial(ctx, Material{
 		CreatedBy: owner, WorkspaceID: source.ID, WorkspaceName: source.Name, Kind: "note", Title: "Away",
-		Content: filmCopyNote(t, filmCopyFilm(t, s, elsewhere.ID, owner, "away.cmv", 10, false)),
+		Content: filmCopyNote(t, unread),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if left, _, err := s.CloneMaterial(ctx, cloner, away.ID, CloneTarget{Name: "Left"}); err != nil || len(filmCopyLinks(t, left.Content)) != 0 {
-		t.Fatalf("a film the cloner can't open stays linked: %v, %v", filmCopyLinks(t, left.Content), err)
+	taken := func() int {
+		t.Helper()
+		left, _, err := s.CloneMaterial(ctx, cloner, away.ID, CloneTarget{Name: "Away"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(filmCopyLinks(t, left.Content))
+	}
+	if n := taken(); n != 1 {
+		t.Fatalf("a film the note plays them is left out: %d", n)
+	}
+	if _, err := s.pool.Exec(ctx, `UPDATE file_links SET opens=false WHERE material_id=$1`, away.ID); err != nil {
+		t.Fatal(err)
+	}
+	if n := taken(); n != 0 {
+		t.Fatalf("a film the cloner can't open stays: %d", n)
 	}
 }
 
@@ -251,26 +279,27 @@ func TestNoteCloneGatesFilmsAfterPictures(t *testing.T) {
 		WHERE id=$1`, note.ID, image); err != nil {
 		t.Fatal(err)
 	}
-	before := filmCopyUsed(t, f.s, f.user)
-	if _, copied, err := f.s.CloneMaterial(ctx, f.user, note.ID, CloneTarget{Name: "Copy"}); err != nil || copied.Files != 1 {
+	reader := filmReader(t, f.s, f.ws.ID, "clone-gate-reader")
+	before := filmCopyUsed(t, f.s, reader)
+	if _, copied, err := f.s.CloneMaterial(ctx, reader, note.ID, CloneTarget{Name: "Copy"}); err != nil || copied.Files != 1 {
 		t.Fatalf("clone = %+v, %v", copied, err)
 	}
-	needs := filmCopyUsed(t, f.s, f.user) - before
-	if _, err := f.s.pool.Exec(ctx, `DELETE FROM files WHERE workspace_id IS NULL AND user_id=$1`, f.user); err != nil {
+	needs := filmCopyUsed(t, f.s, reader) - before
+	if _, err := f.s.pool.Exec(ctx, `DELETE FROM files WHERE workspace_id IS NULL AND user_id=$1`, reader); err != nil {
 		t.Fatal(err)
 	}
-	leaveFree(t, f.s, f.user, needs-1)
+	leaveFree(t, f.s, reader, needs-1)
 	var quota *QuotaExceededError
-	if _, _, err := f.s.CloneMaterial(ctx, f.user, note.ID, CloneTarget{Name: "Over"}); !errors.As(err, &quota) {
+	if _, _, err := f.s.CloneMaterial(ctx, reader, note.ID, CloneTarget{Name: "Over"}); !errors.As(err, &quota) {
 		t.Fatalf("a clone one byte past the storage: %v", err)
 	}
-	leaveFree(t, f.s, f.user, needs)
-	if _, _, err := f.s.CloneMaterial(ctx, f.user, note.ID, CloneTarget{Name: "Fits"}); err != nil {
+	leaveFree(t, f.s, reader, needs)
+	if _, _, err := f.s.CloneMaterial(ctx, reader, note.ID, CloneTarget{Name: "Fits"}); err != nil {
 		t.Fatal(err)
 	}
 }
 
-// A set's card films and a quiz's question films follow a single clone too,
+// A set's card films and a quiz's question films follow a reader's clone too,
 // and a film past the cloner's per-file cap is left out and named (Epo
 // 2026-12-23, "One rule everywhere").
 func TestSetAndQuizClonesCopyFilms(t *testing.T) {
@@ -281,7 +310,8 @@ func TestSetAndQuizClonesCopyFilms(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	target, err := s.CreateWorkspace(ctx, owner, WorkspaceCreate{Name: "Target"})
+	reader := filmReader(t, s, source.ID, "u_film_kinds_reader")
+	target, err := s.CreateWorkspace(ctx, reader, WorkspaceCreate{Name: "Target"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -307,7 +337,7 @@ func TestSetAndQuizClonesCopyFilms(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		clone, _, err := s.CloneMaterial(ctx, owner, mt.ID, CloneTarget{WorkspaceID: target.ID, Name: "Copy"})
+		clone, _, err := s.CloneMaterial(ctx, reader, mt.ID, CloneTarget{WorkspaceID: target.ID, Name: "Copy"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -326,7 +356,7 @@ func TestSetAndQuizClonesCopyFilms(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	clone, copied, err := s.CloneMaterial(ctx, owner, note.ID, CloneTarget{WorkspaceID: target.ID, Name: "Big copy"})
+	clone, copied, err := s.CloneMaterial(ctx, reader, note.ID, CloneTarget{WorkspaceID: target.ID, Name: "Big copy"})
 	if err != nil || len(filmCopyLinks(t, clone.Content)) != 0 ||
 		!slices.Equal(copied.Dropped, []DroppedAsset{{AssetID: big, LimitBytes: limit, Name: "big.cmv"}}) {
 		t.Fatalf("clone of a note with an over-cap film left out %+v, %v", copied.Dropped, err)
@@ -344,7 +374,8 @@ func TestNoteCloneCopiesMoreFilmsThanAnUploadBatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	target, err := s.CreateWorkspace(ctx, owner, WorkspaceCreate{Name: "Target"})
+	reader := filmReader(t, s, source.ID, "u_film_batch_reader")
+	target, err := s.CreateWorkspace(ctx, reader, WorkspaceCreate{Name: "Target"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -359,7 +390,7 @@ func TestNoteCloneCopiesMoreFilmsThanAnUploadBatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	clone, _, err := s.CloneMaterial(ctx, owner, note.ID, CloneTarget{WorkspaceID: target.ID, Name: "Many copy"})
+	clone, _, err := s.CloneMaterial(ctx, reader, note.ID, CloneTarget{WorkspaceID: target.ID, Name: "Many copy"})
 	if err != nil {
 		t.Fatalf("clone of a note linking %d films: %v", len(films), err)
 	}
@@ -503,12 +534,13 @@ func TestNoteClonesLeaveOutAnEmbeddedQuestionEmptiedOfItsFilm(t *testing.T) {
 func TestCopiesLinkTheFilmAlreadyThere(t *testing.T) {
 	f := newStudyFixture(t, "film-there")
 	ctx := context.Background()
-	target, err := f.s.CreateWorkspace(ctx, f.user, WorkspaceCreate{Name: "Target"})
+	reader := filmReader(t, f.s, f.ws.ID, "film-there-reader")
+	target, err := f.s.CreateWorkspace(ctx, reader, WorkspaceCreate{Name: "Target"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	film := filmCopyFilm(t, f.s, f.ws.ID, f.user, "wave.cmv", 100, false)
-	there := filmCopyFilm(t, f.s, target.ID, f.user, "mine.cmv", 100, true)
+	there := filmCopyFilm(t, f.s, target.ID, reader, "mine.cmv", 100, true)
 	if _, err := f.s.pool.Exec(ctx, `UPDATE files SET blob_path='films/'||$1 WHERE id=$2`, film, there); err != nil {
 		t.Fatal(err)
 	}
@@ -528,7 +560,7 @@ func TestCopiesLinkTheFilmAlreadyThere(t *testing.T) {
 	}
 	links := func(id string) []string {
 		t.Helper()
-		clone, copied, err := f.s.CloneMaterial(ctx, f.user, id, CloneTarget{WorkspaceID: target.ID, Name: "Copy of " + id})
+		clone, copied, err := f.s.CloneMaterial(ctx, reader, id, CloneTarget{WorkspaceID: target.ID, Name: "Copy of " + id})
 		if err != nil || len(copied.Dropped) != 0 {
 			t.Fatalf("clone left out %+v, %v", copied.Dropped, err)
 		}
@@ -542,8 +574,8 @@ func TestCopiesLinkTheFilmAlreadyThere(t *testing.T) {
 }
 
 // A workspace clone takes a film its items link though it was moved to another
-// workspace the cloner reads, and goes on without it, counted, when it does
-// not fit their storage (Epo 2026-12-23, OC-L1).
+// workspace, and goes on without it, counted, when it does not fit the
+// cloner's storage (Epo 2026-12-23, OC-L1). One who manages it there links it.
 func TestWorkspaceCloneTakesAMovedFilm(t *testing.T) {
 	f := newStudyFixture(t, "film-moved")
 	ctx := context.Background()
@@ -557,9 +589,10 @@ func TestWorkspaceCloneTakesAMovedFilm(t *testing.T) {
 		Kind: "note", Title: "Waves", Content: filmCopyNote(t, here, moved)}); err != nil {
 		t.Fatal(err)
 	}
-	clone := func() (string, []filmCopyRow, int) {
+	reader := filmReader(t, f.s, f.ws.ID, "film-moved-reader")
+	clone := func(cloner string) (string, []filmCopyRow, int) {
 		t.Helper()
-		made, _, skipped, err := f.s.CloneWorkspaceThumbnails(ctx, f.user, f.ws.ID, WorkspaceCreate{Name: "Clone"})
+		made, _, skipped, err := f.s.CloneWorkspaceThumbnails(ctx, cloner, f.ws.ID, WorkspaceCreate{Name: "Clone"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -569,27 +602,31 @@ func TestWorkspaceCloneTakesAMovedFilm(t *testing.T) {
 		}
 		return content, filmCopyRows(t, f.s, `workspace_id=$1`, made.ID), skipped
 	}
-	before := filmCopyUsed(t, f.s, f.user)
-	content, files, skipped := clone()
+	content, files, skipped := clone(f.user)
+	if links := filmCopyLinks(t, content); skipped != 0 || len(files) != 1 || !slices.Equal(links, []string{files[0].id, moved}) {
+		t.Fatalf("its manager's clone links %v of %+v", links, files)
+	}
+	before := filmCopyUsed(t, f.s, reader)
+	content, files, skipped = clone(reader)
 	if links := filmCopyLinks(t, content); skipped != 0 || len(files) != 2 || len(links) != 2 ||
 		!slices.ContainsFunc(files, func(r filmCopyRow) bool { return r.id == links[1] && slices.Contains(r.copiedFrom, moved) }) {
 		t.Fatalf("the clone's note links %v of %+v", links, files)
 	}
-	leaveFree(t, f.s, f.user, filmCopyUsed(t, f.s, f.user)-before-50)
-	content, files, skipped = clone()
+	leaveFree(t, f.s, reader, filmCopyUsed(t, f.s, reader)-before-50)
+	content, files, skipped = clone(reader)
 	if links := filmCopyLinks(t, content); skipped != 1 || len(files) != 1 || !slices.Equal(links, []string{files[0].id}) {
 		t.Fatalf("past the storage the clone links %v of %+v, %d left out", links, files, skipped)
 	}
 }
 
-// A pasted film becomes a file of the note's workspace (Epo 2026-12-23): in
-// the note's topic, hidden as the note is, charged to whoever pastes, once. One
-// there keeps its link, in the trash too, for an undo or a restore. One from a
-// note shared outside workspaces comes from its reader's paste, wherever the
-// note's owner keeps it. One the note already showed when last saved keeps its
-// link, so moving its block drops nothing (OC-M1); one the paster
-// can't open or over their cap is left out and answered, and one past their
-// storage is refused.
+// A pasted film stays the same film when its paster manages it, wherever it is
+// (Epo 2026-12-24, "The same film, linked"): nothing is copied or charged.
+// Another they can play becomes a file of the note's workspace (Epo
+// 2026-12-23), in the note's topic, hidden as the note is, charged to them,
+// once. One there keeps its link, in the trash too, for an undo or a restore.
+// One the note already showed when last saved keeps its link, so moving its
+// block drops nothing (OC-M1); one the paster can't open or over their cap is
+// left out and answered, and one past their storage is refused.
 func TestPastedFilmsBecomeTheNotesFiles(t *testing.T) {
 	f := newStudyFixture(t, "film-paste")
 	ctx := context.Background()
@@ -623,13 +660,15 @@ func TestPastedFilmsBecomeTheNotesFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	shown := filmCopyFilm(t, f.s, "", stranger, "shown.cmv", 100, false)
+	big := filmCopyFilm(t, f.s, "", stranger, "big.cmv", limits.SourceFileBytes+1, false)
+	late := filmCopyFilm(t, f.s, "", stranger, "late.cmv", 100, false)
 	private := filmCopyFilm(t, f.s, "", stranger, "private.cmv", 100, false)
 	theirs, err := f.s.CreateWorkspace(ctx, stranger, WorkspaceCreate{Name: "Theirs"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	placed := filmCopyFilm(t, f.s, theirs.ID, stranger, "placed.cmv", 100, false)
-	shared, err := f.s.CreateMaterial(ctx, Material{CreatedBy: stranger, Kind: "note", Title: "Shared", Content: filmCopyNote(t, shown, placed)})
+	shared, err := f.s.CreateMaterial(ctx, Material{CreatedBy: stranger, Kind: "note", Title: "Shared", Content: filmCopyNote(t, shown, placed, big, late)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -637,30 +676,33 @@ func TestPastedFilmsBecomeTheNotesFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	redeemLink(t, f.s, editor, shared.ID)
-	big := filmCopyFilm(t, f.s, "", editor, "big.cmv", limits.SourceFileBytes+1, false)
 
 	before := filmCopyUsed(t, f.s, editor)
 	adopted, out := paste(mine, trashed, shown, placed, private, big)
-	if adopted[trashed] != trashed || adopted[mine] == "" || adopted[mine] == mine || adopted[shown] == "" || adopted[placed] == "" || out.Refused != nil || out.Files != 3 ||
+	if adopted[trashed] != trashed || adopted[mine] != mine || adopted[shown] == "" || adopted[shown] == shown || adopted[placed] == "" || out.Refused != nil || out.Files != 2 ||
 		!slices.Equal(out.Dropped, []DroppedAsset{{AssetID: private}, {AssetID: big, LimitBytes: limits.SourceFileBytes, Name: "big.cmv"}}) {
 		t.Fatalf("paste = %v, %+v", adopted, out)
 	}
-	if grew := filmCopyUsed(t, f.s, editor) - before; grew != 300 {
-		t.Fatalf("the paster was charged %d, want the three films' 300", grew)
+	if grew := filmCopyUsed(t, f.s, editor) - before; grew != 200 {
+		t.Fatalf("the paster was charged %d, want the two copies' 200", grew)
 	}
 	var hidden bool
-	copies := filmCopyRows(t, f.s, `id=$1`, adopted[mine])
-	if err := f.s.pool.QueryRow(ctx, `SELECT hidden FROM files WHERE id=$1`, adopted[mine]).Scan(&hidden); err != nil || !hidden ||
+	copies := filmCopyRows(t, f.s, `id=$1`, adopted[shown])
+	if err := f.s.pool.QueryRow(ctx, `SELECT hidden FROM files WHERE id=$1`, adopted[shown]).Scan(&hidden); err != nil || !hidden ||
 		copies[0].workspaceID != f.ws.ID || copies[0].topicID != topic.ID || copies[0].payer != editor {
 		t.Fatalf("the copy = %+v, hidden %v, %v", copies, hidden, err)
 	}
 
-	// An embedded quiz pasted after it links that file, hidden or not.
+	if _, err := f.s.MaterialFilm(ctx, note.ID, mine); err != nil {
+		t.Fatalf("the note does not play the paster's own film: %v", err)
+	}
+
+	// An embedded quiz pasted after them links the film and that copy.
 	source, err := f.s.CreateMaterial(ctx, Material{CreatedBy: editor, Kind: "note", Title: "Source", Content: filmCopyNote(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, err := json.Marshal([]any{bankQuestion(t, "q1", "Watch", filmBlock(mine), filmBlock(big))})
+	raw, err := json.Marshal([]any{bankQuestion(t, "q1", "Watch", filmBlock(mine), filmBlock(shown), filmBlock(big))})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -673,15 +715,11 @@ func TestPastedFilmsBecomeTheNotesFiles(t *testing.T) {
 		t.Fatalf("pasted quiz = %v, %+v, %v", quizzes, out, err)
 	}
 	quiz, err := f.s.GetMaterial(ctx, quizzes[0])
-	if err != nil || !slices.Equal(filmCopyLinks(t, quiz.Content), []string{adopted[mine]}) {
-		t.Fatalf("the pasted quiz links %v, want %s, %v", filmCopyLinks(t, quiz.Content), adopted[mine], err)
+	if err != nil || !slices.Equal(filmCopyLinks(t, quiz.Content), []string{mine, adopted[shown]}) {
+		t.Fatalf("the pasted quiz links %v, want %s and %s, %v", filmCopyLinks(t, quiz.Content), mine, adopted[shown], err)
 	}
 
 	if _, err := f.s.pool.Exec(ctx, `UPDATE user_storage SET used_bytes=$2 WHERE user_id=$1`, editor, limits.StorageBytes-50); err != nil {
-		t.Fatal(err)
-	}
-	late := filmCopyFilm(t, f.s, "", editor, "late.cmv", 0, false)
-	if _, err := f.s.pool.Exec(ctx, `UPDATE files SET size_bytes=100 WHERE id=$1`, late); err != nil {
 		t.Fatal(err)
 	}
 	if adopted, out := paste(late, trashed); out.Refused == nil || adopted[late] != "" || adopted[trashed] != trashed || len(out.Dropped) != 0 {
@@ -818,18 +856,22 @@ func TestQuizCopiesNamePicturesTheyLose(t *testing.T) {
 		t.Fatalf("the graded copy = %v", err)
 	}
 
-	// A film moved to another workspace comes back with the copy, hidden while
-	// the quiz is.
+	// A film moved to another workspace of theirs stays linked, and the graded
+	// quiz plays it.
 	other, err := f.s.CreateWorkspace(ctx, f.user, WorkspaceCreate{Name: "Other"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	moved := filmCopyFilm(t, f.s, other.ID, f.user, "moved.cmv", 100, false)
 	graded.Questions = []map[string]any{bankQuestion(t, "q1", "Watch", filmBlock(moved))}
-	if _, _, err := f.s.CopyQuizToGradedQuiz(ctx, graded, time.Now()); err != nil {
+	made, _, err := f.s.CopyQuizToGradedQuiz(ctx, graded, time.Now())
+	if err != nil {
 		t.Fatal(err)
 	}
-	if back := filmCopyRows(t, f.s, `workspace_id=$1`, f.ws.ID); len(back) != 1 || !slices.Contains(back[0].copiedFrom, moved) {
-		t.Fatalf("the moved film's copy = %+v", back)
+	if back := filmCopyRows(t, f.s, `workspace_id=$1`, f.ws.ID); len(back) != 0 {
+		t.Fatalf("the moved film was copied: %+v", back)
+	}
+	if _, err := f.s.AssignmentFilm(ctx, f.user, made.ID, moved); err != nil {
+		t.Fatalf("the graded quiz does not play it: %v", err)
 	}
 }

@@ -26,6 +26,7 @@ import { canManageWorkspaceSettings, hasWorkspaceSettings } from './access';
 import { CloneWorkspaceDialog } from './CloneWorkspaceDialog';
 import { IndexingTab } from './IndexingTab';
 import type { SettingsTab, SettingsView } from './settingsTabs';
+import { WorkspaceDeleteDialog } from './WorkspaceDeleteDialog';
 import { WorkspaceFormEditDialog } from './WorkspaceFormEditDialog';
 import { WorkspaceTransferDialog } from './WorkspaceMemberManager';
 
@@ -338,10 +339,8 @@ export function WorkspaceSettingsDialog({
               workspaceId={workspace.id}
             />
           )}
-          <ConfirmDialog
-            body={m.workspace_delete_confirm_body()}
+          <WorkspaceDeleteDialog
             closeOnConfirm={false}
-            confirmLabel={m.trash_delete_forever()}
             isSubmitting={deleting}
             onClose={() => {
               setConfirmDelete(false);
@@ -351,13 +350,13 @@ export function WorkspaceSettingsDialog({
               deleteWorkspace(workspace.id, { onSuccess: leavePage });
             }}
             open={confirmDelete}
-            title={m.workspace_delete_confirm_title({ name: workspace.name })}
+            workspace={workspace}
           >
             <FormAlert
               errorId={unexpectedErrorId(deleteError)}
               message={deleteError && describeError(deleteError).description}
             />
-          </ConfirmDialog>
+          </WorkspaceDeleteDialog>
           <ConfirmDialog
             body={m.workspace_leave_confirm_body()}
             closeOnConfirm={false}

@@ -305,8 +305,8 @@ pub enum Goal {
 /// Projects a material from its durable rows: a room loaded nowhere here,
 /// the cadence, every board projection, and every quiz projection (a quiz
 /// projects from both its documents, read together at one version), in
-/// the material's slot ([Slots]). A board reaches Go when its images differ
-/// from what Go holds, at once (Epo 2026-11-26), or, for catch-up (the
+/// the material's slot ([Slots]). A board reaches Go when its images or
+/// films differ from what Go holds, at once (Epo 2026-11-26), or, for catch-up (the
 /// idle projection, the cadence, an on-demand one, the unload and the
 /// pending scan), when Go's projected version lags the stored one, as every
 /// projection did before: that send moves the watermark the pending scan
@@ -389,8 +389,8 @@ async fn replay_board(
 
 /// A board (Epo 2026-11-26): the projection its last fold stored with its
 /// base, its images joined by the asset ids the rows since write and kept to
-/// the canvas's assets (`model::board_projection_since`), at the stored
-/// version, sent when [project_durable] says. No board work permit, no
+/// the canvas's assets, its films likewise (`model::board_projection_since`), at
+/// the stored version, sent when [project_durable] says. No board work permit, no
 /// document, no read of the base.
 async fn project_board(
     app: &Shared,
@@ -404,14 +404,18 @@ async fn project_board(
         rows,
         held,
     } = board;
-    let assets = held.assets;
-    let (value, images, assets) = tokio::task::spawn_blocking(move || {
-        crate::model::board_projection_since(base_projection, &rows, version, &assets)
-            .map(|(value, images)| (value, images, assets))
+    let (mut assets, films) = (held.assets, held.films);
+    let (value, named, assets) = tokio::task::spawn_blocking(move || {
+        crate::model::board_projection_since(base_projection, &rows, version, &assets, &films).map(
+            |(value, named)| {
+                assets.extend(films);
+                (value, named, assets)
+            },
+        )
     })
     .await
     .map_err(|error| error.to_string())??;
-    let sent = images != held.images || (catch_up && held.projected_version < version);
+    let sent = named != held.named || (catch_up && held.projected_version < version);
     if sent {
         // A canvas's page shows no "Last edited by".
         project(app, material_id, version, envelope(value), None, None).await?;

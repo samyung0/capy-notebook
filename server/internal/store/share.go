@@ -213,9 +213,9 @@ func CapabilitiesForRole(role WorkspaceRole, canView bool) AccessCapabilities {
 //   - a canvas: materialAccessRow.canvasRole
 //
 // The owner's lifecycle hides it as workspaceRoles does. A workspace material
-// hidden from members is not found for a viewer (Epo 2026-11-03), nor is a quiz
-// for a viewer it is assigned to until that assignment closes (Epo 2026-11-04);
-// an embedded one follows its note.
+// hidden from members is not found for a viewer (Epo 2026-11-03) but one reading
+// it in an assignment (assignedSQL), nor is a graded quiz's own quiz; an
+// embedded one follows its note.
 func materialEffectiveAccess(
 	ctx context.Context,
 	q rowQueryer,
@@ -223,6 +223,11 @@ func materialEffectiveAccess(
 ) (WorkspaceRole, error) {
 	return materialAccess(ctx, q, userID, matID, false)
 }
+
+// materialHiddenFromSQL is whether material m is hidden from user $2, should
+// they not edit its workspace: materialHiddenSQL, but for one attached to an
+// assignment of theirs (the collaboration server's LIVE_ROLE_SQL is the same).
+var materialHiddenFromSQL = `(` + materialHiddenSQL + ` AND NOT ` + assignedSQL("af.material_id=m.id", "$2") + `)`
 
 // materialAccess is materialEffectiveAccess over a live material, or with
 // trashed over a trashed one: the role the caller would have were it not
@@ -246,7 +251,7 @@ func materialAccess(
 	err := q.QueryRow(ctx, `
 		SELECT m.owner_user_id, m.privacy, m.workspace_id, w.user_id, w.privacy, w.share_role,
 			COALESCE(wm.role, ''), m.parent_material_id,
-			`+materialHiddenSQL+`,
+			`+materialHiddenFromSQL+`,
 			EXISTS(SELECT 1 FROM workspace_link_grants g WHERE g.workspace_id=w.id AND g.user_id=$2)
 				OR EXISTS(SELECT 1 FROM material_link_grants g WHERE g.material_id=m.id AND g.user_id=$2),
 			`+canvasAccessCols+`
@@ -396,14 +401,20 @@ func (r materialAccessRow) role(userID string) WorkspaceRole {
 // ReadableMaterialIDs lists which of ids the caller can read, by the same rule
 // as MaterialEffectiveRole, in one query: the sweep of a device's kept copies
 // asks at every page load, and a token per copy would cost seven reads each
-// (Epo 2026-11-04). The order is the store's.
+// (Epo 2026-11-04). In no order.
 func (s *Store) ReadableMaterialIDs(ctx context.Context, userID string, ids []string) ([]string, error) {
-	if userID == "" {
-		return []string{}, nil
+	roles, err := materialRoles(ctx, s.pool, userID, ids)
+	return slices.AppendSeq([]string{}, maps.Keys(roles)), err
+}
+
+// materialRoles is the caller's role on each of ids they can read.
+func materialRoles(ctx context.Context, q queryer, userID string, ids []string) (map[string]WorkspaceRole, error) {
+	if userID == "" || len(ids) == 0 {
+		return nil, nil
 	}
-	rows, err := s.pool.Query(ctx, `
+	rows, err := q.Query(ctx, `
 		SELECT wanted.id, m.owner_user_id, m.privacy, m.workspace_id, w.user_id, w.privacy, w.share_role,
-			COALESCE(wm.role, ''), `+materialHiddenSQL+`,
+			COALESCE(wm.role, ''), `+materialHiddenFromSQL+`,
 			EXISTS(SELECT 1 FROM workspace_link_grants g WHERE g.workspace_id=w.id AND g.user_id=$2)
 				OR EXISTS(SELECT 1 FROM material_link_grants g WHERE g.material_id=m.id AND g.user_id=$2),
 			`+canvasAccessCols+`
@@ -420,7 +431,7 @@ func (s *Store) ReadableMaterialIDs(ctx context.Context, userID string, ids []st
 		return nil, err
 	}
 	defer rows.Close()
-	readable := []string{}
+	roles := map[string]WorkspaceRole{}
 	for rows.Next() {
 		var id string
 		var row materialAccessRow
@@ -431,11 +442,11 @@ func (s *Store) ReadableMaterialIDs(ctx context.Context, userID string, ids []st
 		); err != nil {
 			return nil, err
 		}
-		if row.role(userID) != "" {
-			readable = append(readable, id)
+		if role := row.role(userID); role != "" {
+			roles[id] = role
 		}
 	}
-	return readable, rows.Err()
+	return roles, rows.Err()
 }
 
 // UpdateStandaloneMaterialPrivacy is the only material-sharing write. It
@@ -587,29 +598,36 @@ func (s *Store) fileAccess(ctx context.Context, userID, fileID string, trashed b
 	return RoleOwner, nil
 }
 
-// paperReaderSQL: user $2 reads file $1 as the question paper of a published
-// graded quiz from a file that they have started, while still a member of its
-// workspace (Epo 2026-11-20): read through the quiz, as a graded quiz's frozen
-// copy is, even when the file is hidden from members. Never before Start, so a
-// hidden paper stays unread until the clock runs.
-const paperReaderSQL = `EXISTS (SELECT 1 FROM assignment_files af
-	JOIN assignments a ON a.id=af.assignment_id AND a.paper_file AND NOT a.draft
-	JOIN files f ON f.id=af.file_id AND f.workspace_id=a.workspace_id AND f.trashed_at IS NULL
-	JOIN workspace_members wm ON wm.workspace_id=a.workspace_id AND wm.user_id=$2
-	WHERE af.file_id=$1 AND EXISTS (SELECT 1 FROM attempts t WHERE t.assignment_id=a.id AND t.user_id=$2))`
+// assignedSQL: user reads what assignment_files row af attaches, a file or a
+// material, through its posted assignment, hidden from members or moved to
+// another workspace since (Epo 2026-12-24): the class's staff and the members
+// it is given to. A graded quiz's question paper waits for a member's Start
+// (Epo 2026-11-20), so it stays unread until the clock runs.
+func assignedSQL(attached, user string) string {
+	return `EXISTS (SELECT 1 FROM assignment_files af
+		JOIN assignments a ON a.id=af.assignment_id AND NOT a.draft
+		JOIN workspaces aw ON aw.id=a.workspace_id AND ` + liveWorkspaceSQL("aw.id") + `
+		LEFT JOIN workspace_members wm ON wm.workspace_id=aw.id AND wm.user_id=` + user + `
+		WHERE ` + attached + ` AND (aw.user_id=` + user + ` OR wm.role IN ('owner', 'editor') OR CASE WHEN a.paper_file
+			THEN EXISTS (SELECT 1 FROM attempts t WHERE t.assignment_id=a.id AND t.user_id=wm.user_id)
+			ELSE ` + givenSQL + ` END))`
+}
 
-func readsAsPaper(ctx context.Context, q rowQueryer, fileID, userID string) (bool, error) {
+var readsAssignedSQL = `SELECT EXISTS (SELECT 1 FROM files f
+	WHERE f.id=$1 AND f.trashed_at IS NULL AND ` + fileOwnerLiveSQL + ` AND ` + assignedSQL("af.file_id=f.id", "$2") + `)`
+
+func readsAssigned(ctx context.Context, q rowQueryer, fileID, userID string) (bool, error) {
 	var ok bool
-	err := q.QueryRow(ctx, `SELECT `+paperReaderSQL, fileID, userID).Scan(&ok)
+	err := q.QueryRow(ctx, readsAssignedSQL, fileID, userID).Scan(&ok)
 	return ok, err
 }
 
 // FileReadRole is FileEffectiveRole for the routes a reader opens a file
-// through (its row, its links, its view session): a file hidden from members
-// also opens, as a viewer, for one reading it as a question paper
-// (paperReaderSQL) or playing it in an item (hiddenShownFilms), and a bank
+// through (its row, its links, its view session): a file also opens, as a
+// viewer, for one reading it in an assignment (assignedSQL), and a bank
 // question's film for the bank's readers (bankFilmRole). Chat, the agent's
-// tools and listings keep the hidden rule.
+// tools and listings keep the hidden rule, and a film an item shows plays in
+// the item alone (MaterialFilm).
 func (s *Store) FileReadRole(ctx context.Context, userID, fileID string) (WorkspaceRole, error) {
 	role, err := s.FileEffectiveRole(ctx, userID, fileID)
 	if !errors.Is(err, ErrNotFound) || userID == "" {
@@ -618,30 +636,14 @@ func (s *Store) FileReadRole(ctx context.Context, userID, fileID string) (Worksp
 	if role, err := s.bankFilmRole(ctx, s.pool, userID, fileID); !errors.Is(err, ErrNotFound) {
 		return role, err
 	}
-	wsID, hidden, ferr := s.fileWorkspace(ctx, fileID, false)
-	if ferr != nil || wsID == "" || !hidden {
+	assigned, err := readsAssigned(ctx, s.pool, fileID, userID)
+	if err != nil {
 		return "", err
 	}
-	// The workspace's own rules (its owner's account, membership) first.
-	role, rerr := s.WorkspaceEffectiveRole(ctx, userID, wsID)
-	if rerr != nil {
-		return "", err
-	}
-	ok, perr := readsAsPaper(ctx, s.pool, fileID, userID)
-	if perr != nil {
-		return "", perr
-	}
-	if !ok {
-		shown, serr := hiddenShownFilms(ctx, s.pool, userID, wsID, []string{fileID})
-		if serr != nil {
-			return "", serr
-		}
-		ok = len(shown) > 0
-	}
-	if !ok {
+	if !assigned {
 		return "", ErrNotFound
 	}
-	return role, nil
+	return RoleViewer, nil
 }
 
 // TopicWorkspaceID resolves the owning workspace of a topic.
@@ -1120,23 +1122,12 @@ func (s *Store) snapshotWorkspaceForClone(
 	}
 	rows.Close()
 
-	// A hidden film goes with an item the viewer plays it in.
-	var played []string
-	if !seeHidden {
-		rows, err := tx.Query(ctx, `SELECT f.id FROM files f WHERE f.workspace_id=$1 AND f.hidden AND `+liveFilmSQL, workspaceID)
-		if err != nil {
-			return workspaceCloneSnapshot{}, err
-		}
-		films, err := pgx.CollectRows(rows, pgx.RowTo[string])
-		if err != nil {
-			return workspaceCloneSnapshot{}, err
-		}
-		if played, err = hiddenShownFilms(ctx, tx, actorID, workspaceID, films); err != nil {
-			return workspaceCloneSnapshot{}, err
-		}
-	}
-	if snapshot.files, err = snapshotCloneFilesTx(ctx, tx,
-		`f.workspace_id=$1 AND ($2 OR NOT f.hidden OR f.id=ANY($3)) ORDER BY f.added_at`, workspaceID, seeHidden, played); err != nil {
+	// A hidden film goes with an item of the workspace that shows it to them.
+	if snapshot.files, err = snapshotCloneFilesTx(ctx, tx, `f.workspace_id=$1 AND ($2 OR NOT f.hidden OR EXISTS (
+			SELECT 1 FROM file_links l JOIN materials m ON m.id=l.material_id LEFT JOIN materials p ON p.id=m.parent_material_id
+			WHERE l.file_id=f.id AND l.opens AND l.shown AND m.workspace_id=$1 AND m.trashed_at IS NULL
+				AND NOT COALESCE(p.hidden, m.hidden) AND COALESCE(p.assignment_id, m.assignment_id) IS NULL))
+		ORDER BY f.added_at`, workspaceID, seeHidden); err != nil {
 		return workspaceCloneSnapshot{}, err
 	}
 	for _, file := range snapshot.files {
@@ -1617,7 +1608,7 @@ func (s *Store) cloneWorkspaceOnce(
 		}
 		elsewhere = append(elsewhere, slices.DeleteFunc(linked, func(id string) bool { return filmMap[id] != "" })...)
 	}
-	reads := s.itemFilmReads(ctx, tx, userID, Material{})
+	reads := s.takesFilm(ctx, tx, userID)
 	films, err := s.planFilms(ctx, tx, limits, filmTarget{workspaceID: newID, ownerID: userID}, elsewhere,
 		func(f linkedFilm) (bool, error) {
 			// Left out above: trashed, hidden from the cloner or over the cap.
@@ -1728,6 +1719,9 @@ func (s *Store) cloneWorkspaceOnce(
 				nid, userID, newID, input.Name, mt.Kind, title, json.RawMessage(content), topicID,
 				mt.Position, mt.ScopeTopics, mt.ScopeFileNames, mt.Color, metrics.NodeCount,
 				metrics.MaxDepth, createdAt, mt.Revision, provenance, parentID, preview, mt.Hidden, mt.NoteFont); err != nil {
+				return "", nil, 0, err
+			}
+			if err := linkContentFilmsTx(ctx, tx, nid, userID, content); err != nil {
 				return "", nil, 0, err
 			}
 			if err := s.cloneMaterialCoverTx(ctx, tx, mt, coverOwner{workspaceID: newID, materialID: nid}, userID); err != nil {
@@ -2444,7 +2438,7 @@ func (s *Store) cloneMaterialOnce(
 		return "", MaterialCopied{}, err
 	}
 	films, err := s.planFilms(ctx, tx, limits, filmTarget{workspaceID: dest.workspaceID, ownerID: userID},
-		filmIDs, s.itemFilmReads(ctx, tx, userID, src))
+		filmIDs, s.takesFilm(ctx, tx, userID))
 	if err != nil {
 		return "", MaterialCopied{}, err
 	}
@@ -2614,6 +2608,11 @@ func (s *Store) cloneMaterialOnce(
 		actorID: userID, workspaceID: dest.workspaceID, topicID: dest.topicID, sources: films.copies, links: films.links,
 	}); err != nil {
 		return "", MaterialCopied{}, err
+	}
+	for _, clone := range append(clones, root) {
+		if err := linkContentFilmsTx(ctx, tx, clone.newID, userID, clone.content); err != nil {
+			return "", MaterialCopied{}, err
+		}
 	}
 	// A workspace note shares the source's index when it reads the same,
 	// otherwise it starts dirty and the scheduler indexes it.

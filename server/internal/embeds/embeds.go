@@ -65,7 +65,7 @@ const (
 	Diagram    = "diagram"
 	// Canvas is a member's canvas (Epo 2026-11-09), drawn in a collaboration
 	// room (Epo 2026-11-18): its document is one canvas_board block the room's
-	// projection writes, naming the stored version and the board's images.
+	// projection writes, naming the stored version, the board's images and films.
 	Canvas = "canvas"
 )
 
@@ -373,11 +373,12 @@ func elementTypes() []Element {
 	film.Materials = []string{Note}
 
 	// A canvas's one block, written by its room's projection: the stored
-	// version projected and the board's images, editor assets of the canvas.
+	// version projected, the board's images, editor assets of the canvas, and
+	// the film files its cards show.
 	canvas := void("canvas_board", IndexNone)
 	canvas.TopLevel = true
 	canvas.Required = []string{"id", "version", "images"}
-	canvas.Fields = []string{"type", "id", "children", "version", "images"}
+	canvas.Fields = []string{"type", "id", "children", "version", "images", "films"}
 	canvas.Assets = []string{"images[].assetId"}
 	canvas.Materials = []string{Canvas}
 

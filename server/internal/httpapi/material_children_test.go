@@ -100,13 +100,14 @@ func TestAdoptMaterialChildren(t *testing.T) {
 	if mt, err := st.GetMaterial(ctx, copied); err != nil || mt.ParentMaterialID != target.ID {
 		t.Fatalf("copy = %+v, %v", mt, err)
 	}
+	// The writer's own film stays linked, wherever the note is (Epo 2026-12-24).
 	films := out["films"].([]any)
-	var place string
-	if err := pool.QueryRow(ctx, `SELECT workspace_id FROM files WHERE id=$1 AND id<>$2`, films[0].(map[string]any)["id"], film).Scan(&place); err != nil || place != ws.ID {
-		t.Fatalf("the film's copy is in %q (%v), want the note's workspace: %v", place, err, films)
+	var opens bool
+	if err := pool.QueryRow(ctx, `SELECT opens FROM file_links WHERE file_id=$1 AND material_id=$2`, film, target.ID).Scan(&opens); err != nil || !opens {
+		t.Fatalf("the film's link opens = %v (%v)", opens, err)
 	}
 	dropped := out["droppedAssets"].([]any)
-	if films[1].(map[string]any)["id"] != "" || out["filesAdded"] != true || len(dropped) != 1 || dropped[0].(map[string]any)["assetId"] != "f_gone" {
+	if films[0].(map[string]any)["id"] != film || films[1].(map[string]any)["id"] != "" || out["filesAdded"] == true || len(dropped) != 1 || dropped[0].(map[string]any)["assetId"] != "f_gone" {
 		t.Fatalf("films = %v, filesAdded %v, dropped %v", films, out["filesAdded"], dropped)
 	}
 }

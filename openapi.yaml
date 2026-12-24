@@ -4713,12 +4713,12 @@ components:
         - transparent
         - hideControls
       type: object
-    FilmGradedQuizzesInputBody:
+    FilmsShownInInputBody:
       additionalProperties: false
       properties:
         $schema:
           description: A URL to the JSON Schema for this object.
-          example: https://example.com/schemas/FilmGradedQuizzesInputBody.json
+          example: https://example.com/schemas/FilmsShownInInputBody.json
           format: uri
           readOnly: true
           type: string
@@ -4726,27 +4726,33 @@ components:
           items:
             type: string
           maxItems: 500
-          minItems: 1
+          nullable: true
           type: array
-      required:
-        - fileIds
+        workspaceId:
+          description: Every film of this workspace, shown outside it
+          type: string
       type: object
-    FilmGradedQuizzesOutputBody:
+    FilmsShownInOutputBody:
       additionalProperties: false
       properties:
         $schema:
           description: A URL to the JSON Schema for this object.
-          example: https://example.com/schemas/FilmGradedQuizzesOutputBody.json
+          example: https://example.com/schemas/FilmsShownInOutputBody.json
           format: uri
           readOnly: true
           type: string
+        others:
+          description: How many other items show them
+          format: int64
+          type: integer
         titles:
-          description: Each quiz's title, in the order posted; empty for one of a workspace the caller does not edit
+          description: The items the caller edits, by title; an untitled one is empty
           items:
             type: string
           type: array
       required:
         - titles
+        - others
       type: object
     Flashcard:
       additionalProperties: false
@@ -5961,6 +5967,24 @@ components:
         - image
         - width
         - height
+      type: object
+    LinkFilmsInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          example: https://example.com/schemas/LinkFilmsInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        fileIds:
+          items:
+            type: string
+          maxItems: 100
+          minItems: 1
+          type: array
+      required:
+        - fileIds
       type: object
     LocaleInputBody:
       additionalProperties: false
@@ -12329,6 +12353,40 @@ paths:
       summary: A member's tick on an unmarked assignment
       tags:
         - Assignments
+  /api/assignments/{id}/films/{fileId}:
+    get:
+      operationId: getAssignmentFilm
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: fileId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnonymousFilm"
+          description: OK
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get a film a graded quiz’s questions show, for its staff and members who started it
+      tags:
+        - Assignments
   /api/assignments/{id}/grades/{userId}:
     put:
       operationId: setAssignmentGrade
@@ -14544,31 +14602,6 @@ paths:
       summary: Create a blank Word or Excel file with no workspace
       tags:
         - Content
-  /api/files/graded-quizzes:
-    post:
-      operationId: listFilmGradedQuizzes
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/FilmGradedQuizzesInputBody"
-        required: true
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/FilmGradedQuizzesOutputBody"
-          description: OK
-        default:
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Error
-      summary: The published graded quizzes that show the caller's or their workspace's films, to warn before trashing or moving them
-      tags:
-        - Content
   /api/files/move:
     post:
       operationId: moveFiles
@@ -14595,6 +14628,31 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: Move files into a workspace
+      tags:
+        - Content
+  /api/files/shown-in:
+    post:
+      operationId: listFilmsShownIn
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FilmsShownInInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FilmsShownInOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Where films the caller manages are shown, for the warning before they are deleted
       tags:
         - Content
   /api/files/{id}:
@@ -16642,6 +16700,33 @@ paths:
       summary: Create a quiz or flashcard set embedded in a note
       tags:
         - Materials
+  /api/materials/{id}/films:
+    post:
+      operationId: linkMaterialFilms
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LinkFilmsInputBody"
+        required: true
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: "Link films the caller puts in a quiz, set or canvas they edit: ones they manage then play for whoever opens it"
+      tags:
+        - Sharing
   /api/materials/{id}/films/{fileId}:
     get:
       operationId: getMaterialFilm
@@ -16673,7 +16758,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
-      summary: Get a film a shared material links, for a signed-in reader who may view it
+      summary: Get a film an item shows, for a signed-in reader who may view the item
       tags:
         - Sharing
   /api/materials/{id}/hidden:
@@ -17358,7 +17443,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
-      summary: Get a film a shared set’s card links, owned by the set’s owner
+      summary: Get a film a shared set’s card shows
       tags:
         - Sharing
   /api/public/notes/{token}:
@@ -17485,7 +17570,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
-      summary: Get a film linked and owned by a shared note’s owner
+      summary: Get a film a shared note shows
       tags:
         - Sharing
   /api/public/notes/{token}/quizzes/{quizId}/answer:
@@ -17792,7 +17877,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
-      summary: Get a film a shared quiz question links, owned by the quiz’s owner
+      summary: Get a film a shared quiz question shows
       tags:
         - Sharing
   /api/public/quizzes/{token}/grade:

@@ -2420,12 +2420,41 @@ export const handlers = [
     db.files.push(file);
     return HttpResponse.json(file, { status: 201 });
   }),
+  // Where films are shown: the items here by title, none private.
+  http.post('/api/files/shown-in', async ({ request }) => {
+    const { fileIds, workspaceId } = (await request.json()) as {
+      fileIds?: string[];
+      workspaceId?: string;
+    };
+    const films = workspaceId
+      ? db.files
+          .filter((f) => f.kind === 'film' && f.workspaceId === workspaceId)
+          .map((f) => f.id)
+      : (fileIds ?? []);
+    const items = db.materials
+      .filter((mt) => {
+        const content = JSON.stringify(mt.content ?? null);
+        return (
+          !mt.assignmentId &&
+          (!workspaceId || mt.workspaceId !== workspaceId) &&
+          films.some((id) => content.includes(`"${id}"`))
+        );
+      })
+      .map((mt) => db.materials.find((n) => n.id === mt.parentMaterialId) ?? mt)
+      .map((mt) => mt.title);
+    const quizzes = workspaceId ? [] : gradedQuizzesShowing(films);
+    return HttpResponse.json({
+      others: 0,
+      titles: [...new Set([...items, ...quizzes])],
+    });
+  }),
+  // A member plays an item's films by its own access here; links aren't kept.
+  http.post(
+    '/api/materials/:id/films',
+    () => new HttpResponse(null, { status: 204 })
+  ),
   // Move into a workspace: the first move of f_1 out of Biology asks about
   // the progress it drops, so the confirmation can be tried.
-  http.post('/api/files/graded-quizzes', async ({ request }) => {
-    const { fileIds } = (await request.json()) as { fileIds: string[] };
-    return HttpResponse.json({ titles: gradedQuizzesShowing(fileIds) });
-  }),
   http.post('/api/files/move', async ({ request }) => {
     const body = (await request.json()) as MoveFilesReq;
     const target = db.workspaces.find((ws) => ws.id === body.workspaceId);

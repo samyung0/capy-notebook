@@ -214,10 +214,10 @@ describe('sharing an item with members', () => {
   });
 });
 
-// Epo 2026-12-23, "Warn before deleting": the menu's quick delete opens the
-// dialog, naming the quiz, for a film a published graded quiz shows, and
-// deletes one none shows at once.
-it('warns before deleting a film a graded quiz shows', async () => {
+// Epo 2026-12-24, "warn for any item": the menu's quick delete opens the
+// dialog, naming the item, for a film something shows, one in no workspace
+// too, and deletes one nothing shows at once.
+it('warns before deleting a film that is shown somewhere', async () => {
   getLocale();
   const { document, window } = parseHTML(
     '<!doctype html><html><body><div id="root"></div></body></html>'
@@ -228,11 +228,11 @@ it('warns before deleting a film a graded quiz shows', async () => {
     window,
   });
   const { createRoot } = await import('react-dom/client');
-  let titles = ['Waves test'];
+  let titles = ['Waves'];
   const fetched = vi.fn(async (_url: string, init?: RequestInit) =>
     init?.method === 'DELETE'
       ? new Response(null, { status: 204 })
-      : Response.json({ titles })
+      : Response.json({ others: 0, titles })
   );
   vi.stubGlobal('fetch', fetched);
   const deletes = () =>
@@ -246,7 +246,7 @@ it('warns before deleting a film a graded quiz shows', async () => {
           content={file('film', 'ready')}
           display="menu"
           topics={[]}
-          workspaceId="ws_1"
+          workspaceId=""
         />
       </QueryClientProvider>
     )
@@ -263,7 +263,7 @@ it('warns before deleting a film a graded quiz shows', async () => {
   await clickDelete();
   expect(deletes()).toBe(0);
   expect(questions.at(-1)).toMatchObject({
-    body: `${m.film_quiz_shows({ names: '"Waves test"' })} ${m.film_gone_until_restored(
+    body: `${m.film_shown_in({ names: '"Waves"' })} ${m.film_gone_until_restored(
       { shown: m.film_cannot_show() }
     )}`,
     disabled: false,

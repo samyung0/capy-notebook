@@ -512,6 +512,9 @@ func TestMCPItemBankHoldsBackLiveQuizImages(t *testing.T) {
 		jsonb_build_array(jsonb_build_object('type','film','fileId',$2::text))) WHERE id=$1`, made.Assignment.ID, film); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := f.st.Pool().Exec(ctx, `INSERT INTO file_links (file_id, assignment_id, opens) VALUES ($2, $1, true)`, made.Assignment.ID, film); err != nil {
+		t.Fatal(err)
+	}
 	withFilm := mcpBankQuestion("Copied")
 	withFilm["stem"] = []any{map[string]any{"type": "film", "fileId": film}}
 	save := func() (string, bool) {
@@ -530,8 +533,16 @@ func TestMCPItemBankHoldsBackLiveQuizImages(t *testing.T) {
 		t.Fatalf("the teacher's download = %s", text)
 	}
 	f.app(t, f.member, http.MethodPost, "/api/assignment-attempts/"+started.ID+"/submit", map[string]any{"answers": map[string]any{}}, nil)
+	// Submitted, the film is no longer held, and hidden in Files it still plays
+	// only inside the quiz (Epo 2026-12-24).
+	if text := mcpRefusal(t, f, f.member, "download_file", download); strings.Contains(text, "graded quiz") {
+		t.Fatalf("once submitted, the hidden film's download = %s", text)
+	}
+	if _, err := f.st.Pool().Exec(ctx, "UPDATE files SET hidden=false WHERE id=$1", film); err != nil {
+		t.Fatal(err)
+	}
 	if text, isErr := callMCPTool(t, f.writeSession(t, f.member), "download_file", download, nil); isErr {
-		t.Fatalf("once submitted, the download = %s", text)
+		t.Fatalf("once submitted, a film shown in Files downloads = %s", text)
 	}
 }
 

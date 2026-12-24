@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { SimpleDialog } from '@/components/ui/Dialog';
+import { ItemFilms } from '@/features/films/ItemFilms';
 import type { LearnerQuestion, Question } from '@/features/questions/types';
 import { partAnswer } from '@/features/quizzes/drawing/canvasParts';
 import { type Answers, emptyAnswer } from '@/features/quizzes/grade';
@@ -159,5 +160,10 @@ const NONE: LearnerQuestion[] = [];
 /** A quiz file as members would get it (a draft's on Publish, a practice
  * quiz's on Study). */
 export function QuizFilePreview({ quizId }: { quizId: string }) {
-  return <AssignmentPreview questions={useQuizFileQuestions(quizId) ?? NONE} />;
+  const questions = useQuizFileQuestions(quizId) ?? NONE;
+  return (
+    <ItemFilms materialId={quizId}>
+      <AssignmentPreview questions={questions} />
+    </ItemFilms>
+  );
 }

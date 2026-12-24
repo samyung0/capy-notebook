@@ -782,6 +782,9 @@ func TestMCPLiveGradedQuizIsHeldBack(t *testing.T) {
 		jsonb_build_array(jsonb_build_object('type','film','fileId',$2::text))) WHERE id=$1`, quiz.ID, film); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := f.st.Pool().Exec(ctx, `INSERT INTO file_links (file_id, assignment_id, opens) VALUES ($2, $1, true)`, quiz.ID, film); err != nil {
+		t.Fatal(err)
+	}
 	if rec := f.fetch(link.URL); rec.Code != http.StatusForbidden {
 		t.Fatalf("an earlier link to a live quiz's film = %d", rec.Code)
 	}

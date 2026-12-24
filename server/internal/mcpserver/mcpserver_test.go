@@ -131,7 +131,7 @@ type fakeStore struct {
 	// graded quiz's own quiz's graded quiz by material id, and operation the
 	// receipt a write reads back.
 	holding      []store.MCPAssignmentRef
-	showing      []store.MCPAssignmentRef // published graded quizzes showing any film
+	showing      store.FilmUse // the items showing any film
 	gradedQuizOf map[string]string
 	operation    *store.AgentOperation
 	// boards are the boards EditQuestionBoard and ReadQuestionBoard were
@@ -351,11 +351,11 @@ func (f *fakeStore) MCPItemPlace(context.Context, store.MCPItem) (store.MCPPlace
 	return store.MCPPlace{WorkspaceID: "ws_1", Kind: f.placeKind}, nil
 }
 
-func (f *fakeStore) GradedQuizzesShowing(context.Context, string, []string) ([]store.MCPAssignmentRef, error) {
+func (f *fakeStore) FilmsShownIn(context.Context, string, []string, string) (store.FilmUse, error) {
 	return f.showing, nil
 }
 
-func (f *fakeStore) MCPAssignmentsHolding(context.Context, store.MCPItem) ([]store.MCPAssignmentRef, error) {
+func (f *fakeStore) MCPAssignmentsHolding(context.Context, string, store.MCPItem) ([]store.MCPAssignmentRef, error) {
 	return f.holding, nil
 }
 

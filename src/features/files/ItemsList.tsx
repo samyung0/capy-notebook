@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { useCallback, useMemo, useState } from 'react';
 import {
-  filmQuizzesQuery,
+  filmsShownInQuery,
   useDeleteEditorAsset,
   useDeleteOwnedFile,
   useDeleteOwnedMaterial,
@@ -231,21 +231,24 @@ export function ItemsList({
     }
   };
   const [deleteTargets, setDeleteTargets] = useState<Item[] | null>(null);
-  // A workspace's films among them: the published graded quizzes that show one
-  // are named first (Epo 2026-12-23, "Warn before deleting").
+  // Films among them: where they are shown is said first (Epo 2026-12-24,
+  // "warn for any item").
   const films = (deleteTargets ?? []).flatMap((item) =>
-    item.type === 'file' && item.file.kind === 'film' && item.file.workspaceId
-      ? [item.file.id]
-      : []
+    item.type === 'file' && item.file.kind === 'film' ? [item.file.id] : []
   );
-  const { data: quizTitles, error: quizzesError } = useQuery({
-    ...filmQuizzesQuery(films),
+  const { data: shownIn, error: shownInError } = useQuery({
+    ...filmsShownInQuery({ fileIds: films }),
     enabled: films.length > 0,
   });
   const deleting = deleteCopy(deleteTargets ?? []);
-  const shownIn = filmWarning(quizTitles, {
-    selected: (deleteTargets?.length ?? 0) > 1,
-  });
+  const warning = filmWarning(
+    shownIn,
+    deleteTargets?.length === 1
+      ? 'film'
+      : films.length === 1
+        ? 'oneSelected'
+        : 'selected'
+  );
   // Stable, so a pick re-renders only the cards whose selection changed.
   const deleteFileRows = useCallback(
     (files: SourceFile[]) =>
@@ -480,9 +483,9 @@ export function ItemsList({
         )}
       </PageBody>
       <ConfirmDialog
-        body={shownIn ?? deleting.body}
+        body={warning ?? deleting.body}
         confirmLabel={m.action_delete()}
-        disabled={films.length > 0 && quizTitles === undefined}
+        disabled={films.length > 0 && shownIn === undefined}
         onClose={() => setDeleteTargets(null)}
         onConfirm={() => {
           if (deleteTargets) void selection.run(deleteTargets, deleteItem);
@@ -490,12 +493,12 @@ export function ItemsList({
         open={!!deleteTargets}
         title={deleting.title}
       >
-        {shownIn && (
+        {warning && (
           <p className="mt-3 text-[0.9375rem] sm:text-base">{deleting.body}</p>
         )}
         <FormAlert
           message={
-            quizzesError ? errorCopy(quizzesError, m.source_try_again()) : null
+            shownInError ? errorCopy(shownInError, m.source_try_again()) : null
           }
         />
       </ConfirmDialog>

@@ -565,7 +565,8 @@
         "id",
         "children",
         "version",
-        "images"
+        "images",
+        "films"
       ],
       "forbidden": [
         "color",

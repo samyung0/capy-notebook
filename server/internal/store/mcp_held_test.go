@@ -44,9 +44,9 @@ func TestMCPHeldIDsLiveQuiz(t *testing.T) {
 	// Its questions show a hidden film and one members see in Files.
 	hidden, shown := filmCopyFilm(t, f.s, f.ws.ID, f.user, "exam.cmv", 1, true), filmCopyFilm(t, f.s, f.ws.ID, f.user, "class.cmv", 1, false)
 	other := filmCopyFilm(t, f.s, f.ws.ID, f.user, "other.cmv", 1, false)
-	if _, err := f.s.pool.Exec(ctx, `UPDATE assignments SET questions=jsonb_set(questions, '{0,stem}', jsonb_build_array(
-		jsonb_build_object('type','film','fileId',$2::text), jsonb_build_object('type','film','fileId',$3::text))) WHERE id=$1`,
-		graded.ID, hidden, shown); err != nil {
+	qs := frozenFixture(t)
+	qs[0]["stem"] = []any{filmBlock(hidden), filmBlock(shown)}
+	if _, err := f.s.RepublishAssignment(ctx, f.user, graded.ID, f.snapshot(qs), now); err != nil {
 		t.Fatal(err)
 	}
 	every := []string{graded.ID, quiz, paper, hidden, shown, unmarked.ID, reading, other, answers}

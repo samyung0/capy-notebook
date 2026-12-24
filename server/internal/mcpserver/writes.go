@@ -502,8 +502,9 @@ type trashItemOut struct {
 	// Epo 2026-12-03 ("Yes, make them"): a trashed item leaves the
 	// assignments listing it until restored, so the result says which.
 	HiddenFrom []store.MCPAssignmentRef `json:"hidden_from_assignments,omitempty" jsonschema:"Assignments that list it among their files: they leave it out while it is in the trash, and restore_item puts it back in them"`
-	// Epo 2026-12-23 ("Warn before deleting").
-	ShownIn []store.MCPAssignmentRef `json:"shown_in_graded_quizzes,omitempty" jsonschema:"Published graded quizzes that show this film: members see that it can't be shown in its place until restore_item brings it back. Tell the user"`
+	// Epo 2026-12-24 ("warn for any item").
+	ShownIn       []store.FilmUseItem `json:"shown_in,omitempty" jsonschema:"Items the user edits that show this film: their readers see that it can't be shown in its place until restore_item brings it back. Tell the user"`
+	ShownInOthers int                 `json:"shown_in_others,omitempty" jsonschema:"How many private items besides show it, as shown_in does"`
 }
 
 // trashItem moves an item to the trash: DELETE /api/files/{id} or
@@ -532,13 +533,15 @@ func (t *tools) trashItem(ctx context.Context, c *call, in itemIn) (trashItemOut
 		return trashItemOut{}, err
 	}
 	out := trashItemOut{Type: in.Type, ID: in.ID}
-	if out.HiddenFrom, err = t.store.MCPAssignmentsHolding(ctx, item); err != nil {
+	if out.HiddenFrom, err = t.store.MCPAssignmentsHolding(ctx, c.userID, item); err != nil {
 		return out, err
 	}
 	if item.Kind == store.MCPItemFile {
-		if out.ShownIn, err = t.store.GradedQuizzesShowing(ctx, c.userID, []string{item.ID}); err != nil {
+		use, err := t.store.FilmsShownIn(ctx, c.userID, []string{item.ID}, "")
+		if err != nil {
 			return out, err
 		}
+		out.ShownIn, out.ShownInOthers = use.Items, use.Others
 	}
 	if receipt.Effect != nil {
 		out.EpisodeID, out.PurgeAfter = receipt.Effect.TrashEpisodeID, receipt.Effect.PurgeAfter

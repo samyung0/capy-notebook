@@ -95,8 +95,7 @@ func (a *api) registerContent(api huma.API) {
 	reg(api, http.MethodGet, "/api/files/{id}/films/{linkId}", "getSlideFilm", tag, "Resolve a deck's slide film link to the film it plays", http.StatusOK, a.getSlideFilm)
 	reg(api, http.MethodPatch, "/api/files/{id}", "updateFile", tag, "Update a file", http.StatusOK, a.updateFile)
 	reg(api, http.MethodDelete, "/api/files/{id}", "deleteFile", tag, "Move a file to the trash", http.StatusNoContent, a.deleteFile)
-	reg(api, http.MethodPost, "/api/files/graded-quizzes", "listFilmGradedQuizzes", tag,
-		"The published graded quizzes that show the caller's or their workspace's films, to warn before trashing or moving them", http.StatusOK, a.listFilmGradedQuizzes)
+	reg(api, http.MethodPost, "/api/files/shown-in", "listFilmsShownIn", tag, "Where films the caller manages are shown, for the warning before they are deleted", http.StatusOK, a.listFilmsShownIn)
 	reg(api, http.MethodPost, "/api/files/move", "moveFiles", tag, "Move files into a workspace", http.StatusOK, a.moveFiles)
 }
 
@@ -307,7 +306,7 @@ func (a *api) thumbnailNeeded(ctx context.Context, f store.File) (bool, error) {
 		!takesThumbnailCapture(store.ThumbnailTarget{Name: f.Name, Kind: string(f.Kind)}) {
 		return false, nil
 	}
-	// A reader FileEffectiveRole does not know (a graded quiz's hidden paper,
+	// A reader FileEffectiveRole does not know (a file an assignment attaches,
 	// let in by FileReadRole) draws nothing; that is no error for the read.
 	// A bank question's film has its bank's editors.
 	role, err := a.s.FileEffectiveRole(ctx, userID(ctx), f.ID)
@@ -455,27 +454,29 @@ type moveFilesInput struct {
 	Body apimodel.MoveFilesReq
 }
 
-type filmGradedQuizzesInput struct {
+type filmsShownInInput struct {
 	Body struct {
-		FileIDs []string `json:"fileIds" nullable:"false" minItems:"1" maxItems:"500"`
+		FileIDs     []string `json:"fileIds,omitempty" maxItems:"500"`
+		WorkspaceID string   `json:"workspaceId,omitempty" doc:"Every film of this workspace, shown outside it"`
 	}
 }
 
-type filmGradedQuizzesOutput struct {
+type filmsShownInOutput struct {
 	Body struct {
-		Titles []string `json:"titles" nullable:"false" doc:"Each quiz's title, in the order posted; empty for one of a workspace the caller does not edit"`
+		Titles []string `json:"titles" nullable:"false" doc:"The items the caller edits, by title; an untitled one is empty"`
+		Others int      `json:"others" doc:"How many other items show them"`
 	}
 }
 
-func (a *api) listFilmGradedQuizzes(ctx context.Context, in *filmGradedQuizzesInput) (*filmGradedQuizzesOutput, error) {
-	quizzes, err := a.s.GradedQuizzesShowing(ctx, userID(ctx), in.Body.FileIDs)
+func (a *api) listFilmsShownIn(ctx context.Context, in *filmsShownInInput) (*filmsShownInOutput, error) {
+	use, err := a.s.FilmsShownIn(ctx, userID(ctx), in.Body.FileIDs, in.Body.WorkspaceID)
 	if err != nil {
 		return nil, hErr(err)
 	}
-	out := &filmGradedQuizzesOutput{}
-	out.Body.Titles = make([]string, len(quizzes))
-	for i, quiz := range quizzes {
-		out.Body.Titles[i] = quiz.Title
+	out := &filmsShownInOutput{}
+	out.Body.Titles, out.Body.Others = make([]string, len(use.Items)), use.Others
+	for i, item := range use.Items {
+		out.Body.Titles[i] = item.Title
 	}
 	return out, nil
 }

@@ -21,6 +21,7 @@ import { SimpleDialog } from '@/components/ui/Dialog';
 import { SkeletonList } from '@/components/ui/feedback';
 import { Icon } from '@/components/ui/Icon';
 import { UnderlineLink } from '@/components/ui/UnderlineLink';
+import { ItemFilms } from '@/features/films/ItemFilms';
 import { markGettingStarted } from '@/features/guide/gettingStarted';
 import { answerLabels } from '@/features/questions/editorFields';
 import {
@@ -263,6 +264,7 @@ export function PractiseDialog({
               <>
                 <CheckedQuestion
                   answers={checked.answers}
+                  materialId={q.materialId}
                   question={checked.question}
                 />
                 {actions}
@@ -370,7 +372,7 @@ function KeptAnswer({
       />
     );
   return (
-    <>
+    <ItemFilms materialId={q.materialId}>
       <QuestionMeta at={data.at} number={number} question={data.question} />
       <QuestionRunner
         answers={data.answers}
@@ -380,7 +382,7 @@ function KeptAnswer({
         question={data.question}
         review
       />
-    </>
+    </ItemFilms>
   );
 }
 

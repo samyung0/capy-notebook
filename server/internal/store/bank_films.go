@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"slices"
 
@@ -195,76 +194,11 @@ func (s *Store) adoptBankFilmsTx(ctx context.Context, tx pgx.Tx, actorID, questi
 	return dropped, thumbnails, err
 }
 
-// hiddenShownFilms is which of ids, films of workspaceID hidden from its
-// members, userID plays through an item (Epo 2026-12-23: Files and the item are
-// two routes, each with its own gate): one a note, set or quiz they may open
-// shows, or the questions of an assignment they started, or their own submitted
-// copy of them, which a republish leaves as it was. It reads the workspace's
-// items only when ids name a film. The caller checks they reach the workspace.
-func hiddenShownFilms(ctx context.Context, q queryer, userID, workspaceID string, ids []string) ([]string, error) {
-	if len(ids) == 0 {
-		return nil, nil
-	}
-	// Each content is turned to text once, whatever the number of films.
-	rows, err := q.Query(ctx, `WITH film AS (SELECT id FROM files WHERE id=ANY($2) AND kind='film'),
-		content AS (
-			SELECT m.id, m.content AS doc FROM materials m
-				WHERE m.workspace_id=$1 AND m.kind IN ('note','quiz','flashcards') AND m.trashed_at IS NULL
-			UNION ALL
-			SELECT '', a.questions FROM assignments a
-				WHERE a.workspace_id=$1 AND EXISTS (SELECT 1 FROM attempts t WHERE t.assignment_id=a.id AND t.user_id=$3)
-			UNION ALL
-			SELECT '', t.questions FROM attempts t JOIN assignments a ON a.id=t.assignment_id
-				WHERE a.workspace_id=$1 AND t.user_id=$3 AND t.submitted_at IS NOT NULL)
-		SELECT c.id, body.text FROM content c CROSS JOIN LATERAL (SELECT c.doc::text AS text OFFSET 0) body
-			WHERE EXISTS (SELECT 1 FROM film) AND strpos(body.text, '"fileId"')>0
-				AND EXISTS (SELECT 1 FROM film WHERE strpos(body.text, film.id)>0)`,
-		workspaceID, ids, userID)
-	if err != nil {
-		return nil, err
-	}
-	type item struct{ id, content string }
-	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (item, error) {
-		var out item
-		return out, row.Scan(&out.id, &out.content)
-	})
-	if err != nil {
-		return nil, err
-	}
-	var shown []string
-	for _, m := range items {
-		var films []string
-		if m.id == "" {
-			for _, id := range ids {
-				if questionsShowFilm(json.RawMessage(m.content), id) {
-					films = append(films, id)
-				}
-			}
-		} else if films, err = materialdoc.FilmFileIDs(m.content); err != nil {
-			// Content today's rules refuse opens for no one.
-			continue
-		}
-		films = slices.DeleteFunc(films, func(id string) bool { return !slices.Contains(ids, id) || slices.Contains(shown, id) })
-		if len(films) == 0 {
-			continue
-		}
-		if m.id != "" {
-			if _, err := materialEffectiveAccess(ctx, q, userID, m.id); errors.Is(err, ErrNotFound) {
-				continue
-			} else if err != nil {
-				return nil, err
-			}
-		}
-		shown = append(shown, films...)
-	}
-	return shown, nil
-}
-
 // copyQuizFilmsTx makes the workspace files planFilms promised the quiz, in
 // its topic, hidden from members while the quiz is (Epo 2026-12-23), and holds
-// the ones already there it links: one trashed or moved away since refuses the
-// write, to be tried again (BF-L1). Call it after the material's locks, as
-// copyQuizAssetsTx.
+// the ones it links as they are: one trashed, or no longer there nor managed
+// by the actor, refuses the write, to be tried again (BF-L1). Call it after
+// the material's locks, as copyQuizAssetsTx.
 func (s *Store) copyQuizFilmsTx(ctx context.Context, tx pgx.Tx, actorID, workspaceID string, topicID *string, hidden bool, picked quizCopies) ([]ThumbnailCopy, error) {
 	made := map[string]bool{}
 	for _, source := range picked.films {
@@ -284,8 +218,9 @@ func (s *Store) copyQuizFilmsTx(ctx context.Context, tx pgx.Tx, actorID, workspa
 	if len(there) > 0 {
 		place, at := filmTarget{workspaceID: workspaceID, ownerID: actorID}.place()
 		var live int
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM files f WHERE f.id=ANY($1) AND `+place+` AND `+liveFilmSQL,
-			there, at).Scan(&live); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM files f WHERE f.id=ANY($1) AND `+liveFilmSQL+`
+				AND (`+place+` OR f.bank_question_id IS NULL AND `+managesFilmSQL("$3")+`)`,
+			there, at, actorID).Scan(&live); err != nil {
 			return nil, err
 		}
 		if live != len(there) {
@@ -310,8 +245,7 @@ func (s *Store) DiscardFilmCopies(ctx context.Context, actorID string, ids []str
 			return err
 		}
 		_, err := tx.Exec(ctx, `DELETE FROM files f WHERE f.id=ANY($1) AND f.user_id=$2 AND f.kind='film'
-			AND NOT EXISTS (SELECT 1 FROM materials m WHERE m.workspace_id IS NOT DISTINCT FROM f.workspace_id
-				AND strpos(m.content::text, f.id)>0)`, ids, actorID)
+			AND NOT EXISTS (SELECT 1 FROM file_links l WHERE l.file_id=f.id AND l.shown)`, ids, actorID)
 		return err
 	})
 }

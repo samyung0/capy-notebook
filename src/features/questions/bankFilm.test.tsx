@@ -6,7 +6,7 @@ import { blankQuestion, type Question } from './types';
 
 /* A bank question's Insert lists films with no quiz to bound them (Epo
    2026-12-22): every film the person can open, the one picked then copied by
-   the question's save. */
+   the question's save. A quiz's links the one picked first (Epo 2026-12-24). */
 
 getLocale();
 const { document, window } = parseHTML(
@@ -35,9 +35,13 @@ vi.mock('./editorFields', async (original) => ({
   MarksInput: () => null,
 }));
 vi.mock('./TextEditor', () => ({ TextEditor: () => null }));
+const { linkFilms } = vi.hoisted(() => ({ linkFilms: vi.fn(async () => {}) }));
 vi.mock('@/api/hooks', async (original) => ({
   ...(await original<typeof import('@/api/hooks')>()),
-  useMaterial: () => ({ data: undefined }),
+  useLinkFilms: () => ({ mutateAsync: linkFilms }),
+  useMaterial: (id: string | null) => ({
+    data: id ? { workspaceId: 'ws_a' } : undefined,
+  }),
 }));
 vi.mock('@/features/notes/blocks/EmbedPickDialog', () => ({
   EmbedPickDialog: ({
@@ -57,12 +61,15 @@ vi.mock('@/features/notes/blocks/EmbedPickDialog', () => ({
   ),
 }));
 vi.mock('@/features/films/FilmView', () => ({ FilmView: () => null }));
+vi.mock('@/features/flashcards/AppFilmFile', () => ({
+  default: () => null,
+}));
 
 const { createRoot } = await import('react-dom/client');
 const { QuestionCard } = await import('./QuestionCard');
 
 let current: Question;
-function Card({ anyFilm }: { anyFilm?: boolean }) {
+function Card({ anyFilm, quizId }: { anyFilm?: boolean; quizId?: string }) {
   const [question, setQuestion] = useState(() => {
     const blank = blankQuestion();
     const [part] = blank.parts;
@@ -79,6 +86,7 @@ function Card({ anyFilm }: { anyFilm?: boolean }) {
       addPartInFooter
       anyFilm={anyFilm}
       question={question}
+      quizId={quizId}
       uploadSample={async () => ({ board: 'b', image: 'i' })}
       write={(next) => {
         setQuestion(next);
@@ -88,34 +96,42 @@ function Card({ anyFilm }: { anyFilm?: boolean }) {
   );
 }
 
-it("inserts any of the person's films into a bank question", async () => {
+/** Picks a film in the question's Insert menu; answers the picker it used. */
+async function insertFilm(card: ReactNode) {
   const host = document.createElement('div');
   document.body.append(host);
   const root = createRoot(host);
-  const button = (label: string) =>
-    [...host.querySelectorAll('button')].find(
-      (element) => element.textContent === label
+  const open = (label: string) =>
+    act(async () =>
+      [...host.querySelectorAll('button')]
+        .find((element) => element.textContent === label)
+        ?.click()
     );
-  const open = (label: string) => act(async () => button(label)?.click());
-
-  // A question with neither a bank nor a quiz offers none.
-  await act(async () => root.render(<Card key="none" />));
-  await open('What moves?');
-  expect(button(m.question_ui_table())).toBeTruthy();
-  expect(button(m.editor_manim_film())).toBeFalsy();
-
-  await act(async () => root.render(<Card anyFilm key="bank" />));
+  await act(async () => root.render(card));
   await open('What moves?');
   await open(m.editor_manim_film());
-  await vi.waitFor(() =>
-    expect(host.querySelector('[data-picker="film everywhere"]')).toBeTruthy()
+  const pick = await vi.waitUntil(() =>
+    host.querySelector<HTMLButtonElement>('[data-picker]')
   );
-  await act(async () =>
-    host.querySelector<HTMLButtonElement>('[data-picker]')?.click()
-  );
-  expect(current.parts[0].blocks).toContainEqual({
-    fileId: 'f_wave',
-    type: 'film',
-  });
+  await act(async () => pick.click());
   await act(async () => root.unmount());
+  host.remove();
+  return pick.dataset.picker;
+}
+
+const film = { fileId: 'f_wave', type: 'film' };
+
+it("inserts any of the person's films into a bank question", async () => {
+  expect(await insertFilm(<Card anyFilm />)).toBe('film everywhere');
+  expect(current.parts[0].blocks).toContainEqual(film);
+  expect(linkFilms).not.toHaveBeenCalled();
+});
+
+it('links the film into a quiz before inserting it', async () => {
+  expect(await insertFilm(<Card quizId="q_1" />)).toBe('film ws_a');
+  expect(current.parts[0].blocks).toContainEqual(film);
+  expect(linkFilms).toHaveBeenCalledWith({
+    fileIds: ['f_wave'],
+    materialId: 'q_1',
+  });
 });

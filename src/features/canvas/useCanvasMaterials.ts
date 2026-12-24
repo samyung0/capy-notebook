@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useOwnedFiles, useOwnedMaterials } from '@/api/hooks';
-import type { MaterialListItem } from '@/api/types';
+import { useLinkFilms, useOwnedFiles, useOwnedMaterials } from '@/api/hooks';
+import type { MaterialListItem, SourceFile } from '@/api/types';
 import type { DrawingBoardOptions } from '@/features/blocksuite/drawingBoard';
 import type { CanvasBoard } from '@/features/canvas/useCanvasBoard';
 
@@ -20,14 +20,16 @@ export function useCanvasMaterials(workspaceId?: string) {
     fetchNextPage,
     hasNextPage,
     isFetchingNextPage,
+    isFetchNextPageError,
   } = useOwnedMaterials({
     kinds: ['quiz', 'flashcards'],
     scope: 'member',
     ...(workspaceId && { workspaceIds: [workspaceId] }),
   });
   useEffect(() => {
-    if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
-  }, [fetchNextPage, hasNextPage, isFetchingNextPage]);
+    if (hasNextPage && !isFetchingNextPage && !isFetchNextPageError)
+      void fetchNextPage();
+  }, [fetchNextPage, hasNextPage, isFetchingNextPage, isFetchNextPageError]);
   const materials = useMemo(
     () =>
       pages && !hasNextPage
@@ -41,35 +43,33 @@ export function useCanvasMaterials(workspaceId?: string) {
   return { materials, readAt: dataUpdatedAt };
 }
 
-/** The workspace's films for the film cards and the Misc panel's Film
- * (Epo 2026-11-27), every page, as the board's links carry them: `undefined`
- * until the last page is in. */
-export function useCanvasFilms(workspaceId: string) {
-  const { data, fetchNextPage, hasNextPage, isFetchingNextPage } =
-    useOwnedFiles({
-      kinds: ['film'],
-      scope: 'member',
-      workspaceIds: [workspaceId],
-    });
+/** The films for the film cards and the Misc panel's Film, every page:
+ * `undefined` until the last page is in. The person's to link, wherever they
+ * are (Epo 2026-12-24), a workspace canvas's own films first, among them any
+ * they can only open. */
+export function useCanvasFilms(workspaceId?: string) {
+  const {
+    data,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+    isFetchNextPageError,
+  } = useOwnedFiles({ kinds: ['film'], scope: 'member' });
   useEffect(() => {
-    if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
-  }, [fetchNextPage, hasNextPage, isFetchingNextPage]);
-  return useMemo(
-    () =>
-      data && !hasNextPage
-        ? data.pages
-            .flatMap((page) => page.items)
-            .filter((file) => !file.lostAccess)
-            .map(
-              ({ id, name }): LinkMaterial => ({
-                id,
-                kind: 'film',
-                title: name,
-              })
-            )
-        : undefined,
-    [data, hasNextPage]
-  );
+    if (hasNextPage && !isFetchingNextPage && !isFetchNextPageError)
+      void fetchNextPage();
+  }, [fetchNextPage, hasNextPage, isFetchingNextPage, isFetchNextPageError]);
+  return useMemo(() => {
+    if (!data || hasNextPage) return;
+    const files = data.pages.flatMap((page) => page.items);
+    const here = files.filter(
+      (file) => !!workspaceId && file.workspaceId === workspaceId
+    );
+    return [
+      ...here,
+      ...files.filter((file) => !here.includes(file) && file.rights?.trash),
+    ];
+  }, [data, hasNextPage, workspaceId]);
 }
 
 type LinkMaterial = NonNullable<
@@ -102,15 +102,20 @@ function withMade(listed: LinkMaterial[] | undefined, made: LinkMaterial[]) {
  * changes, not on each render of the page. A quiz or set New made is listed
  * from the moment the create returns, before the list's next read holds it:
  * its card runs and opens rather than reading as gone while the list catches
- * up. `materials` is that list, for the page's cards. */
+ * up. `materials` is that list, for the page's cards. The films are read
+ * apart: no quiz or set waits for them. */
 export function useCanvasLinks({
   account = false,
+  canvasId,
   create,
+  films,
   materials,
   open,
   readAt,
   workspaceId = '',
-}: Omit<WorkspaceLinks, 'materials'> & {
+}: Omit<WorkspaceLinks, 'films' | 'linkFilm' | 'materials'> & {
+  canvasId: string;
+  films: LinkMaterial[] | undefined;
   materials: LinkMaterial[] | undefined;
   /** When `materials` was read (`useCanvasMaterials`). */
   readAt: number;
@@ -118,6 +123,7 @@ export function useCanvasLinks({
   workspaceId?: string;
 }) {
   const [, setMadeSeen] = useState(0);
+  const { mutate: linkFilms } = useLinkFilms();
   const made = madeHere.get(workspaceId) ?? NONE;
   // A read after the create has it or not: the list decides from then on.
   useEffect(() => {
@@ -136,16 +142,20 @@ export function useCanvasLinks({
       ),
     [materials, made]
   );
-  const latest = useRef({ create, materials: listed, open });
+  const latest = useRef({ create, films, materials: listed, open });
   const board = useRef<CanvasBoard | null>(null);
   useEffect(() => {
     latest.current.materials = listed;
+    latest.current.films = films;
     board.current?.refreshCards();
-  }, [listed]);
+  }, [films, listed]);
   useEffect(() => {
     latest.current.create = create;
     latest.current.open = open;
   }, [create, open]);
+  // What one paste adds goes in one request. It waits for the connection, as
+  // the board's own edits do.
+  const adding = useRef(new Set<string>());
   const links = useMemo<WorkspaceLinks>(
     () => ({
       account,
@@ -162,10 +172,19 @@ export function useCanvasLinks({
         setMadeSeen((n) => n + 1);
         return item;
       },
+      films: () => latest.current.films,
+      linkFilm: (fileId) => {
+        if (adding.current.size === 0)
+          setTimeout(() => {
+            linkFilms({ fileIds: [...adding.current], materialId: canvasId });
+            adding.current.clear();
+          });
+        adding.current.add(fileId);
+      },
       materials: () => latest.current.materials,
       open: (id, kind) => latest.current.open(id, kind),
     }),
-    [account, workspaceId]
+    [account, canvasId, linkFilms, workspaceId]
   );
   return {
     links,
@@ -184,3 +203,9 @@ export const linkMaterial = (
   kind === 'quiz' || kind === 'flashcards'
     ? [{ id, kind, preview, title, workspace }]
     : [];
+
+/** A film as the board's links carry it. */
+export const linkFilm = (
+  { id, name }: SourceFile,
+  workspace?: LinkMaterial['workspace']
+): LinkMaterial => ({ id, kind: 'film', title: name, workspace });

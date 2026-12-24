@@ -2530,12 +2530,12 @@ export function assignmentTitle(id: string): string | null {
   return rows.get(id)?.title ?? null;
 }
 
-/** The titles of the published graded quizzes that show one of these files. */
+/** The titles of the graded quizzes that show one of these files. */
 export function gradedQuizzesShowing(fileIds: string[]) {
   seed();
   return [...rows.values()]
-    .filter(({ draft, questions }) => {
-      const shown = draft ? '' : JSON.stringify(questions ?? []);
+    .filter(({ questions }) => {
+      const shown = JSON.stringify(questions ?? []);
       return fileIds.some((id) => shown.includes(`"${id}"`));
     })
     .map((row) => row.title);

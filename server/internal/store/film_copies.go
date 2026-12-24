@@ -16,24 +16,25 @@ import (
 	"github.com/samyung0/capy-notebook/server/internal/sourceupload"
 )
 
-// The films a copy links (Epo 2026-12-23, "One rule everywhere"): a clone, a
-// quiz made or filled from a bank and a paste each link the same stored film
-// already where the copy goes, else copy it there as a file charged to whoever
-// copies, else leave it out, naming one over their per-file cap. planFilms
-// decides and copyFilmsTx makes the copies. A bank question's films are rows
-// of its own, made by the same rule (adoptBankFilmsTx).
+// The films a copy links (Epo 2026-12-23, "One rule everywhere"; 2026-12-24,
+// "The same film, linked"): a clone, a quiz made or filled from a bank and a
+// paste each keep the link to a film whoever copies manages. Any other becomes
+// the same stored film already where the copy goes, else a copy of it there, a
+// file charged to whoever copies, else is left out, naming one over their
+// per-file cap. planFilms decides and copyFilmsTx makes the copies. A bank
+// question's films are rows of its own, never linked (adoptBankFilmsTx).
 
 // linkedFilm is a film an item links, for who may read it.
 type linkedFilm struct {
 	id, bankQuestionID, workspaceID, payer string
-	// owner is its workspace's owner, or outside workspaces its payer.
-	owner  string
-	hidden bool
+	hidden                                 bool
 }
 
-// filmReadable is FileReadRole's rule for a film read in q: a bank
-// question's by its bank, one in no workspace by its payer, any other by the
-// workspace, hidden from members its editors' alone. roles keeps each
+// filmReadable is whether actorID may take film f into a copy: a bank
+// question's by its bank; any other when they uploaded it, read its file by
+// the workspace (one hidden from members its editors' alone), or play it in an
+// item (playsFilm). It is the read rule, never the clone rule, as a pasted
+// picture's is (Epo 2026-12-22, FC-M1, "Same as pictures"). roles keeps each
 // workspace's answer.
 func (s *Store) filmReadable(ctx context.Context, q queryer, actorID string, f linkedFilm, roles map[string]WorkspaceRole) (bool, error) {
 	if f.bankQuestionID != "" {
@@ -43,22 +44,23 @@ func (s *Store) filmReadable(ctx context.Context, q queryer, actorID string, f l
 		}
 		return err == nil, err
 	}
-	if f.workspaceID == "" {
-		return f.payer == actorID, nil
+	if f.payer == actorID {
+		return true, nil
 	}
-	role, seen := roles[f.workspaceID]
-	if !seen {
-		var err error
-		if _, role, err = workspaceRoles(ctx, q, actorID, f.workspaceID); err != nil && !errors.Is(err, ErrNotFound) {
-			return false, err
+	if f.workspaceID != "" {
+		role, seen := roles[f.workspaceID]
+		if !seen {
+			var err error
+			if _, role, err = workspaceRoles(ctx, q, actorID, f.workspaceID); err != nil && !errors.Is(err, ErrNotFound) {
+				return false, err
+			}
+			roles[f.workspaceID] = role
 		}
-		roles[f.workspaceID] = role
+		if role != "" && (!f.hidden || RoleCanEdit(role)) {
+			return true, nil
+		}
 	}
-	if role == "" || !f.hidden || RoleCanEdit(role) {
-		return role != "", nil
-	}
-	shown, err := hiddenShownFilms(ctx, q, actorID, f.workspaceID, []string{f.id})
-	return len(shown) > 0, err
+	return s.playsFilm(ctx, q, actorID, f.id)
 }
 
 // filmTarget is where a copy's films go: files of workspaceID, or for "" the
@@ -82,8 +84,9 @@ func (t filmTarget) holds(f linkedFilm) bool {
 	return f.bankQuestionID == "" && f.workspaceID == t.workspaceID && (t.workspaceID != "" || f.payer == t.ownerID)
 }
 
-// filmPlan is what each film a copied content links becomes: itself, the same
-// film already there, or its copy; a film left out has no link.
+// filmPlan is what each film a copied content links becomes: itself (there, or
+// the copier's to link), the same film already there, or its copy; a film left
+// out has no link.
 type filmPlan struct {
 	links map[string]string
 	// copies are the films to copy, each to the row links names.
@@ -100,10 +103,11 @@ func (p filmPlan) lost(questionID, id string) DroppedAsset {
 	return d
 }
 
-// planFilms decides what the films ids become at target for a copier under
-// limits. reads is whether they may copy a film from elsewhere. Films on one
-// stored object become one file, one there already hidden from members too, who
-// play it through the item that links it (hiddenShownFilms).
+// planFilms decides what the films ids become at target for a copier
+// (target.ownerID) under limits. reads is whether they may copy a film from
+// elsewhere that they do not manage. Films on one stored object become one
+// file, one there already hidden from members too, who play it through the item
+// that links it.
 func (s *Store) planFilms(ctx context.Context, q rowsQueryer, limits planlimits.Limits, target filmTarget, ids []string, reads func(linkedFilm) (bool, error)) (filmPlan, error) {
 	plan := filmPlan{links: map[string]string{}, over: map[string]DroppedAsset{}}
 	if len(ids) == 0 {
@@ -111,26 +115,27 @@ func (s *Store) planFilms(ctx context.Context, q rowsQueryer, limits planlimits.
 	}
 	place, at := target.place()
 	rows, err := q.Query(ctx, `SELECT b.id, COALESCE(b.bank_question_id,''), COALESCE(b.workspace_id,''), b.user_id,
-			COALESCE(w.user_id, b.user_id), b.hidden, b.name, b.size_bytes, COALESCE(b.blob_path,''),
+			b.hidden, b.name, b.size_bytes, COALESCE(b.blob_path,''),
 			b.trashed_at IS NOT NULL, b.status='ready' AND COALESCE(b.blob_path,'') <> '',
+			(SELECT `+managesFilmSQL("$3")+` FROM files f WHERE f.id=b.id AND `+ownFilmSQL+`) IS TRUE,
 			COALESCE((SELECT f.id FROM files f WHERE f.blob_path=b.blob_path AND `+place+` AND `+liveFilmSQL+`
 				ORDER BY f.hidden, f.added_at, f.id LIMIT 1), '')
-		FROM files b LEFT JOIN workspaces w ON w.id=b.workspace_id
+		FROM files b
 		WHERE b.id=ANY($1) AND b.kind='film' AND b.submission_position IS NULL ORDER BY b.added_at, b.id`,
-		ids, at)
+		ids, at, target.ownerID)
 	if err != nil {
 		return plan, err
 	}
 	type film struct {
 		linkedFilm
-		name, blob, there string
-		size              int64
-		trashed, ready    bool
+		name, blob, there       string
+		size                    int64
+		trashed, ready, manages bool
 	}
 	films, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (film, error) {
 		var f film
-		return f, row.Scan(&f.id, &f.bankQuestionID, &f.workspaceID, &f.payer, &f.owner, &f.hidden, &f.name, &f.size, &f.blob,
-			&f.trashed, &f.ready, &f.there)
+		return f, row.Scan(&f.id, &f.bankQuestionID, &f.workspaceID, &f.payer, &f.hidden, &f.name, &f.size, &f.blob,
+			&f.trashed, &f.ready, &f.manages, &f.there)
 	})
 	if err != nil {
 		return plan, err
@@ -142,6 +147,10 @@ func (s *Store) planFilms(ctx context.Context, q rowsQueryer, limits planlimits.
 			continue
 		}
 		if f.trashed || !f.ready {
+			continue
+		}
+		if f.manages {
+			plan.links[f.id] = f.id
 			continue
 		}
 		if may, err := reads(f.linkedFilm); err != nil {
@@ -167,56 +176,16 @@ func (s *Store) planFilms(ctx context.Context, q rowsQueryer, limits planlimits.
 	return plan, nil
 }
 
-// itemFilmReads is whether actorID may copy a film material src links: one
-// they read (filmReadable), or any film of the owner of an item kept outside
-// workspaces that they open and that shows it, as its readers play it: src, or
-// for a paste (no src) any such item. It is the read rule, never the clone rule, as
-// a pasted picture's is (Epo 2026-12-22, FC-M1, "Same as pictures").
-func (s *Store) itemFilmReads(ctx context.Context, q queryer, actorID string, src Material) func(linkedFilm) (bool, error) {
+// takesFilm is filmReadable for the films of a note, set or quiz: a bank
+// question's film only its bank gives.
+func (s *Store) takesFilm(ctx context.Context, q queryer, actorID string) func(linkedFilm) (bool, error) {
 	roles := map[string]WorkspaceRole{}
 	return func(f linkedFilm) (bool, error) {
 		if f.bankQuestionID != "" {
 			return false, nil
 		}
-		if src.ID != "" && src.WorkspaceID == "" && f.owner == src.OwnerUserID {
-			return true, nil
-		}
-		reads, err := s.filmReadable(ctx, q, actorID, f, roles)
-		if reads || err != nil || src.ID != "" {
-			return reads, err
-		}
-		return standaloneShowsFilm(ctx, q, actorID, f)
+		return s.filmReadable(ctx, q, actorID, f, roles)
 	}
-}
-
-// standaloneShowsFilm is whether an item f's owner keeps outside workspaces,
-// and userID opens, shows f.
-func standaloneShowsFilm(ctx context.Context, q queryer, userID string, f linkedFilm) (bool, error) {
-	rows, err := q.Query(ctx, `SELECT m.id, m.content FROM materials m
-		WHERE m.owner_user_id=$1 AND m.workspace_id IS NULL AND m.trashed_at IS NULL
-			AND m.kind IN ('note','quiz','flashcards') AND strpos(m.content::text, $2) > 0`, f.owner, f.id)
-	if err != nil {
-		return false, err
-	}
-	type item struct{ id, content string }
-	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (item, error) {
-		var out item
-		return out, row.Scan(&out.id, &out.content)
-	})
-	if err != nil {
-		return false, err
-	}
-	for _, m := range items {
-		if films, err := materialdoc.FilmFileIDs(m.content); err != nil || !slices.Contains(films, f.id) {
-			continue
-		}
-		if _, err := materialEffectiveAccess(ctx, q, userID, m.id); err == nil {
-			return true, nil
-		} else if !errors.Is(err, ErrNotFound) {
-			return false, err
-		}
-	}
-	return false, nil
 }
 
 // contentFilms are the distinct films contents link, in order.
@@ -414,15 +383,17 @@ func overQuota(err error) bool {
 	return errors.As(err, &storage) || errors.As(err, &files)
 }
 
-// AdoptFilms answers the film blocks an update brought into note materialID
-// with films of the note's own place (Epo 2026-12-23, "a pasted film becomes a
-// file of the workspace it is pasted into"): one there keeps its id, in the
-// trash too, another the actor reads becomes the same film already there or a
-// copy, in the note's topic, hidden as the note is and charged to the actor,
-// and anything else is left out and answered in Dropped. One the note, as last
-// saved, already shows keeps its id wherever it is, so moving or duplicating
-// its block copies and drops nothing (Epo 2026-12-23, OC-M1). The caller checked
-// edit access; limits are the actor's.
+// AdoptFilms answers the film blocks an update brought into note materialID,
+// inserted or pasted, with the films it may show, and links them for the actor:
+// one the actor manages keeps its id wherever it is (Epo 2026-12-24, "The same
+// film, linked"), as one in the note's own place does, in the trash too;
+// another they can play becomes the same film already there or a copy, a file
+// in the note's topic, hidden as the note is and charged to the actor; and
+// anything else is left out and answered in Dropped. One the note, as last
+// saved, already shows keeps its id, so moving or duplicating its block copies
+// and drops nothing (Epo 2026-12-23, OC-M1), and so does one it was linked to
+// before, brought back by an undo or a cut and paste, whoever does it. The caller checked edit access;
+// limits are the actor's.
 func (s *Store) AdoptFilms(ctx context.Context, actorID, workspaceID, materialID string, ids []string, limits planlimits.Limits) (map[string]string, PasteOutcome, error) {
 	var out PasteOutcome
 	var plan filmPlan
@@ -441,13 +412,18 @@ func (s *Store) AdoptFilms(ctx context.Context, actorID, workspaceID, materialID
 		if err != nil {
 			return err
 		}
-		pasted := slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return slices.Contains(shown, id) })
+		linked, err := openFilmsTx(ctx, tx, materialID)
+		if err != nil {
+			return err
+		}
+		own := append(shown, linked...)
+		pasted := slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return slices.Contains(own, id) })
 		// Held as AdoptEditorAssets holds its sources.
 		if _, err := tx.Exec(ctx, `SELECT 1 FROM files WHERE id=ANY($1) ORDER BY id FOR SHARE`, pasted); err != nil {
 			return err
 		}
 		if plan, err = s.planFilms(ctx, tx, limits, filmTarget{workspaceID: workspaceID, ownerID: actorID, trashed: true}, pasted,
-			s.itemFilmReads(ctx, tx, actorID, Material{})); err != nil {
+			s.takesFilm(ctx, tx, actorID)); err != nil {
 			return err
 		}
 		for _, id := range pasted {
@@ -465,11 +441,11 @@ func (s *Store) AdoptFilms(ctx context.Context, actorID, workspaceID, materialID
 			out.Files = len(plan.copies)
 		}
 		for _, id := range ids {
-			if slices.Contains(shown, id) {
+			if slices.Contains(own, id) {
 				plan.links[id] = id
 			}
 		}
-		return nil
+		return linkFilmsTx(ctx, tx, materialID, actorID, slices.Collect(maps.Values(plan.links)))
 	})
 	if err != nil {
 		return nil, PasteOutcome{}, err

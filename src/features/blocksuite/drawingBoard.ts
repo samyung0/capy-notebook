@@ -185,6 +185,7 @@ import {
   cardViews,
   lendWorkspace,
   MATERIAL_FLAVOUR,
+  type MaterialBlockModel,
   refreshMaterialCards,
   type WorkspaceLinks,
 } from './boardCards';
@@ -726,6 +727,14 @@ export function mountDrawingBoard(
       store.withoutTransact(() =>
         store.updateBlock(model, { size: to.bytes, sourceId: to.id })
       );
+  });
+  // A film card this tab adds, placed or pasted.
+  const filmAdds = store.slots.blockUpdated.subscribe((change) => {
+    if (change.type !== 'add' || change.flavour !== MATERIAL_FLAVOUR) return;
+    if (!change.isLocal) return;
+    const model = store.getModelById(change.id) as MaterialBlockModel | null;
+    if (model?.props.kind === 'film')
+      options.workspace?.linkFilm(model.props.materialId);
   });
   const drawn = [
     ...formulaExtensions,
@@ -1682,6 +1691,7 @@ export function mountDrawingBoard(
       unwatchTool();
       unguard?.();
       imageAdds.unsubscribe();
+      filmAdds.unsubscribe();
       document.removeEventListener('keydown', slotKeys);
       for (const type of ['paste', 'drop', 'keydown', 'pointerdown'])
         board.removeEventListener(type, refuseAdd, true);

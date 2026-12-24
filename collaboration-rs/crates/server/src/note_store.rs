@@ -3,7 +3,7 @@
 //! `material_yjs_updates`. Every write takes the material's advisory lock, as
 //! the Node server's `persistence.ts` does.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::HashSet;
 use std::sync::{Arc, LazyLock, Mutex};
 
 use deadpool_postgres::{Pool, Transaction};
@@ -17,7 +17,7 @@ use yrs::{IdSet, ReadTxn, StateVector, Transact};
 
 use crate::access::{self, AccessError};
 use crate::board::{Indexes, StoredIndexes};
-use crate::model::Model;
+use crate::model::{BoardIds, Model};
 use crate::observe::{self, Level, log};
 use crate::sessions;
 
@@ -1557,14 +1557,15 @@ pub struct BoardRows {
 }
 
 /// What a board projection compares against, read in its snapshot: Go's
-/// projected version and the images its stored `canvas_board` block names,
-/// and every editor asset of the canvas, pending or ready, in its hidden
-/// trash or not (a purged one is gone), which its images are matched
-/// against.
+/// projected version and what its stored `canvas_board` block names; every
+/// editor asset of the canvas, pending or ready, in its hidden trash or not (a
+/// purged one is gone), which its images are matched against; and every film
+/// it links or did (`file_links`), which its films are.
 pub struct Held {
     pub projected_version: i64,
-    pub images: BTreeSet<String>,
+    pub named: BoardIds,
     pub assets: HashSet<String>,
+    pub films: HashSet<String>,
 }
 
 /// What a projection reads of a material's durable state.
@@ -1603,7 +1604,10 @@ pub async fn durable(
                     CASE WHEN ($2 AND m.kind='quiz' AND d.stored_version=d.projected_version)
                            OR (m.kind='canvas' AND d.base_projection IS NOT NULL)
                          THEN NULL ELSE d.state END AS state,
-                    CASE WHEN m.kind='canvas' THEN m.content->'value'->0->'images' END AS images
+                    CASE WHEN m.kind='canvas' THEN m.content->'value'->0->'images' END AS images,
+                    -- A block stored before it listed its films names none.
+                    CASE WHEN m.kind='canvas'
+                         THEN COALESCE(m.content->'value'->0->'films', '[]') END AS films
              FROM material_yjs_documents d JOIN materials m ON m.id=d.material_id
              WHERE d.material_id=$1",
             &[&material_id, &skip_current_quiz],
@@ -1624,22 +1628,29 @@ pub async fn durable(
     largest.note(longest(&log));
     let held = match Model::of(&kind) {
         Model::Board => {
-            // `editor_assets_material_idx` (material_id, status).
-            let assets = tx
+            // `editor_assets_material_idx` (material_id, status) and
+            // `file_links` (material_id, file_id).
+            let known = tx
                 .query(
-                    "SELECT id FROM editor_assets WHERE material_id=$1",
+                    "SELECT id, false AS film FROM editor_assets WHERE material_id=$1
+                     UNION ALL SELECT file_id, true FROM file_links WHERE material_id=$1",
                     &[&material_id],
                 )
-                .await?
-                .iter()
-                .map(|asset| asset.get("id"))
-                .collect();
+                .await?;
+            let ids = |film: bool| {
+                known
+                    .iter()
+                    .filter(|row| row.get::<_, bool>("film") == film)
+                    .map(|row| row.get("id"))
+                    .collect()
+            };
             // A canvas's content is its one `canvas_board` block; null fails.
-            let images: Value = row.get::<_, Option<Value>>("images").unwrap_or_default();
+            let list = |key: &str| row.get::<_, Option<Value>>(key).unwrap_or_default();
             Some(Held {
                 projected_version: row.get("projected_version"),
-                images: crate::model::image_ids(&images).map_err(StoreError::Other)?,
-                assets,
+                named: BoardIds::of(&list("images"), &list("films")).map_err(StoreError::Other)?,
+                assets: ids(false),
+                films: ids(true),
             })
         }
         _ => None,
@@ -1986,7 +1997,7 @@ mod tests {
         let Some(pool) = it_pool() else { return };
         let block = serde_json::json!({
             "type": "canvas_board", "id": "board", "children": [{ "text": "" }],
-            "version": 0, "images": [],
+            "version": 0, "images": [], "films": [],
         });
         let board = it_material(&pool, "canvas", block).await;
         let loaded = load(&pool, &board, 1, Doc::Content).await.unwrap();
@@ -2068,7 +2079,7 @@ mod tests {
         let Some(pool) = it_pool() else { return };
         let block = serde_json::json!({
             "type": "canvas_board", "id": "board", "children": [{ "text": "" }],
-            "version": 0, "images": [],
+            "version": 0, "images": [], "films": [],
         });
         let board = it_material(&pool, "canvas", block).await;
         let loaded = load(&pool, &board, 1, Doc::Content).await.unwrap();
@@ -2115,7 +2126,7 @@ mod tests {
         let Some(pool) = it_pool() else { return };
         let block = serde_json::json!({
             "type": "canvas_board", "id": "board", "children": [{ "text": "" }],
-            "version": 0, "images": [],
+            "version": 0, "images": [], "films": [],
         });
         let board = it_material(&pool, "canvas", block).await;
         let (asset, trashed) = (format!("asset_{board}"), format!("trashed_{board}"));
@@ -2152,7 +2163,7 @@ mod tests {
         };
         let seed = serde_json::json!([{
             "type": "canvas_board", "id": "board", "children": [{ "text": "" }],
-            "version": 1, "images": [],
+            "version": 1, "images": [], "films": [],
         }]);
         assert_eq!(stored(&pool).await, Some(seed.clone()));
         // An image drawn by another client, stored as a row.
@@ -2180,7 +2191,10 @@ mod tests {
             (version, seed, vec![row])
         );
         let held = between.held;
-        assert_eq!((held.projected_version, held.images), (1, BTreeSet::new()));
+        assert_eq!(
+            (held.projected_version, held.named),
+            (1, BoardIds::default())
+        );
         assert_eq!(held.assets, HashSet::from([asset.clone(), trashed]));
         fold(&pool, &board, 1, Doc::Content, None, None, None)
             .await
@@ -2188,7 +2202,7 @@ mod tests {
             .unwrap();
         let projection = serde_json::json!([{
             "type": "canvas_board", "id": "board", "children": [{ "text": "" }],
-            "version": version, "images": [{ "assetId": asset }],
+            "version": version, "images": [{ "assetId": asset }], "films": [],
         }]);
         assert_eq!(stored(&pool).await, Some(projection));
         // A base stored before its projection was is read for a replay.
@@ -2220,7 +2234,7 @@ mod tests {
         let Some(pool) = it_pool() else { return };
         let block = serde_json::json!({
             "type": "canvas_board", "id": "board", "children": [{ "text": "" }],
-            "version": 0, "images": [],
+            "version": 0, "images": [], "films": [],
         });
         let board = it_material(&pool, "canvas", block).await;
         let loaded = load(&pool, &board, 1, Doc::Content).await.unwrap();

@@ -1248,7 +1248,8 @@ until the repointed node is saved. Copies over the writer's quota are all
 left out and
 the answer says `storageRefused`; restores still land. One past their plan's
 cap for a picture or clip is left out alone and named (`droppedAssets`; Epo
-2026-12-23). A pasted film block becomes a file of the note's place, charged to
+2026-12-23). A pasted film the writer manages stays linked and costs nothing
+(Epo 2026-12-24); another becomes a file of the note's place, charged to
 the writer in full under the same gate and the workspace's file count
 (`AdoptFilms`, at most 50 `filmIds` a call; [films](films.md#copies-and-pastes)). One transaction locks
 the target scope, share-locks the source rows, locks their blob paths in order
@@ -1293,9 +1294,9 @@ paths remain shared through blob refcounting. Source workspace asset IDs never
 survive in the copy. A cloned file's saved edits travel as a new
 `source_documents` row (epoch 1, same base, state and pending effects) whose
 generated `storage_bytes` charges the payer like the source's charged its
-own. A note, set or quiz clone also copies each film it links that is not
-in the destination already and that the cloner may read (Epo 2026-12-22,
-"Files next to the copy"; [films](films.md#copies-and-pastes)): a file row on the
+own. A note, set or quiz clone also copies each film it links that the cloner
+can play, does not manage (theirs stay linked, Epo 2026-12-24) and that is not
+in the destination already ([films](films.md#copies-and-pastes)): a file row on the
 film's stored object, its blob path locked with the assets', charged to the
 cloner in the same gate (its bytes and its thumbnail's), counted toward the
 destination workspace's file total only, never an upload's batch cap (Epo

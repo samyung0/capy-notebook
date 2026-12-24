@@ -140,7 +140,7 @@ type AssignmentFile struct {
 	Name       string  `json:"name"`
 	// Kind is the file's or material's kind, which picks its icon.
 	Kind string `json:"kind"`
-	// WorkspaceID and WorkspaceName are where it sits and opens: the class's.
+	// WorkspaceID and WorkspaceName are the class's, none for a file moved away.
 	WorkspaceID   *string `json:"workspaceId,omitempty"`
 	WorkspaceName string  `json:"workspaceName,omitempty"`
 	// ThumbnailKey is a file's page-1 WebP, which getAssignment signs into
@@ -580,21 +580,25 @@ const countedAttemptOrder = attemptMarkSQL + ` / NULLIF(t.total, 0) DESC NULLS L
 // fillAssignmentFiles adds each unmarked assignment's files the caller can see,
 // in the order added, and takes its topics from them, the most used first.
 func (s *Store) fillAssignmentFiles(ctx context.Context, userID string, ids []string, at map[string]int, list []Assignment) error {
-	// An assignment's files are its workspace's. A file's graded quiz names its question paper to those given it, hidden
-	// or not; a hidden one's topic, page 1 and opening text wait for their
-	// Start, as FileReadRole opens it then.
+	// A posted assignment shows its files to those given it, hidden from members
+	// or moved to another workspace since (assignedSQL opens them). A hidden
+	// question paper's page 1 and opening text, and a moved one's, wait for their
+	// Start, as FileReadRole opens it then. A moved file has no topic here and
+	// does not say where it went, which may be a workspace not theirs to know.
 	rows, err := s.pool.Query(ctx, `SELECT af.assignment_id, f.id, m.id, COALESCE(f.name, m.title), COALESCE(f.kind::text, m.kind::text),
-			CASE WHEN o.shown THEN COALESCE(f.topic_id, m.topic_id) END, fw.id, COALESCE(fw.name, ''),
+			CASE WHEN o.shown AND fw.id=a.workspace_id THEN COALESCE(f.topic_id, m.topic_id) END,
+			CASE WHEN fw.id=a.workspace_id THEN fw.id END, CASE WHEN fw.id=a.workspace_id THEN fw.name ELSE '' END,
 			CASE WHEN o.shown THEN COALESCE(f.thumbnail_key, '') ELSE '' END, CASE WHEN o.shown THEN COALESCE(f.preview, m.preview) END
 		FROM assignment_files af
 		JOIN assignments a ON a.id=af.assignment_id
 		LEFT JOIN files f ON f.id=af.file_id AND f.trashed_at IS NULL
 		LEFT JOIN materials m ON m.id=af.material_id AND m.trashed_at IS NULL
 		LEFT JOIN workspaces fw ON fw.id=COALESCE(f.workspace_id, m.workspace_id)
-		CROSS JOIN LATERAL (SELECT NOT workspace_item_visible(COALESCE(f.hidden, `+materialHiddenSQL+`), a.workspace_id, $2) AS unseen) v
-		CROSS JOIN LATERAL (SELECT NOT v.unseen OR EXISTS (SELECT 1 FROM attempts t WHERE t.assignment_id=a.id AND t.user_id=$2) AS shown) o
+		CROSS JOIN LATERAL (SELECT NOT workspace_item_visible(COALESCE(f.hidden, `+materialHiddenSQL+`)
+			OR fw.id IS DISTINCT FROM a.workspace_id, a.workspace_id, $2) AS unseen) v
+		CROSS JOIN LATERAL (SELECT NOT v.unseen OR NOT a.paper_file OR EXISTS (SELECT 1 FROM attempts t WHERE t.assignment_id=a.id AND t.user_id=$2) AS shown) o
 		WHERE af.assignment_id = ANY($1) AND (f.id IS NOT NULL OR m.id IS NOT NULL)
-			AND ((a.paper_file AND NOT a.draft AND f.workspace_id=a.workspace_id) OR NOT v.unseen)
+			AND (NOT a.draft OR NOT v.unseen)
 		ORDER BY af.assignment_id, af.position`, ids, userID)
 	if err != nil {
 		return err
@@ -961,8 +965,9 @@ func assignmentWorkspace(ctx context.Context, q rowQueryer, id string) (string, 
 
 // checkAssignmentForm checks the form against the workspace, in the write's
 // transaction: an assignment's quiz, assignees and files must belong here, the
-// files among those the actor sees.
-func checkAssignmentForm(ctx context.Context, tx pgx.Tx, wsID, actorID string, form AssignmentForm) error {
+// files among those the actor sees or that assignment id ("" for a new one)
+// holds, moved away since.
+func checkAssignmentForm(ctx context.Context, tx pgx.Tx, wsID, actorID, id string, form AssignmentForm) error {
 	if form.Kind != AssignmentMarked && form.Kind != AssignmentUnmarked {
 		return assignmentInput("choose marked or unmarked")
 	}
@@ -1035,8 +1040,9 @@ func checkAssignmentForm(ctx context.Context, tx pgx.Tx, wsID, actorID string, f
 		var err error
 		switch {
 		case f.FileID != "" && f.MaterialID == "":
-			err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM files WHERE id=$1 AND workspace_id=$2 AND trashed_at IS NULL
-				AND workspace_item_visible(hidden, workspace_id, $3))`, f.FileID, wsID, actorID).Scan(&found)
+			err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM files WHERE id=$1 AND trashed_at IS NULL
+				AND (workspace_id=$2 AND workspace_item_visible(hidden, workspace_id, $3)
+					OR EXISTS (SELECT 1 FROM assignment_files WHERE assignment_id=$4 AND file_id=$1)))`, f.FileID, wsID, actorID, id).Scan(&found)
 		case f.MaterialID != "" && f.FileID == "":
 			err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM materials WHERE id=$1 AND workspace_id=$2 AND trashed_at IS NULL AND parent_material_id IS NULL AND assignment_id IS NULL
 				AND workspace_item_visible(hidden, workspace_id, $3))`, f.MaterialID, wsID, actorID).Scan(&found)
@@ -1178,7 +1184,7 @@ func (s *Store) checkNewAssignmentTx(ctx context.Context, tx pgx.Tx, actorID, ws
 	if err := s.lockAssignmentStaffTx(ctx, tx, wsID, actorID); err != nil {
 		return err
 	}
-	if err := checkAssignmentForm(ctx, tx, wsID, actorID, form); err != nil {
+	if err := checkAssignmentForm(ctx, tx, wsID, actorID, "", form); err != nil {
 		return err
 	}
 	// Its submitted work will be billed to its maker: one whose storage is full
@@ -1398,6 +1404,13 @@ func (s *Store) publishAssignmentTx(ctx context.Context, tx pgx.Tx, id, wsID, ac
 	if err != nil {
 		return err
 	}
+	var films []string
+	for _, q := range qs {
+		films = append(films, questionFilmIDs(q)...)
+	}
+	if err := linkAssignmentFilmsTx(ctx, tx, id, films); err != nil {
+		return err
+	}
 	var marks float64
 	for _, q := range qs {
 		if !questions.RewriteAssetIDs(q, idMap) {
@@ -1526,7 +1539,7 @@ func (s *Store) UpdateAssignment(ctx context.Context, actorID, id string, form A
 		if quizID != nil {
 			form.QuizID = *quizID
 		}
-		if err := checkAssignmentForm(ctx, tx, wsID, actorID, form); err != nil {
+		if err := checkAssignmentForm(ctx, tx, wsID, actorID, id, form); err != nil {
 			return err
 		}
 		if form.AllowUploads && !draft && !paperFile {
@@ -1583,7 +1596,7 @@ func setPaperMarksTx(ctx context.Context, tx pgx.Tx, id string, marks int) error
 // ChangePaperFile points a file's graded quiz at another file of its
 // workspace (Epo 2026-11-20, "Change file", as Gradescope replaces a template
 // PDF): answers and marks stay, and those who started read the new file from
-// their next open (paperReaderSQL follows the row). A file gone from it is
+// their next open (assignedSQL follows the row). A file gone from it is
 // chosen again the same way.
 func (s *Store) ChangePaperFile(ctx context.Context, actorID, id, fileID string, now time.Time) (Assignment, error) {
 	wsID, err := assignmentWorkspace(ctx, s.pool, id)

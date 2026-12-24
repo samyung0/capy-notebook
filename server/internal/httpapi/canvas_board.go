@@ -346,8 +346,8 @@ func (a *api) fillCard(ctx context.Context, canvas store.Canvas, n int, card map
 // cardMaterial is what a material card on canvas may show, as the canvas's
 // Misc panel lists it (useCanvasMaterials, useCanvasFilms): a quiz or flashcard
 // set of its own (not one inside a note, nor a graded quiz's) the caller can
-// open, in the canvas's workspace when it was drawn in one; or a film there.
-// A canvas outside workspaces shows no films.
+// open, in the canvas's workspace when it was drawn in one; or a film they
+// manage, wherever it is, or that the canvas shows already.
 func (a *api) cardMaterial(ctx context.Context, canvas store.Canvas, id string) (kind, title string, err error) {
 	refuse := func(detail string) (string, string, error) {
 		return "", "", &huma.ErrorModel{
@@ -356,7 +356,7 @@ func (a *api) cardMaterial(ctx context.Context, canvas store.Canvas, id string) 
 		}
 	}
 	unknown := fmt.Sprintf("no quiz, flashcard set or film %s that the user can open", id)
-	elsewhere := "this canvas's cards show the quizzes, flashcard sets and films of its own workspace"
+	elsewhere := "this canvas's cards show the quizzes and flashcard sets of its own workspace"
 	// Who may open it: a role, or not found.
 	opens := func(role store.WorkspaceRole, err error) (bool, error) {
 		if errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrForbidden) {
@@ -391,17 +391,14 @@ func (a *api) cardMaterial(ctx context.Context, canvas store.Canvas, id string) 
 	if err != nil {
 		return "", "", err
 	}
-	if ok, err := opens(a.s.FileEffectiveRole(ctx, user, id)); err != nil || !ok || file.Kind != store.FileFilm {
+	if ok, err := a.s.CanLinkFilms(ctx, user, canvas.ID, []string{id}); err != nil || !ok {
 		if err != nil {
 			return "", "", err
 		}
-		return refuse(unknown)
+		return refuse(fmt.Sprintf("no film %s ready that the user uploaded, or that is in a workspace they own or edit", id))
 	}
-	if canvas.CanvasWorkspaceID == "" {
-		return refuse("a canvas outside workspaces shows no film cards")
-	}
-	if file.WorkspaceID != canvas.CanvasWorkspaceID {
-		return refuse(elsewhere)
+	if err := a.s.LinkFilms(ctx, user, canvas.ID, []string{id}); err != nil {
+		return "", "", err
 	}
 	return string(store.FileFilm), file.Name, nil
 }

@@ -1017,6 +1017,25 @@ export const SetAssignmentDoneResponse = zod.void()
 
 
 /**
+ * @summary Get a film a graded quiz’s questions show, for its staff and members who started it
+ */
+export const GetAssignmentFilmParams = zod.object({
+  "id": zod.string(),
+  "fileId": zod.string()
+})
+
+export const GetAssignmentFilmResponse = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "filmDisplay": zod.object({
+  "hideControls": zod.boolean(),
+  "transparent": zod.boolean()
+}).optional(),
+  "thumbnailUrl": zod.string().optional().describe('Hour-stable presigned GET of the film\'s first frame; absent when it has none'),
+  "url": zod.string()
+})
+
+
+/**
  * @summary Set or clear a member's grade on an assignment graded on points
  */
 export const SetAssignmentGradeParams = zod.object({
@@ -3999,23 +4018,6 @@ export const CreateStandaloneBlankFileResponse = zod.object({
 
 
 /**
- * @summary The published graded quizzes that show the caller's or their workspace's films, to warn before trashing or moving them
- */
-export const listFilmGradedQuizzesBodyFileIdsMax = 500;
-
-
-
-export const ListFilmGradedQuizzesBody = zod.object({
-  "fileIds": zod.array(zod.string()).min(1).max(listFilmGradedQuizzesBodyFileIdsMax)
-})
-
-export const ListFilmGradedQuizzesResponse = zod.object({
-  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
-  "titles": zod.array(zod.string()).describe('Each quiz\'s title, in the order posted; empty for one of a workspace the caller does not edit')
-})
-
-
-/**
  * @summary Move files into a workspace
  */
 export const moveFilesBodyFileIdsMax = 20;
@@ -4121,6 +4123,25 @@ export const MoveFilesResponseItem = zod.object({
   "workspaceName": zod.string().optional()
 })
 export const MoveFilesResponse = zod.array(MoveFilesResponseItem)
+
+
+/**
+ * @summary Where films the caller manages are shown, for the warning before they are deleted
+ */
+export const listFilmsShownInBodyFileIdsMax = 500;
+
+
+
+export const ListFilmsShownInBody = zod.object({
+  "fileIds": zod.array(zod.string()).max(listFilmsShownInBodyFileIdsMax).nullish(),
+  "workspaceId": zod.string().optional().describe('Every film of this workspace, shown outside it')
+})
+
+export const ListFilmsShownInResponse = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "others": zod.int().describe('How many other items show them'),
+  "titles": zod.array(zod.string()).describe('The items the caller edits, by title; an untitled one is empty')
+})
 
 
 /**
@@ -8037,7 +8058,25 @@ export const CreateEmbeddedMaterialResponse = zod.object({
 
 
 /**
- * @summary Get a film a shared material links, for a signed-in reader who may view it
+ * @summary Link films the caller puts in a quiz, set or canvas they edit: ones they manage then play for whoever opens it
+ */
+export const LinkMaterialFilmsParams = zod.object({
+  "id": zod.string()
+})
+
+export const linkMaterialFilmsBodyFileIdsMax = 100;
+
+
+
+export const LinkMaterialFilmsBody = zod.object({
+  "fileIds": zod.array(zod.string()).min(1).max(linkMaterialFilmsBodyFileIdsMax)
+})
+
+export const LinkMaterialFilmsResponse = zod.void()
+
+
+/**
+ * @summary Get a film an item shows, for a signed-in reader who may view the item
  */
 export const GetMaterialFilmParams = zod.object({
   "id": zod.string(),
@@ -8950,7 +8989,7 @@ export const GetAnonymousFlashcardAssetResponse = zod.object({
 
 
 /**
- * @summary Get a film a shared set’s card links, owned by the set’s owner
+ * @summary Get a film a shared set’s card shows
  */
 export const GetAnonymousFlashcardFilmParams = zod.object({
   "token": zod.string(),
@@ -9136,7 +9175,7 @@ export const GetAnonymousNoteBoardResponse = zod.unknown().describe('The board a
 
 
 /**
- * @summary Get a film linked and owned by a shared note’s owner
+ * @summary Get a film a shared note shows
  */
 export const GetAnonymousNoteFilmParams = zod.object({
   "token": zod.string(),
@@ -9350,7 +9389,7 @@ export const SharedCodingInputsResponse = zod.object({
 
 
 /**
- * @summary Get a film a shared quiz question links, owned by the quiz’s owner
+ * @summary Get a film a shared quiz question shows
  */
 export const GetAnonymousQuizFilmParams = zod.object({
   "token": zod.string(),

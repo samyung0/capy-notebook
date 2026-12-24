@@ -281,7 +281,7 @@ func (s *Store) copyEmbeddedTx(
 	}
 	films, err := s.planFilms(ctx, tx, limits, filmTarget{
 		workspaceID: note.WorkspaceID, ownerID: actorID,
-	}, filmIDs, s.itemFilmReads(ctx, tx, actorID, src))
+	}, filmIDs, s.takesFilm(ctx, tx, actorID))
 	if err != nil {
 		return "", MaterialCopied{}, err
 	}
@@ -339,7 +339,10 @@ func (s *Store) copyEmbeddedTx(
 		actorID: actorID, workspaceID: note.WorkspaceID, topicID: note.TopicID, hidden: &note.Hidden,
 		sources: films.copies, links: films.links,
 	})
-	return id, copied, err
+	if err != nil {
+		return "", MaterialCopied{}, err
+	}
+	return id, copied, linkContentFilmsTx(ctx, tx, id, actorID, content)
 }
 
 func (draft EmbeddedDraft) content() (string, error) {

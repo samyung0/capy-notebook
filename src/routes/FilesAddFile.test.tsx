@@ -15,7 +15,10 @@ Object.assign(globalThis, { document, IS_REACT_ACT_ENVIRONMENT: true, window });
 
 const state = vi.hoisted(() => ({ workspaces: [] as Partial<Workspace>[] }));
 vi.mock('@/api/hooks', () => ({
-  filmQuizzesQuery: () => ({ queryFn: () => [], queryKey: ['films'] }),
+  filmsShownInQuery: () => ({
+    queryFn: () => ({ others: 0, titles: [] }),
+    queryKey: ['films'],
+  }),
   useDeleteEditorAsset: () => ({ mutateAsync: vi.fn() }),
   useDeleteOwnedFile: () => ({ mutateAsync: vi.fn() }),
   useDeleteOwnedMaterial: () => ({ mutateAsync: vi.fn() }),

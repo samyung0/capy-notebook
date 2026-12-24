@@ -310,17 +310,12 @@ script receives. The note's asset route also serves an image one of those embeds
 Every visitor checks an embedded quiz one question at a time (`questionId` in, the graded question out) at
 `POST /api/public/notes/{token}/quizzes/{quizId}/grade`, which marks as the quiz's check does, stores nothing, and
 returns 404 for any quiz the note does not embed and reference.
-A shared quiz resolves a film through `GET /api/public/quizzes/{token}/films/{fileId}` only if a stem, group or part block references it. A quiz embedded in a shared note uses the parent note’s film route. The same ownership and availability checks apply.
-
-A film block on a shared note requests `GET /api/public/notes/{token}/films/{fileId}`
-when it comes into view. A card's film (Epo 2026-12-18) is read when its card
-shows, for its still: through the note's route in a shared note's embedded
-set, through `GET /api/public/flashcards/{token}/films/{fileId}` on a shared
-set (`getAnonymousFlashcardFilm`). The note or set must currently be shared
-and reference that ready, untrashed film: the note in a top-level film block
-or on a face of a written card of a set it embeds (`AnonymousNoteFilm`), the
-set on a face of one of its written cards (`AnonymousFlashcardFilm`). The
-material's owner must own the file (workspace owner for a workspace file).
+A film on a shared page is read when it comes into view, or for a card's still
+when the card shows: `GET /api/public/{notes,flashcards,quizzes}/{token}/films/{fileId}`,
+a note's embedded quizzes and sets through the note's. The item must currently
+be shared and show that ready, untrashed film by a link that opens it
+(`AnonymousFilm`, `file_links`; [who links and who
+plays](films.md#who-links-and-who-plays)), and the film's owner's account be live.
 Submission files are excluded. The response is `no-store` and contains
 display settings, a five-minute signed read URL and, when the film has one,
 the hour-stable link to its first frame (`thumbnailUrl`, a card's still).
@@ -328,21 +323,15 @@ Unlinking the film or making the item private prevents new links even while
 the HTML is cached. A previously issued URL lasts until it expires. Only
 notes, quizzes and sets allow the same-origin film engine frame.
 
-Signed in, the same films play (Epo 2026-12-18, "both should allow playing"):
-a reader who may view the note or set (`MaterialEffectiveRole`: its owner, a
-redeemed link, a public item) but cannot read the film's file or workspace
-gets the same answer from `GET /api/materials/{id}/films/{fileId}`
-(`getMaterialFilm`, `store.MaterialFilm`). The view check takes the place of
-the token; every check above still applies, so the item must be a standalone
-link or public note or set. Through a set embedded in a note, only films on
-that set's own written cards play, while its visible note references it
-("Tighten embedded sets"). A workspace item's films follow the workspace's
-access only: the route answers 404 for them, and a member's own read plays
-one hidden from members that the item shows ([shown films](films.md#hidden-films)). The app asks it only after the reader's own read of the file is
-refused with 403 or 404, and remembers that per film while the item is open
-(`ItemFilms`, [films](films.md#in-notes-and-on-the-canvas)), on the
-item's page and on a set's attempt result page ("Result pages too"; attempts
-are kept only for workspace sets, so there it answers 404 today).
+Signed in, whoever can open the item plays the same films (Epo 2026-12-24), a
+workspace's members too, whether the film is hidden or in a workspace they are
+not in: `GET /api/materials/{id}/films/{fileId}` (`getMaterialFilm`,
+`store.MaterialFilm`) after `MaterialEffectiveRole`, and
+`GET /api/assignments/{id}/films/{fileId}` (`store.AssignmentFilm`) for a graded
+quiz's staff and its members from Start on. The app asks only after the
+reader's own read of the file is refused with 403 or 404 (`ItemFilms`). It opens
+the film in that item alone: the file's page, lists, search, chat and Clone to…
+keep the file's own access.
 
 Embedded quizzes and flashcard sets are named by a random UUID that is never displayed, and they are left out of
 every materials listing, Explore, search and the workspace quiz count.
@@ -526,14 +515,19 @@ unchanged.
   the hidden rule too (`FileEffectiveRole`): chat, the agent's tools, Recent,
   search and the lists, and the file stays hidden in Files. Staff hide the paper themselves to keep
   it unread before the quiz; nothing changes the flag for them.
-- **A shown film** (Epo 2026-12-23, "Plays in the note"). A film in a
-  workspace's note, flashcard set or quiz has two routes, each with its own
-  gate: Files, shut while the film is hidden, and the item. A
-  hidden film reads as a viewer's file (`FileReadRole`, `hiddenShownFilms`) for a
-  member who can open an item that shows it, who started the graded quiz
-  whose questions show it, or whose submitted copy of one shows it, and for no
-  one else; everything else keeps the
-  hidden rule ([hidden films](films.md#hidden-films)).
+- **A film an item shows** (Epo 2026-12-24) plays for whoever can open the item,
+  hidden or not, in that item alone ([films](films.md#who-links-and-who-plays));
+  everything else keeps the hidden rule.
+- **What a posted assignment attaches** (Epo 2026-12-24, "Yes, anything
+  attached"): a file, note, quiz or set opens for the members the assignment is
+  given to and the class's staff, hidden from members or not, and a file also
+  after it moves to another workspace, where it stays attached (`assignedSQL` in
+  `store/share.go`; `FileReadRole`, `materialEffectiveAccess`, and the
+  collaboration server's `LIVE_ROLE_SQL`). A draft opens nothing. A question
+  paper waits for Start, above, moved or not. A moved file doesn't name its new
+  workspace. When the assignment or the attachment goes, a room a member has
+  open closes at its token's next refresh, 5 minutes at most. Files, search, Recent, chat and the study
+  lists keep the hidden rule.
 - **Owned by a graded quiz** (Epo 2026-11-14). A quiz a marked assignment owns
   (`materials.assignment_id`, migration 0174) is hidden for good: claiming it
   sets `hidden`, and `materialHiddenSQL` and `live_access` read it as hidden
@@ -595,7 +589,7 @@ unchanged.
   (both need edit). Search, summary search, the outline, page and range reads
   and history passages filter on it; the knowledge library has no flag.
 - **Clone.** A viewer's workspace clone leaves hidden items out, but for the
-  films a quiz they can open plays them, and a viewer
+  films an item they can open plays them, and a viewer
   cannot clone one alone (`cloneFileOnce`, `materialEffectiveAccess`), except a
   file they pay for (D3). An owner's or editor's clone, of the
   workspace or of one item, copies each item's flag as it is: hidden stays
@@ -1377,8 +1371,8 @@ and [material mode end-to-end coverage](../e2e/sharing/material-modes.spec.ts#L2
   ids), title as a new embedded row gets, its images as new editor assets
   sharing the stored objects, all charged to the note's payer; attempts,
   progress and review state stay with the original. A film block's file goes the
-  same way (`filmIds`, `AdoptFilms`): the note's place keeps its own, another
-  the writer reads becomes a file there. Anything else (unreadable,
+  same way (`filmIds`, `AdoptFilms`): one the writer manages, or in the note's
+  place, stays linked, another they can play becomes a file there. Anything else (unreadable,
   purged, unknown, past the writer's per-file cap) answers "" and the pass
   drops the block; `droppedAssets` lists films, pictures and clips left out,
   and only that writer is told. A copy over the
@@ -1407,17 +1401,12 @@ and [material mode end-to-end coverage](../e2e/sharing/material-modes.spec.ts#L2
   cloner's and private.
 - Every copy (a clone, a bank's or a quiz's copy, a paste) takes the films it
   links by one rule (Epo 2026-12-23, "One rule everywhere";
-  [films](films.md#copies-and-pastes), `store/film_copies.go`): the same film
-  already in the destination is linked; one the copier reads is copied as a
-  file next to the copy, the copier's to pay.
-  That is the read rule, as a pasted picture or molecule is adopted
-  (`AdoptEditorAssets`), not the clone rule (Epo 2026-12-22, FC-M1, "Same as
-  pictures"): the film's own read, so a film hidden from members is not
-  a viewer's unless an item they open shows it, while a class student or a link or public viewer who can play
-  another workspace's film gets a copy, though Clone to… still refuses them
-  the film file; from a standalone item, cloned or pasted from, any film of
-  its owner's, as its readers play them. Any other film (hidden from them, in a workspace they
-  can't read, trashed) and one past the copier's per-file cap is left out of
+  [films](films.md#copies-and-pastes), `store/film_copies.go`): one the copier
+  manages stays linked, wherever it is (Epo 2026-12-24); the same film already
+  in the destination is linked; any other the copier can open or play in an
+  item is copied as a file next to the copy, the copier's to pay, though Clone
+  to… may still refuse them the film file (Epo 2026-12-22, FC-M1, "Same as
+  pictures"). Any other film, one trashed and one past the copier's per-file cap is left out of
   the copy, which names it. Every cloned file lists the
   files it descends from, the nearest 32 (`files.copied_from`, migration
   0227): `GET /api/files/{id}/films/{linkId}`, refused as the deck's own read

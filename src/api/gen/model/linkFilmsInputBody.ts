@@ -5,9 +5,12 @@
  * OpenAPI spec version: 0.1.0
  */
 
-export interface FilmGradedQuizzesOutputBody {
+export interface LinkFilmsInputBody {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
-  /** Each quiz's title, in the order posted; empty for one of a workspace the caller does not edit */
-  titles: string[];
+  /**
+     * @minItems 1
+     * @maxItems 100
+     */
+  fileIds: string[];
 }

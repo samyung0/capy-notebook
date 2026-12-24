@@ -692,7 +692,7 @@ collaboration service's children pass (`collaboration-rs/crates/server/src/child
 and the room, see [agentic-retrieval](../agentic-retrieval.md) for the AI edit
 side) reads the asset, film and quiz ids each writer's update wrote, asks Go to make
 them the note's own as that writer (a copy of another note's asset, the note's
-own one out of the trash, a film as a file of the note's place), then repoints or drops the nodes in the room, one
+own one out of the trash, a film linked or copied by [the copy rule](../films.md#copies-and-pastes)), then repoints or drops the nodes in the room, one
 pass at a time in update order, and broadcasts `children-ready` with the ids
 it kept (and `filesAdded` when it made film files, so Files lists them). In an editable note
 `MediaAssetView` (given the note as `ownerId`) shows a skeleton while a node's
@@ -1448,21 +1448,21 @@ workspace read is invalidated with the owned lists (`invalidateOwnedMaterials`).
 
 Upload media and the slash menu (`/manim`, `/film`) have **Manim film**
 (Epo 2026-11-27, named so it isn't read as an ordinary video), always shown:
-a searchable [thumbnail grid or list](../films.md#embed-settings) of the
-workspace's films (`kind` `film` files), with no Create new and, with none,
+a searchable [thumbnail grid or list](../films.md#embed-settings) of the films
+the person manages, the note's own place first
+([who links](../films.md#who-links-and-who-plays)), with no Create new and, with none,
 "No ManimGX films uploaded yet". It inserts a top-level void `film` block `{id, fileId}`
-(`filmNode`), a live link to a file of the note's place, never a copy; a block
-pasted from elsewhere is pointed at one, that block alone ([films](../films.md#copies-and-pastes)). The block
+(`filmNode`), a live link to the film's file, never a copy. The block
 (`blocks/FilmElement.tsx`) plays the film in a resizable `MediaFrame`.
 `FilmEmbed` loads it on screen, lets it go 3 s after leaving and resumes
 where it was. The Edit toolbar shows Open (the file viewer), Embed settings
 ([per-block overrides](../films.md#embed-settings)), Replace (the dialog again, `pickFilm(editor,
 {id})`) and Delete above its top right. View draws the same through the
-static kit's `film`. A film the reader can't read, or one in the Trash, says
-"This film can't be shown" and comes back when restored. Shared notes play
-linked films owned by the note owner through a separate public read
+static kit's `film`. Whoever can open the note plays it, a shared note's
+visitors through a separate public read; one in the Trash says "This film can't
+be shown" and comes back when restored
 (`PublicFilm`), respecting the same width and per-block display overrides.
-Exports link back to the block. Agents can insert a film block with a `film` JSON fence. The gateway checks access to the file before the write. The film and the canvas's film card raised the
+Exports link back to the block. Agents can insert a film block with a `film` JSON fence. The gateway checks that the user manages the film before the write. The film and the canvas's film card raised the
 client protocol to 46 ([Client protocol](#when-to-bump)).
 ## Interactive HTML blocks
 
@@ -5473,9 +5473,8 @@ workspace file's editor (a standalone set at `/materials/$id`; the
 old `/flashcards/$id/edit` page is gone) and inside a note. The card dialog
 (`CardDialog.tsx`) pairs Front and Back fields with a live study card preview.
 Add visual beside either field offers Image, Molecule (a chemical structure's
-picture, which keeps Open 3D on either face) and Manim film, picked from the
-set's workspace films, or the person's own films for a set in no workspace
-(`EmbedPickDialog`). Cards hold no charts, plots or graphs (Epo 2026-12-18). A
+picture, which keeps Open 3D on either face) and Manim film, picked as a
+note's is (`EmbedPickDialog`). Cards hold no charts, plots or graphs (Epo 2026-12-18). A
 face's visual uses the field width with Replace and Remove underneath; a
 picked picture lands only if the face still holds what it held when picked.
 A film never plays on a card: its still under a play button opens it in a
@@ -7849,15 +7848,20 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
       lending it (`fetchNextPage` while `hasNextPage`); until then the list is
       `undefined`, the grid shows the New tile alone and a placed card's body loads
       rather than reading as gone.
-    - **Film** (Epo 2026-11-27, after Flashcards; the workspace canvas only, not
-      the Canvas page): the workspace's films (`useCanvasFilms`, every page of
-      `kind` `film` files) as tiles with no New tile, "No ManimGX films uploaded
+    - **Film** (Epo 2026-11-27, after Flashcards; on the Canvas page too since
+      2026-12-24, last in its group): the films the person manages, a workspace
+      canvas's own films first, any there they can only open among them
+      (`useCanvasFilms`, every page of `kind` `film` files), as tiles naming
+      another workspace, with no New tile, "No ManimGX films uploaded
       yet" with none. A click places an `affine:embed-capy-material` card with
       `kind` `film` and the file's id as `materialId` (480 × 308): the material
       card's header (icon, name, Film), its body the film itself fitted inside it
       (`FilmEmbed contain`), view-only. Its toolbar has Open (the file viewer,
-      `open(id, 'film')`) where a quiz has Edit; a film the workspace no longer
-      lists shows "can't be opened".
+      `open(id, 'film')`) where a quiz has Edit, for a film the list holds. Each
+      film card this tab adds, placed, pasted or brought back by an undo, is
+      linked to the canvas (`linkFilm`, the `filmAdds` listener in
+      `drawingBoard.ts`), so whoever opens the canvas plays it, listed or not
+      ([films](../films.md#who-links-and-who-plays)).
     - **Quizzes and flashcards** on the Canvas page (Epo 2026-11-13, mock
       DnhMYffHEjdxiUansbBDde A + W1, the group named N1 by default): the same two
       tiles over every quiz and set the person can open (`GET /api/materials` with

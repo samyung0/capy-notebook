@@ -254,6 +254,32 @@ fn board_images<T: ReadTxn>(txn: &T) -> Vec<String> {
     ids
 }
 
+/// The film files a board's cards show, each once, in byte order: Go opens
+/// them to whoever opens the canvas (Epo 2026-12-24).
+fn board_films<T: ReadTxn>(txn: &T) -> Vec<String> {
+    let Some(blocks) = txn.get_map(BOARD_ROOT) else {
+        return Vec::new();
+    };
+    let mut ids: Vec<String> = blocks
+        .iter(txn)
+        .filter_map(|(_, block)| {
+            let Out::YMap(block) = block else {
+                return None;
+            };
+            let Some(Out::Any(Any::String(kind))) = block.get(txn, "prop:kind") else {
+                return None;
+            };
+            let Some(Out::Any(Any::String(id))) = block.get(txn, "prop:materialId") else {
+                return None;
+            };
+            (&*kind == "film" && asset_id_ok(&id)).then(|| id.to_string())
+        })
+        .collect();
+    ids.sort_unstable();
+    ids.dedup();
+    ids
+}
+
 /// A canvas's one content block at stored version `version`.
 fn board_block<T: ReadTxn>(txn: &T, version: i64) -> Value {
     json!({
@@ -261,13 +287,14 @@ fn board_block<T: ReadTxn>(txn: &T, version: i64) -> Value {
         "id": "board",
         "children": [{ "text": "" }],
         "version": version,
-        "images": images_value(board_images(txn)),
+        "images": listed("assetId", board_images(txn)),
+        "films": listed("fileId", board_films(txn)),
     })
 }
 
-/// A `canvas_board` block's `images`.
-fn images_value(ids: impl IntoIterator<Item = String>) -> Value {
-    ids.into_iter().map(|id| json!({ "assetId": id })).collect()
+/// A `canvas_board` block's `images` or `films`, each id under `key`.
+fn listed(key: &str, ids: impl IntoIterator<Item = String>) -> Value {
+    ids.into_iter().map(|id| json!({ key: id })).collect()
 }
 
 /// A board's projection between folds (Epo 2026-11-26): the projection its
@@ -275,8 +302,10 @@ fn images_value(ids: impl IntoIterator<Item = String>) -> Value {
 /// [Model::projection] of the document it built), at stored version
 /// `version`, its `images` joined by every asset id the rows since write
 /// ([any_asset_id]) and kept to the canvas's own editor `assets`, each once,
-/// in byte order as [board_images] lists them; with those images. Nothing
-/// else changes between folds: the fold is the one place a board's document
+/// in byte order as [board_images] lists them; with those images. Its `films`
+/// are joined the same way by the ids of `films`, the canvas's film links in
+/// the database, that the rows write (a film without one waits for the fold).
+/// Nothing else changes between folds: the fold is the one place a board's document
 /// becomes content, so a fuller projection (all of a board's JSON, for AI
 /// support) would come from there too, and a caller needing it current would
 /// ask for a fold or a one-off replay.
@@ -299,7 +328,8 @@ pub fn board_projection_since(
     rows: &[Vec<u8>],
     version: i64,
     assets: &HashSet<String>,
-) -> Result<(Value, BTreeSet<String>), String> {
+    films: &HashSet<String>,
+) -> Result<(Value, BoardIds), String> {
     let block = base
         .as_array_mut()
         .and_then(|value| {
@@ -308,45 +338,64 @@ pub fn board_projection_since(
                 .find(|block| block["type"] == "canvas_board")
         })
         .ok_or("a board's base projection holds no canvas_board block")?;
-    let mut ids = image_ids(&block["images"])?;
-    ids.retain(|id| assets.contains(id));
+    let mut ids = BoardIds::of(&block["images"], &block["films"])?;
+    ids.images.retain(|id| assets.contains(id));
     for row in rows {
         let update = yrs::Update::decode_v1(row).map_err(|error| error.to_string())?;
         any_asset_id(&update, |id| {
-            if assets.contains(id) && !ids.contains(id) {
-                ids.insert(id.to_owned());
+            for (known, named) in [(assets, &mut ids.images), (films, &mut ids.films)] {
+                if known.contains(id) && !named.contains(id) {
+                    named.insert(id.to_owned());
+                }
             }
             false
         });
     }
-    block["images"] = images_value(ids.iter().cloned());
+    block["images"] = listed("assetId", ids.images.iter().cloned());
+    block["films"] = listed("fileId", ids.films.iter().cloned());
     block["version"] = json!(version);
     Ok((base, ids))
 }
 
 /// The stored version a board's projection was made at: its
-/// `canvas_board` block's `version`.
+/// `canvas_board` block's `version`. None for one stored before a block
+/// listed its films.
 pub fn projection_version(projection: &Value) -> Option<i64> {
-    projection
+    let block = projection
         .as_array()?
         .iter()
-        .find(|block| block["type"] == "canvas_board")?["version"]
-        .as_i64()
+        .find(|block| block["type"] == "canvas_board")?;
+    block["films"].as_array()?;
+    block["version"].as_i64()
 }
 
-/// The asset ids a `canvas_board` block's `images` list.
-pub fn image_ids(images: &Value) -> Result<BTreeSet<String>, String> {
-    images
-        .as_array()
-        .ok_or("a canvas_board block lists no images")?
-        .iter()
-        .map(|image| {
-            image["assetId"]
-                .as_str()
-                .map(str::to_owned)
-                .ok_or_else(|| "a canvas_board block lists an image without its asset id".into())
+/// What a `canvas_board` block names: its pictures' assets and its film
+/// cards' files.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct BoardIds {
+    pub images: BTreeSet<String>,
+    pub films: BTreeSet<String>,
+}
+
+impl BoardIds {
+    /// Read from a block's `images` and `films`.
+    pub fn of(images: &Value, films: &Value) -> Result<Self, String> {
+        let ids = |list: &Value, key: &str| {
+            list.as_array()
+                .ok_or_else(|| format!("a canvas_board block holds no list of {key}s"))?
+                .iter()
+                .map(|entry| {
+                    entry[key].as_str().map(str::to_owned).ok_or_else(|| {
+                        format!("a canvas_board block lists an entry without its {key}")
+                    })
+                })
+                .collect::<Result<BTreeSet<_>, _>>()
+        };
+        Ok(Self {
+            images: ids(images, "assetId")?,
+            films: ids(films, "fileId")?,
         })
-        .collect()
+    }
 }
 
 /// Whether `found` takes one of the strings a struct of `update` holds that
@@ -1141,6 +1190,7 @@ mod tests {
                     { "assetId": "Asset-9" }, { "assetId": "asset_a" }, { "assetId": "asset_b" },
                     { "assetId": "asset_later" },
                 ],
+                "films": [],
             })
         };
         let txn = room.transact();
@@ -1239,9 +1289,10 @@ mod tests {
             }),
         ];
         let canvas = assets(&["asset_a", "asset_b", "asset_c", "asset_unused"]);
-        let (since, ids) = super::board_projection_since(base, &rows, 6, &canvas).unwrap();
+        let films = assets(&[]);
+        let (since, ids) = super::board_projection_since(base, &rows, 6, &canvas, &films).unwrap();
         assert_eq!(images(&since), ["asset_a", "asset_b", "asset_c"]);
-        assert!(ids.iter().eq(images(&since)));
+        assert!(ids.images.iter().eq(images(&since)));
         assert_eq!(since[0]["version"], 6);
         assert_eq!(since[0]["type"], "canvas_board");
         // The next fold names what the board holds, read kept to the
@@ -1251,8 +1302,45 @@ mod tests {
         }
         let base = folded(&room, 6);
         assert_eq!(images(&base), ["asset_c", "asset_elsewhere"]);
-        let (since, _) = super::board_projection_since(base, &[], 6, &canvas).unwrap();
+        let (since, _) = super::board_projection_since(base, &[], 6, &canvas, &films).unwrap();
         assert_eq!(images(&since), ["asset_c"]);
+    }
+
+    /// The film cards of a board are named beside its images, once each, and
+    /// not its quizzes; between folds a film the canvas links joins them when
+    /// a row writes its id.
+    #[test]
+    fn a_board_names_the_films_its_cards_show() {
+        let (room, _) = board();
+        let writer = tab(&room, 11);
+        let card = |doc: &yrs::Doc, id: &str, kind: &str, material: &str| {
+            let props = [("prop:kind", kind), ("prop:materialId", material)];
+            add_block(doc, id, "affine:embed-capy-material", &props);
+        };
+        applied(
+            &room,
+            &update(&writer, |doc| {
+                card(doc, "c1", "film", "f_a");
+                card(doc, "c2", "film", "f_a");
+                card(doc, "c3", "quiz", "q_a");
+            }),
+        );
+        let base = folded(&room, 2);
+        assert_eq!(base[0]["films"], serde_json::json!([{ "fileId": "f_a" }]));
+        let row = update(&writer, |doc| card(doc, "c4", "film", "f_b"));
+        let (since, ids) = super::board_projection_since(
+            base,
+            std::slice::from_ref(&row),
+            3,
+            &assets(&[]),
+            &assets(&["f_a", "f_b"]),
+        )
+        .unwrap();
+        assert!(ids.films.iter().eq(["f_a", "f_b"]));
+        assert_eq!(
+            since[0]["films"],
+            serde_json::json!([{ "fileId": "f_a" }, { "fileId": "f_b" }])
+        );
     }
 
     /// An image given another asset is an overwrite of its `prop:sourceId`:
@@ -1328,8 +1416,14 @@ mod tests {
             &Update::decode_v1(&back).unwrap(),
             Some(&canvas)
         ));
-        let (since, _) =
-            super::board_projection_since(base, std::slice::from_ref(&back), 4, &canvas).unwrap();
+        let (since, _) = super::board_projection_since(
+            base,
+            std::slice::from_ref(&back),
+            4,
+            &canvas,
+            &assets(&[]),
+        )
+        .unwrap();
         assert_eq!(images(&since), ["asset_a"]);
         applied(&room, &back);
         assert_eq!(images(&folded(&room, 4)), ["asset_a"]);

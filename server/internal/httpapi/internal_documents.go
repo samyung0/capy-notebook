@@ -778,7 +778,8 @@ func (a *api) editAgentDocument(w http.ResponseWriter, r *http.Request, req inte
 			a.failDocument(w, err)
 			return
 		}
-		if err := a.checkAgentFilms(ctx, req.UserID, mt.WorkspaceID, nil, drafts, normalized...); err != nil {
+		films, err := a.checkAgentFilms(ctx, req.UserID, mt.ID, nil, drafts, normalized...)
+		if err != nil {
 			a.failDocument(w, err)
 			return
 		}
@@ -821,6 +822,13 @@ func (a *api) editAgentDocument(w http.ResponseWriter, r *http.Request, req inte
 				return
 			}
 			embedded = append(embedded, draft.ID)
+		}
+		// Linked before the edit, whose room save does not say who wrote it.
+		if len(films) > 0 {
+			if err := a.s.LinkFilms(ctx, req.UserID, req.Target.ID, films); err != nil {
+				a.failDocument(w, err)
+				return
+			}
 		}
 		// Like the rows, the figures' assets exist before the blocks that
 		// reference them are inserted.

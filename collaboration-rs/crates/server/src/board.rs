@@ -2646,7 +2646,9 @@ pub(crate) mod tests {
 
     /// A projection's asset ids.
     fn image_ids(value: &[serde_json::Value]) -> std::collections::BTreeSet<String> {
-        crate::model::image_ids(&value[0]["images"]).unwrap()
+        crate::model::BoardIds::of(&value[0]["images"], &value[0]["films"])
+            .unwrap()
+            .images
     }
 
     /// The board projection rides on the fold (Epo 2026-11-26). Across a
@@ -2679,7 +2681,9 @@ pub(crate) mod tests {
                     &room.rows,
                     version,
                     &canvas,
+                    &std::collections::HashSet::new(),
                 )
+                .map(|(value, named)| (value, named.images))
                 .unwrap();
                 assert_eq!(image_ids(value.as_array().unwrap()), since, "{order}");
                 let replayed = projection(&room.stored(), version).unwrap();

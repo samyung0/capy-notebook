@@ -354,6 +354,7 @@ export type {
   AnonymousFlashcards,
   CheckBankQuestionReq,
   CheckReviewItemReq,
+  FilmsShownInOutputBody as FilmsShownIn,
   GradeAnonymousQuizReq,
 } from './gen/model';
 /** A card or question in a review session; questions are answer-free and

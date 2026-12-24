@@ -400,12 +400,13 @@ fn shared_keys(keys: fn(&catalog::Element) -> &'static [&'static str]) -> Vec<&'
 }
 
 /// The keys whose value the store checks beyond its presence ([value_ok]).
-const VALUE_KEYS: [&str; 17] = [
+const VALUE_KEYS: [&str; 18] = [
     "transparent",
     "hideControls",
     "version",
     "fileId",
     "images",
+    "films",
     "refKind",
     "provider",
     "videoId",
@@ -429,7 +430,7 @@ const VALUE_KEYS: [&str; 17] = [
 /// block's indent is a number that stops at `LIST_INDENT_MAX`, a table's
 /// column sizes and left margin are sizes, a list's style holds no `;` or
 /// control character, and a canvas's block counts its board's version and
-/// lists its images by asset id
+/// lists its images by asset id and its films by file id
 /// (Go's `materialdoc.CanvasDocument`).
 fn value_ok(kind: &str, key: &str, value: &Any) -> bool {
     match (kind, key, value) {
@@ -439,6 +440,11 @@ fn value_ok(kind: &str, key: &str, value: &Any) -> bool {
         ("canvas_board", "images", value) => {
             matches!(value, Any::Array(images) if images.iter().all(|image| {
                 matches!(image, Any::Map(entry) if matches!(entry.get("assetId"), Some(Any::String(_))))
+            }))
+        }
+        ("canvas_board", "films", value) => {
+            matches!(value, Any::Array(films) if films.iter().all(|film| {
+                matches!(film, Any::Map(entry) if matches!(entry.get("fileId"), Some(Any::String(_))))
             }))
         }
         (crate::material::MATERIAL_REF_TYPE, "refKind", Any::String(item)) => {

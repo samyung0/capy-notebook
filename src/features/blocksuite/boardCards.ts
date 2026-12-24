@@ -97,28 +97,31 @@ const MaterialBlockSchema = defineBlockSchema({
   toModel: () => new MaterialBlockModel(),
 });
 
-/** What the workspace page lends the canvas: its quizzes and sets (with their stored
- * previews, for the panel's thumbnails; `undefined` until the whole list has loaded),
- * opening one, and making a new one (Epo 2026-11-09: the New tile creates it unfiled,
+/** What the workspace page lends the canvas: its quizzes and sets (with their
+ * stored previews, for the panel's thumbnails) and the films the person can
+ * place, each list `undefined` until all of it has loaded, opening one, and making a new one (Epo 2026-11-09: the New tile creates it unfiled,
  * places it and opens its editor). The account's Canvas page lends the same for
  * every quiz and set the person can open (Epo 2026-11-13). */
+export type WorkspaceLink = {
+  id: string;
+  kind: CardMaterialKind;
+  title: string;
+  preview?: MaterialPreview;
+  /** On the account's page, the workspace it sits in; none when in none. */
+  workspace?: { iconId?: string; iconImageUrl?: string; name: string };
+};
 export type WorkspaceLinks = {
   /** The account's Canvas page: each tile says its workspace, and New makes one
    * in no workspace. */
   account?: boolean;
-  materials: () =>
-    | {
-        id: string;
-        kind: CardMaterialKind;
-        title: string;
-        preview?: MaterialPreview;
-        /** On the account's page, the workspace it sits in; none when in none. */
-        workspace?: { iconId?: string; iconImageUrl?: string; name: string };
-      }[]
-    | undefined;
+  materials: () => WorkspaceLink[] | undefined;
+  films: () => WorkspaceLink[] | undefined;
   /** A quiz or set in its editor, a film in the file viewer. */
   open: (materialId: string, kind: CardMaterialKind) => void;
   create: (kind: StudyCardKind) => Promise<{ id: string; title: string }>;
+  /** Links a film this tab put on the canvas into it, so that it plays for
+   * whoever opens the canvas (Epo 2026-12-24). */
+  linkFilm: (fileId: string) => void;
 };
 const lent = new WeakMap<BlockStdScope, WorkspaceLinks>();
 /** The material cards on screen, redrawn when the workspace's list changes. */
@@ -294,10 +297,10 @@ class MaterialBlockComponent extends GfxBlockComponent<MaterialBlockModel> {
   /** The workspace's entry for this card's material: `undefined` while the list is
    * still loading, `null` once it isn't there (gone, or a board with no workspace). */
   private listed() {
-    const { materialId } = this.model.props;
+    const { kind, materialId } = this.model.props;
     const links = workspaceOf(this.std);
     if (!links) return null;
-    const all = links.materials();
+    const all = kind === 'film' ? links.films() : links.materials();
     if (!all) return;
     return all.find(({ id }) => id === materialId) ?? null;
   }
@@ -346,7 +349,10 @@ class MaterialBlockComponent extends GfxBlockComponent<MaterialBlockModel> {
     const { kind, title } = this.model.props;
     const listed = this.listed();
     // An unloaded list isn't a missing material: the runner host, its body loading.
-    const runs = listed !== null;
+    // A film plays through the canvas, listed or not, and its body says when it
+    // can't be shown (Epo 2026-12-24).
+    const runs =
+      listed !== null || (kind === 'film' && !!workspaceOf(this.std));
     const what =
       kind === 'quiz'
         ? m.drawing_board_quiz()

@@ -52,8 +52,8 @@ type Store interface {
 	// MCPItemPlace is where an item is now, for a write's activity row and
 	// update_item's ordering; it admits nothing, a route does.
 	MCPItemPlace(ctx context.Context, item store.MCPItem) (store.MCPPlace, error)
-	MCPAssignmentsHolding(ctx context.Context, item store.MCPItem) ([]store.MCPAssignmentRef, error)
-	GradedQuizzesShowing(ctx context.Context, userID string, fileIDs []string) ([]store.MCPAssignmentRef, error)
+	MCPAssignmentsHolding(ctx context.Context, userID string, item store.MCPItem) ([]store.MCPAssignmentRef, error)
+	FilmsShownIn(ctx context.Context, userID string, fileIDs []string, workspaceID string) (store.FilmUse, error)
 	MCPGradedQuizOf(ctx context.Context, userID, materialID string) (string, error)
 	// GetAgentOperation reads the receipt a trash or restore route wrote
 	// under the call's id.

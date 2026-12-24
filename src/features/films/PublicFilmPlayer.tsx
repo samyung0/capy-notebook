@@ -15,14 +15,20 @@ function watchTheme(update: () => void) {
 
 /** A film on a shared page, read through the page's link
  * (`PublicFilmContext`): a shared note's film block, or a card's film in its
- * dialog (`contain`, fitted inside the dialog's box). Client only. */
+ * dialog (`contain`, fitted inside the dialog's box); in the app, one read
+ * through the item that shows it (`live`). Client only. */
 export function PublicFilmPlayer({
   contain,
   fileId,
   hideControls,
+  live,
   transparent,
-}: Partial<FilmDisplay> & { contain?: boolean; fileId: string }) {
-  const link = usePublicFilm(fileId);
+}: Partial<FilmDisplay> & {
+  contain?: boolean;
+  fileId: string;
+  live?: boolean;
+}) {
+  const link = usePublicFilm(fileId, live);
   const dark = useSyncExternalStore(watchTheme, () =>
     document.documentElement.classList.contains('dark')
   );

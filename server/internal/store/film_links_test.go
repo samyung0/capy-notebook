@@ -2,10 +2,228 @@ package store
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"testing"
+	"time"
 )
+
+// A film plays for whoever can open the item someone who manages it linked it
+// in (Epo 2026-12-24): from any workspace, hidden or not, and still after the
+// linker leaves or the film's workspace turns private. A film id written by one
+// who does not manage it opens nothing, nor one taken out of the item, trashed
+// or of a closed account.
+func TestLinkedFilmsPlayInTheirItem(t *testing.T) {
+	f := newAssignmentFixture(t, "film-links")
+	ctx := context.Background()
+	private, err := f.s.CreateWorkspace(ctx, f.user, WorkspaceCreate{Name: "Private"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	itemCloneMember(t, f.s, private.ID, f.editor, "editor")
+	film := filmCopyFilm(t, f.s, private.ID, f.user, "wave.cmv", 100, true)
+	note, err := f.s.CreateMaterial(ctx, Material{CreatedBy: f.user, WorkspaceID: f.ws.ID, WorkspaceName: f.ws.Name,
+		Kind: "note", Title: "Waves", Content: filmCopyNote(t)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Saved by other, who edits the class and does not reach the film's workspace.
+	save := func(films ...string) {
+		t.Helper()
+		content := filmCopyNote(t, films...)
+		if _, err := f.s.UpdateMaterial(ctx, note.ID, MaterialPatch{Content: &content, UpdatedBy: f.other}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	plays := func(what string, want bool) {
+		t.Helper()
+		if _, err := f.s.MaterialFilm(ctx, note.ID, film); (err == nil) != want || err != nil && !errors.Is(err, ErrNotFound) {
+			t.Fatalf("%s: plays = %v, want %v", what, err, want)
+		}
+	}
+	if _, err := f.s.pool.Exec(ctx, `UPDATE workspace_members SET role='editor' WHERE workspace_id=$1 AND user_id=$2`, f.ws.ID, f.other); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.LinkFilms(ctx, f.other, note.ID, []string{film}); err != nil {
+		t.Fatal(err)
+	}
+	save(film)
+	plays("a film its writer can't manage", false)
+	if err := f.s.LinkFilms(ctx, f.editor, note.ID, []string{film}); err != nil {
+		t.Fatal(err)
+	}
+	plays("linked by an editor of its workspace", true)
+	if _, err := f.s.pool.Exec(ctx, `DELETE FROM workspace_members WHERE user_id=$1`, f.editor); err != nil {
+		t.Fatal(err)
+	}
+	save(film)
+	plays("once the linker left", true)
+	save()
+	plays("taken out of the note", false)
+	// Undone by other, who does not manage it: the note's room asks AdoptFilms.
+	kept, out, err := f.s.AdoptFilms(ctx, f.other, f.ws.ID, note.ID, []string{film}, mustPlanLimits(t, f.s, PlanFree))
+	if err != nil || kept[film] != film || len(out.Dropped) != 0 || out.Files != 0 {
+		t.Fatalf("an undo keeps %v, %+v, %v", kept, out, err)
+	}
+	save(film)
+	plays("brought back by an undo", true)
+	if err := f.s.LinkFilms(ctx, f.viewer, note.ID, []string{film}); err == nil {
+		t.Fatal("a viewer links a film")
+	}
+	if _, err := f.s.pool.Exec(ctx, `UPDATE users SET suspended_at=now(), suspended_reason='test' WHERE id=$1`, f.user); err != nil {
+		t.Fatal(err)
+	}
+	plays("of a suspended account", false)
+	if _, err := f.s.pool.Exec(ctx, `UPDATE users SET suspended_at=NULL, suspended_reason=NULL WHERE id=$1`, f.user); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.TrashFile(ctx, f.user, film, AgentOperation{}); err != nil {
+		t.Fatal(err)
+	}
+	plays("in the trash", false)
+}
+
+// Publishing a graded quiz opens the films its quiz's links open and the
+// class's, not one a co-teacher only wrote the id of though the publisher
+// manages it. A republish without a film stops it, unless a submitted copy
+// shows it.
+func TestPublishedFilmsFollowTheirQuiz(t *testing.T) {
+	f := newAssignmentFixture(t, "published-films")
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	film := filmCopyFilm(t, f.s, "", f.user, "wave.cmv", 100, false)
+	qs := frozenFixture(t)
+	qs[0]["stem"] = []any{filmBlock(film)}
+	form := f.form(t, now.Add(time.Hour))
+	form.Questions, form.Draft = nil, true
+	graded, err := f.s.makeAssignment(ctx, f.user, f.ws.ID, form, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	quizID := *graded.Manage.QuizID
+	if err := f.s.LinkFilms(ctx, f.editor, quizID, []string{film}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.PublishAssignment(ctx, f.user, graded.ID, f.snapshot(qs), now); err != nil {
+		t.Fatal(err)
+	}
+	plays := func(what, user string, want bool) {
+		t.Helper()
+		if _, err := f.s.AssignmentFilm(ctx, user, graded.ID, film); (err == nil) != want || err != nil && !errors.Is(err, ErrNotFound) {
+			t.Fatalf("%s: plays = %v, want %v", what, err, want)
+		}
+	}
+	republish := func(qs []map[string]any) {
+		t.Helper()
+		if _, err := f.s.RepublishAssignment(ctx, f.user, graded.ID, f.snapshot(qs), now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	plays("written by a co-teacher", f.editor, false)
+	if err := f.s.LinkFilms(ctx, f.user, quizID, []string{film}); err != nil {
+		t.Fatal(err)
+	}
+	republish(qs)
+	plays("linked by its manager", f.editor, true)
+	plays("before Start", f.viewer, false)
+	republish(frozenFixture(t))
+	plays("dropped by a republish", f.editor, false)
+	republish(qs)
+	run, err := f.s.StartAssignment(ctx, f.viewer, graded.ID, false, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plays("once started", f.viewer, true)
+	if _, err := f.s.SubmitAssignmentAttempt(ctx, f.viewer, run.ID, map[string]any{}, now); err != nil {
+		t.Fatal(err)
+	}
+	republish(frozenFixture(t))
+	plays("in a submitted copy", f.viewer, true)
+}
+
+// A canvas's film cards play for whoever opens it (Epo 2026-12-24, "Films on
+// canvases"), a hidden one too.
+func TestCanvasFilmsPlay(t *testing.T) {
+	f := newAssignmentFixture(t, "canvas-films")
+	ctx := context.Background()
+	canvas, err := f.s.CreateCanvas(ctx, f.user, "Board", f.ws.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.pool.Exec(ctx, `UPDATE materials SET canvas_shared=true WHERE id=$1`, canvas.ID); err != nil {
+		t.Fatal(err)
+	}
+	film := filmCopyFilm(t, f.s, f.ws.ID, f.user, "wave.cmv", 100, true)
+	if err := f.s.LinkFilms(ctx, f.user, canvas.ID, []string{film}); err != nil {
+		t.Fatal(err)
+	}
+	if role, err := f.s.MaterialEffectiveRole(ctx, f.viewer, canvas.ID); err != nil || role == "" {
+		t.Fatalf("the member's canvas = %q, %v", role, err)
+	}
+	if _, err := f.s.MaterialFilm(ctx, canvas.ID, film); err != nil {
+		t.Fatalf("the canvas's film = %v", err)
+	}
+}
+
+// The items a film is shown in are named to whoever manages it before it goes
+// (Epo 2026-12-24, "warn for any item"): those they edit by title, the rest
+// counted; none to someone who does not manage it. For a workspace, its films'
+// items elsewhere.
+func TestFilmsShownIn(t *testing.T) {
+	f := newAssignmentFixture(t, "films-shown-in")
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	home, err := f.s.CreateWorkspace(ctx, f.user, WorkspaceCreate{Name: "Home"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	itemCloneMember(t, f.s, home.ID, f.editor, "editor")
+	film := filmCopyFilm(t, f.s, home.ID, f.user, "wave.cmv", 100, false)
+	unused := filmCopyFilm(t, f.s, home.ID, f.user, "unused.cmv", 100, false)
+	noted := func(owner, workspaceID, title string) {
+		t.Helper()
+		if _, err := f.s.CreateMaterial(ctx, Material{CreatedBy: owner, WorkspaceID: workspaceID,
+			Kind: "note", Title: title, Content: filmCopyNote(t, film)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	noted(f.user, home.ID, "Waves")
+	noted(f.editor, "", "Mine")
+	// One who only knows its id shows nothing with it.
+	noted(f.viewer, "", "Planted")
+	qs := frozenFixture(t)
+	qs[0]["stem"] = []any{filmBlock(film)}
+	form := f.form(t, now.Add(time.Hour))
+	form.Title, form.Questions = "Test", nil
+	form.Draft = true
+	graded, err := f.s.makeAssignment(ctx, f.user, f.ws.ID, form, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.PublishAssignment(ctx, f.user, graded.ID, f.snapshot(qs), now.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	shown := func(user string, files []string, workspaceID string, others int, want ...string) {
+		t.Helper()
+		use, err := f.s.FilmsShownIn(ctx, user, files, workspaceID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var titles []string
+		for _, item := range use.Items {
+			titles = append(titles, item.Title)
+		}
+		if !slices.Equal(titles, want) || use.Others != others {
+			t.Fatalf("%s is told %q and %d others, want %q and %d", user, titles, use.Others, want, others)
+		}
+	}
+	shown(f.user, []string{unused, film}, "", 1, "Test", "Waves")
+	shown(f.editor, []string{film}, "", 0, "Mine", "Test", "Waves")
+	shown(f.viewer, []string{film}, "", 0)
+	shown(f.user, []string{unused}, "", 0)
+	shown(f.user, nil, home.ID, 1, "Test")
+}
 
 // filmLinkTrash puts fileID in the Trash.
 func filmLinkTrash(t *testing.T, s *Store, fileID string) {

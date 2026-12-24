@@ -1451,7 +1451,7 @@ unique.
 | `materials.assignment_id` | The marked assignment that owns this quiz (migration 0174, unique, cascades on delete) |
 | `question_extractions.graded_quiz` | A Convert run started there, whose quiz is saved waiting |
 | `assignment_assignees` | Picked names and a staff member's own "You" |
-| `assignment_files` | An unmarked assignment's files and materials, in order; a file moved to another workspace leaves (`moveFileTx`) |
+| `assignment_files` | An unmarked assignment's files and materials, in order; a file moved to another workspace stays attached (Epo 2026-12-24), and all of them open for the members given a posted assignment, hidden or not ([access](authorization-permissions-lifecycles.md)) |
 | `assignment_done` | A member's tick |
 | `assignments.points` | A graded Assignment's points, 1 to `fieldlimits.AssignmentPoints` (1000); null is not graded; only on a class's unmarked one (migration 0176) |
 | `assignment_grades` | A member's grade on a graded Assignment: `points` (one decimal place at most), `graded_by`, `graded_at`; apart from the tick, so Undo hand in keeps it (migration 0176) |

@@ -12,7 +12,9 @@ import (
 
 // Validate the actual blocks going to storage or the live room, including
 // questions inside a note's quiz fences. Only inspect a write that links a film.
-func (a *api) checkAgentFilms(ctx context.Context, user, workspace string, cards []materialdoc.Card, embedded []store.EmbeddedDraft, documents ...json.RawMessage) error {
+// material is the one written, "" for a new one. The films checked are answered,
+// for a live room's edit to link them (store.LinkFilms).
+func (a *api) checkAgentFilms(ctx context.Context, user, material string, cards []materialdoc.Card, embedded []store.EmbeddedDraft, documents ...json.RawMessage) ([]string, error) {
 	ids := map[string]bool{}
 	for _, card := range cards {
 		for _, f := range []*materialdoc.CardFilm{card.Film, card.BackFilm} {
@@ -30,25 +32,25 @@ func (a *api) checkAgentFilms(ctx context.Context, user, workspace string, cards
 		}
 		var v any
 		if err := json.Unmarshal(raw, &v); err != nil {
-			return refusal(agenttools.ErrInvalidInput, "invalid film document")
+			return nil, refusal(agenttools.ErrInvalidInput, "invalid film document")
 		}
 		collectFilmIDs(v, ids)
 	}
 	if len(ids) == 0 {
-		return nil
+		return nil, nil
 	}
 	files := make([]string, 0, len(ids))
 	for id := range ids {
 		files = append(files, id)
 	}
-	ok, err := a.s.CanLinkFilms(ctx, user, workspace, files)
+	ok, err := a.s.CanLinkFilms(ctx, user, material, files)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if !ok {
-		return refusal(agenttools.ErrInvalidInput, "use ready Manim films from this workspace or, outside workspaces, your own files")
+		return nil, refusal(agenttools.ErrInvalidInput, "use ready Manim films the user uploaded, or ones in a workspace they own or edit")
 	}
-	return nil
+	return files, nil
 }
 
 func collectFilmIDs(v any, ids map[string]bool) {

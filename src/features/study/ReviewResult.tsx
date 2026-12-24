@@ -3,6 +3,7 @@ import type { PastReview, ReviewAnswer, ReviewResult } from '@/api/types';
 import { SortMenu, type SortOption } from '@/components/app/ListToolbar';
 import { Icon } from '@/components/ui/Icon';
 import { UnderlineLink } from '@/components/ui/UnderlineLink';
+import { ItemFilms } from '@/features/films/ItemFilms';
 import { CardGrid } from '@/features/flashcards/CardView';
 import { ResultCardTile } from '@/features/flashcards/FlashcardResult';
 import { RemovedAssetsContext } from '@/features/materials/MediaAssetView';
@@ -191,12 +192,16 @@ export function ReviewResultBody({
             {(shown) => (
               <CardGrid>
                 {shown.map(({ item, n }) => (
-                  <ResultCardTile
-                    card={reviewCard(item)}
+                  <ItemFilms
                     key={`${item.materialId}/${item.itemId}`}
-                    n={n}
-                    ratings={[item.rating]}
-                  />
+                    materialId={item.materialId}
+                  >
+                    <ResultCardTile
+                      card={reviewCard(item)}
+                      n={n}
+                      ratings={[item.rating]}
+                    />
+                  </ItemFilms>
                 ))}
               </CardGrid>
             )}
@@ -350,13 +355,15 @@ function QuestionRow({ item, n }: { item: ReviewAnswer; n: number }) {
       </button>
       {open && item.question && (
         <div className="pb-4 sm:pl-10.5">
-          <QuestionRunner
-            answers={item.answers ?? {}}
-            disabled
-            headerMarks={false}
-            question={item.question}
-            review
-          />
+          <ItemFilms materialId={item.materialId}>
+            <QuestionRunner
+              answers={item.answers ?? {}}
+              disabled
+              headerMarks={false}
+              question={item.question}
+              review
+            />
+          </ItemFilms>
         </div>
       )}
     </li>

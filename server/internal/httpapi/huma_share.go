@@ -63,8 +63,8 @@ func (a *api) materialRead(ctx context.Context, matID string) (bool, error) {
 }
 
 // fileRead applies the file's workspace read rule, or its owner's alone for a
-// standalone file, with a question paper's starters (FileReadRole); returns
-// isOwner.
+// standalone file, with those given an assignment that attaches it
+// (FileReadRole); returns isOwner.
 func (a *api) fileRead(ctx context.Context, fileID string) (bool, error) {
 	role, err := a.s.FileReadRole(ctx, userID(ctx), fileID)
 	if err != nil {

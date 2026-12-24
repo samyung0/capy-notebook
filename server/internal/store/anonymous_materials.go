@@ -428,148 +428,15 @@ func (s *Store) anonymousAssetPath(ctx context.Context, materialID, assetID stri
 	return objectPath, contentType, err
 }
 
-// AnonymousFilmFile is a film a signed-out visitor may play: its object, its
-// display settings and its first-frame thumbnail ("" when it has none).
-type AnonymousFilmFile struct {
-	Path         string
-	Display      *FilmDisplay
-	ThumbnailKey string
-}
-
-// AnonymousNoteFilm resolves a film a visible note links now: one of its
-// top-level film blocks, or a face of a written card of a set it embeds.
-func (s *Store) AnonymousNoteFilm(ctx context.Context, noteID, fileID string) (AnonymousFilmFile, error) {
-	mt, err := s.anonymousMaterial(ctx, noteID, "note")
-	if err != nil {
-		return AnonymousFilmFile{}, err
+// AnonymousFilm is a film a visible material of kind shows, itself or in a
+// quiz or set it embeds (MaterialFilm).
+func (s *Store) AnonymousFilm(ctx context.Context, materialID, kind, fileID string) (ItemFilmFile, error) {
+	var visible bool
+	if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1`+anonymousMaterialFrom+`)`, materialID, kind).Scan(&visible); err != nil {
+		return ItemFilmFile{}, err
 	}
-	films, err := materialdoc.NoteFilmFileIDs(mt.Content)
-	if err != nil {
-		return AnonymousFilmFile{}, err
+	if !visible {
+		return ItemFilmFile{}, ErrNotFound
 	}
-	if !slices.Contains(films, fileID) {
-		embeds, err := s.anonymousEmbeds(ctx, mt.ID, mt.Content)
-		if err != nil {
-			return AnonymousFilmFile{}, err
-		}
-		if !slices.ContainsFunc(embeds, func(e AnonymousEmbed) bool { return e.showsFilm(fileID) }) {
-			return AnonymousFilmFile{}, ErrNotFound
-		}
-	}
-	return s.anonymousFilm(ctx, noteID, "note", fileID)
-}
-
-// AnonymousFlashcardFilm resolves a film a written card of a visible set links
-// on either face.
-func (s *Store) AnonymousFlashcardFilm(ctx context.Context, setID, fileID string) (AnonymousFilmFile, error) {
-	set, err := s.AnonymousFlashcards(ctx, setID)
-	if err != nil {
-		return AnonymousFilmFile{}, err
-	}
-	if !cardsShowFilm(set.Cards, fileID) {
-		return AnonymousFilmFile{}, ErrNotFound
-	}
-	return s.anonymousFilm(ctx, setID, "flashcards", fileID)
-}
-
-func (s *Store) AnonymousQuizFilm(ctx context.Context, quizID, fileID string) (AnonymousFilmFile, error) {
-	quiz, err := s.AnonymousQuiz(ctx, quizID)
-	if err != nil {
-		return AnonymousFilmFile{}, err
-	}
-	if !questionsShowFilm(quiz.Questions, fileID) {
-		return AnonymousFilmFile{}, ErrNotFound
-	}
-	return s.anonymousFilm(ctx, quizID, "quiz", fileID)
-}
-
-func (e AnonymousEmbed) showsFilm(fileID string) bool {
-	return cardsShowFilm(e.Cards, fileID) || questionsShowFilm(e.Questions, fileID)
-}
-
-// Only a visible question block grants playback, never an answer or solution.
-func questionsShowFilm(raw json.RawMessage, fileID string) bool {
-	if len(raw) == 0 || fileID == "" {
-		return false
-	}
-	type block struct{ Type, FileID string }
-	type section struct{ Blocks []block }
-	type question struct {
-		Stem          []block
-		Groups, Parts []section
-	}
-	var qs []question
-	if json.Unmarshal(raw, &qs) != nil {
-		return false
-	}
-	match := func(b block) bool { return b.Type == "film" && b.FileID == fileID }
-	sectionMatch := func(s section) bool { return slices.ContainsFunc(s.Blocks, match) }
-	return slices.ContainsFunc(qs, func(q question) bool {
-		return slices.ContainsFunc(q.Stem, match) || slices.ContainsFunc(q.Groups, sectionMatch) || slices.ContainsFunc(q.Parts, sectionMatch)
-	})
-}
-
-// MaterialFilm resolves a shared film by the item's
-// kind, for a signed-in reader the caller checked may view materialID (Epo
-// 2026-12-18): the same checks, view access in place of the share token. A set
-// embedded in a note plays only its own written cards' films, while its
-// visible note references it (Epo 2026-12-18, "Tighten embedded sets").
-func (s *Store) MaterialFilm(ctx context.Context, materialID, fileID string) (AnonymousFilmFile, error) {
-	var kind, parentID string
-	err := s.pool.QueryRow(ctx, `SELECT kind, COALESCE(parent_material_id,'') FROM materials WHERE id=$1`, materialID).Scan(&kind, &parentID)
-	switch {
-	case isNoRows(err):
-		return AnonymousFilmFile{}, ErrNotFound
-	case err != nil:
-		return AnonymousFilmFile{}, err
-	case parentID != "":
-		return s.embeddedMaterialFilm(ctx, parentID, materialID, fileID)
-	case kind == "note":
-		return s.AnonymousNoteFilm(ctx, materialID, fileID)
-	case kind == "quiz":
-		return s.AnonymousQuizFilm(ctx, materialID, fileID)
-	case kind == "flashcards":
-		return s.AnonymousFlashcardFilm(ctx, materialID, fileID)
-	}
-	return AnonymousFilmFile{}, ErrNotFound
-}
-
-// embeddedMaterialFilm is a film on a card or question in an item the visible
-// note noteID embeds and references now.
-func (s *Store) embeddedMaterialFilm(ctx context.Context, noteID, setID, fileID string) (AnonymousFilmFile, error) {
-	mt, err := s.anonymousMaterial(ctx, noteID, "note")
-	if err != nil {
-		return AnonymousFilmFile{}, err
-	}
-	embeds, err := s.anonymousEmbeds(ctx, mt.ID, mt.Content)
-	if err != nil {
-		return AnonymousFilmFile{}, err
-	}
-	if !slices.ContainsFunc(embeds, func(e AnonymousEmbed) bool { return e.ID == setID && e.showsFilm(fileID) }) {
-		return AnonymousFilmFile{}, ErrNotFound
-	}
-	return s.anonymousFilm(ctx, noteID, "note", fileID)
-}
-
-func cardsShowFilm(cards []materialdoc.Card, fileID string) bool {
-	return slices.ContainsFunc(cards, func(c materialdoc.Card) bool { return c.ShowsFilm(fileID) })
-}
-
-// anonymousFilm reads a ready, untrashed film owned by the still visible
-// material's owner, never a member's submission or a bank question's film. As
-// in a file clone, a workspace file's owner is the workspace owner, not its
-// payer.
-func (s *Store) anonymousFilm(ctx context.Context, materialID, kind, fileID string) (AnonymousFilmFile, error) {
-	var film AnonymousFilmFile
-	err := s.pool.QueryRow(ctx, `SELECT f.blob_path, f.film_display, COALESCE(f.thumbnail_key,'')
-		FROM files f LEFT JOIN workspaces w ON w.id=f.workspace_id
-		WHERE f.id=$3 AND f.kind='film' AND f.status='ready' AND f.trashed_at IS NULL
-		AND f.submission_position IS NULL AND f.bank_question_id IS NULL AND COALESCE(f.blob_path,'') <> ''
-		AND EXISTS (SELECT 1`+anonymousMaterialFrom+`
-			AND m.owner_user_id=COALESCE(w.user_id, f.user_id))`,
-		materialID, kind, fileID).Scan(&film.Path, &film.Display, &film.ThumbnailKey)
-	if isNoRows(err) {
-		return AnonymousFilmFile{}, ErrNotFound
-	}
-	return film, err
+	return s.MaterialFilm(ctx, materialID, fileID)
 }

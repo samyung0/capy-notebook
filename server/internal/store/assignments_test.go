@@ -1292,9 +1292,12 @@ func TestGradedQuizMadeWithItsQuiz(t *testing.T) {
 		mt.AssignmentID, mt.ID); err != nil {
 		t.Fatal(err)
 	}
-	holding, err := f.s.MCPAssignmentsHolding(ctx, MCPItem{Kind: MCPItemMaterial, ID: mt.ID})
+	holding, err := f.s.MCPAssignmentsHolding(ctx, f.editor, MCPItem{Kind: MCPItemMaterial, ID: mt.ID})
 	if err != nil || len(holding) != 1 || holding[0] != (MCPAssignmentRef{ID: mt.AssignmentID, Title: made.Title}) {
 		t.Fatalf("MCPAssignmentsHolding = %+v, %v", holding, err)
+	}
+	if holding, err := f.s.MCPAssignmentsHolding(ctx, f.viewer, MCPItem{Kind: MCPItemMaterial, ID: mt.ID}); err != nil || len(holding) != 0 {
+		t.Fatalf("to a member, MCPAssignmentsHolding = %+v, %v", holding, err)
 	}
 	draft := gradedForm(now.Add(time.Hour))
 	draft.Draft = true
@@ -2291,20 +2294,29 @@ func TestFrozenImagesPasteForNobody(t *testing.T) {
 	}
 }
 
-// TestMovingAFileLeavesItsAssignments: an assignment's files are its workspace's,
-// so one moved elsewhere goes off the list.
-func TestMovingAFileLeavesItsAssignments(t *testing.T) {
-	f := newAssignmentFixture(t, "assignment-moved-file")
+// TestAttachedFilesOpen: what a posted assignment attaches opens for its
+// members and staff (Epo 2026-12-24, "Yes, anything attached"), hidden from
+// members, and moved to a workspace they are not in, included; a draft opens
+// nothing, and none of it for anyone else.
+func TestAttachedFilesOpen(t *testing.T) {
+	f := newAssignmentFixture(t, "assignment-attached")
 	ctx := context.Background()
 	now := time.Now().UTC()
 	file := uploadWorkspaceFile(t, f.s, f.user, f.ws.ID)
-	created, err := f.s.makeAssignment(ctx, f.user, f.ws.ID, AssignmentForm{Kind: AssignmentUnmarked, Title: "Read it", Attempts: 1,
-		AssignAll: true, Assignees: []string{}, Marking: MarkingAIApprove, ShowAnswers: AnswersAfterClose, ShowGrades: GradesAutomatic, Files: []AssignmentFileRef{{FileID: file.ID}}}, now)
+	note, err := f.s.CreateMaterial(ctx, Material{CreatedBy: f.user, WorkspaceID: f.ws.ID, WorkspaceName: f.ws.Name,
+		Kind: "note", Title: "Read me", Content: materialTestContent(t, "intro")})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(created.Files) != 1 {
-		t.Fatalf("files = %+v", created.Files)
+	if _, err := f.s.pool.Exec(ctx, `UPDATE materials SET hidden=true WHERE id=$1`, note.ID); err != nil {
+		t.Fatal(err)
+	}
+	form := AssignmentForm{Kind: AssignmentUnmarked, Title: "Read it", Attempts: 1, Draft: true,
+		Assignees: []string{f.viewer}, Marking: MarkingAIApprove, ShowAnswers: AnswersAfterClose, ShowGrades: GradesAutomatic,
+		Files: []AssignmentFileRef{{FileID: file.ID}, {MaterialID: note.ID}}}
+	created, err := f.s.makeAssignment(ctx, f.user, f.ws.ID, form, now)
+	if err != nil {
+		t.Fatal(err)
 	}
 	target, err := f.s.CreateWorkspace(ctx, f.user, WorkspaceCreate{Name: "Elsewhere", Tags: []TagRef{}})
 	if err != nil {
@@ -2313,16 +2325,37 @@ func TestMovingAFileLeavesItsAssignments(t *testing.T) {
 	if _, err := f.s.MoveFiles(ctx, f.user, []string{file.ID}, MoveTarget{WorkspaceID: target.ID}); err != nil {
 		t.Fatal(err)
 	}
-	var left int
-	if err := f.s.pool.QueryRow(ctx, `SELECT count(*) FROM assignment_files WHERE file_id=$1`, file.ID).Scan(&left); err != nil {
+	opens := func(user string, want bool) {
+		t.Helper()
+		fileRole, fileErr := f.s.FileReadRole(ctx, user, file.ID)
+		noteRole, noteErr := f.s.MaterialEffectiveRole(ctx, user, note.ID)
+		if !want {
+			if !errors.Is(fileErr, ErrNotFound) || !errors.Is(noteErr, ErrNotFound) {
+				t.Fatalf("%s opens the file as %q, %v, and the note as %q, %v", user, fileRole, fileErr, noteRole, noteErr)
+			}
+			return
+		}
+		if fileErr != nil || noteErr != nil || fileRole != RoleViewer {
+			t.Fatalf("%s: the file = %q, %v, the note = %q, %v", user, fileRole, fileErr, noteRole, noteErr)
+		}
+	}
+	opens(f.viewer, false)
+	if _, err := f.s.PublishAssignment(ctx, f.user, created.ID, AssignmentQuiz{}, now); err != nil {
 		t.Fatal(err)
 	}
+	opens(f.viewer, true)
+	opens(f.editor, true)
+	opens(f.other, false)
 	read, err := f.s.GetAssignment(ctx, f.viewer, created.ID, now)
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || len(read.Files) != 2 {
+		t.Fatalf("the member's list = %+v, %v", read.Files, err)
 	}
-	if left != 0 || len(read.Files) != 0 {
-		t.Fatalf("after the move: %d rows, files %+v", left, read.Files)
+	if moved := read.Files[0]; moved.WorkspaceID != nil || moved.WorkspaceName != "" {
+		t.Fatalf("the moved file says where it went: %+v", moved)
+	}
+	// The file's own workspace, chat and Files stay closed to them.
+	if _, err := f.s.FileEffectiveRole(ctx, f.viewer, file.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("the moved file's own access = %v", err)
 	}
 }
 
@@ -2931,46 +2964,4 @@ func rowsOn(rows []AssignmentAnswerRow, questionID string) []AssignmentAnswerRow
 		}
 	}
 	return out
-}
-
-// TestGradedQuizzesShowing: a film's published graded quizzes are named to
-// whoever may trash it before they do (Epo 2026-12-23, "Warn before
-// deleting"): by title to the class's staff, without one to a payer who does
-// not edit there, and not at all to a member or while the quiz is a draft.
-func TestGradedQuizzesShowing(t *testing.T) {
-	f := newAssignmentFixture(t, "graded-film")
-	ctx := context.Background()
-	now := time.Now().UTC().Truncate(time.Microsecond)
-	film := filmCopyFilm(t, f.s, f.ws.ID, f.other, "wave.cmv", 100, false)
-	unused := filmCopyFilm(t, f.s, f.ws.ID, f.user, "unused.cmv", 100, false)
-	qs := frozenFixture(t)
-	qs[0]["stem"] = []any{filmBlock(film)}
-	form := f.form(t, now.Add(time.Hour))
-	form.Draft, form.Questions = true, nil
-	draft, err := f.s.makeAssignment(ctx, f.user, f.ws.ID, form, now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	shows := func(who, user string, want ...string) {
-		t.Helper()
-		quizzes, err := f.s.GradedQuizzesShowing(ctx, user, []string{unused, film})
-		if err != nil {
-			t.Fatal(err)
-		}
-		var titles []string
-		for _, quiz := range quizzes {
-			titles = append(titles, quiz.Title)
-		}
-		if !slices.Equal(titles, want) {
-			t.Fatalf("%s is told %q, want %q", who, titles, want)
-		}
-	}
-	shows("a draft's owner", f.user)
-	if _, err := f.s.PublishAssignment(ctx, f.user, draft.ID, f.snapshot(qs), now.Add(time.Minute)); err != nil {
-		t.Fatal(err)
-	}
-	shows("the owner", f.user, draft.Title)
-	shows("an editor", f.editor, draft.Title)
-	shows("the film's payer", f.other, "")
-	shows("a member", f.viewer)
 }

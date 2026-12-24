@@ -758,7 +758,7 @@ func checkBankQuestion(item any, i int) (bankQuestion, error) {
 
 // heldBackAssets refuses a bank write naming an image or film of what heldBack
 // holds (D33): a graded quiz live for the user, whose images
-// frozenAssetReadable and films FileReadRole open to its assignees, would
+// frozenAssetReadable and films AssignmentFilm open to its assignees, would
 // otherwise reach a bank of theirs, where download_file serves the copy with
 // nothing left to hold it back. An id that names neither is the route's to drop
 // and report.

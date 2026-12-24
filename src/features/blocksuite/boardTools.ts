@@ -1914,7 +1914,7 @@ export const boardToolbar = [
             if (card.props.kind === 'film') {
               const workspace = workspaceOf(ctx.std);
               const listed = workspace
-                ?.materials()
+                ?.films()
                 ?.some(({ id }) => id === card.props.materialId);
               if (!listed) return null;
               return {
@@ -2548,7 +2548,7 @@ const MISC_GROUPS: {
         view: 'flashcards',
       },
       {
-        // The workspace's films (Epo 2026-11-27); not on the account's page.
+        // Every film the person can link (Epo 2026-12-24).
         art: svg`<svg width="36" height="32" viewBox="0 0 24 24" fill="none" stroke="#209fb5" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4.5" width="19" height="15" rx="2.5"/><path d="M10 9v6l5-3Z" fill="#209fb5"/></svg>`,
         label: m.drawing_board_film,
         view: 'film',
@@ -3661,7 +3661,7 @@ class CapyMiscPanel extends WithDisposable(SignalWatcher(LitElement)) {
   private renderMaterials(kind: CardMaterialKind) {
     // Unknown while the list loads: the New tile alone, no "none yet".
     const links = workspaceOf(this.edgeless.std);
-    const loaded = links?.materials();
+    const loaded = kind === 'film' ? links?.films() : links?.materials();
     const all = loaded?.filter((material) => material.kind === kind) ?? [];
     const needle = this.filter.trim().toLowerCase();
     // On the account's page the filter also matches the workspace's name.
@@ -3812,13 +3812,10 @@ class CapyMiscPanel extends WithDisposable(SignalWatcher(LitElement)) {
           tiles: tiles.filter(
             (tile) =>
               tileFits(tile, boardKinds.get(this.edgeless.std)) &&
-              // The quizzes and sets need a list lent, the films a
-              // workspace's.
+              // The quizzes, sets and films need a list lent.
               (!('view' in tile) ||
-                (tile.view === 'film'
-                  ? !!workspace && !workspace.account
-                  : !!workspace ||
-                    (tile.view !== 'quiz' && tile.view !== 'flashcards')))
+                !!workspace ||
+                !['quiz', 'flashcards', 'film'].includes(tile.view))
           ),
         }))
           .filter(({ tiles }) => tiles.length)

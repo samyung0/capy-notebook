@@ -112,6 +112,7 @@ import type {
   FileLinks,
   FileListParams,
   FilePage,
+  FilmsShownIn,
   Flashcard,
   FlashcardSet,
   GenerateOptions,
@@ -2023,19 +2024,36 @@ export const useRetryingFileIds = (wsId: string | null) =>
       (mutation.state.variables as Pick<SourceFile, 'id'>).id,
   });
 
-/** The titles of the published graded quizzes that show any of these films,
- * read afresh each time a delete or a move is asked about. */
-export const filmQuizzesQuery = (fileIds: string[]) =>
+/** Where films the person manages are shown, read afresh each time a delete is
+ * asked about: these films, or every film of a workspace, shown outside it. */
+export const filmsShownInQuery = (
+  films: { fileIds: string[] } | { workspaceId: string }
+) =>
   queryOptions({
     gcTime: 0,
-    queryFn: async () =>
-      (
-        await api.post<{ titles: string[] }>('/files/graded-quizzes', {
-          fileIds,
-        })
-      ).titles,
-    queryKey: ['films', 'graded-quizzes', fileIds],
+    // Offline the dialog that waits for it says so.
+    networkMode: 'always',
+    queryFn: () => api.post<FilmsShownIn>('/files/shown-in', films),
+    queryKey: ['films', 'shown-in', films],
     staleTime: 0,
+  });
+
+/** Links films into an item the person edits, before its room saves them: a
+ * film they manage then plays for whoever can open the item (Epo
+ * 2026-12-24). A picker's is 'always': offline it says so at once. */
+export const useLinkFilms = (networkMode?: 'always') =>
+  useMutation({
+    mutationFn: ({
+      fileIds,
+      materialId,
+    }: {
+      fileIds: string[];
+      materialId: string;
+    }) =>
+      api.post<void>(`/materials/${encodeURIComponent(materialId)}/films`, {
+        fileIds,
+      }),
+    networkMode,
   });
 
 export function useDeleteOwnedFile() {

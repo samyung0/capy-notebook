@@ -10,7 +10,8 @@ import (
 // CanvasBoardType is the one block a canvas material's document holds. The
 // board itself lives in the canvas's collaboration room (Epo 2026-11-18); the
 // room's projection sends this block with the stored version it projected and
-// the images on the board, so the asset pruner keeps them.
+// the images on the board, so the asset pruner keeps them, and its cards' films
+// (FilmFileIDs).
 const CanvasBoardType = "canvas_board"
 
 // CanvasBoardID is the block's id, the same in every canvas: the room sends
@@ -38,6 +39,7 @@ func CanvasDocument(board CanvasBoard) (string, error) {
 		"children": []any{textLeaf("")},
 		"version":  board.Version,
 		"images":   images,
+		"films":    []any{},
 	}
 	return Marshal(Envelope{SchemaVersion: SchemaVersion, Value: []map[string]any{node}})
 }

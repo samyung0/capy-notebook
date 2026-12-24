@@ -650,7 +650,7 @@ pub const ELEMENTS: &[Element] = &[
         inline: false,
         top_level: true,
         required: &["id", "version", "images"],
-        fields: Some(&["type", "id", "children", "version", "images"]),
+        fields: Some(&["type", "id", "children", "version", "images", "films"]),
         forbidden: &["color", "backgroundColor", "fontSize", "fontFamily"],
         shared_text: &[],
         shared_map: &[],

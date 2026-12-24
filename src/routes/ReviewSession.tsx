@@ -28,6 +28,7 @@ import { StudyPanel } from '@/components/app/layout';
 import { SkeletonList } from '@/components/ui/feedback';
 import { UnderlineLink } from '@/components/ui/UnderlineLink';
 import { userToast } from '@/components/ui/userToast';
+import { ItemFilms } from '@/features/films/ItemFilms';
 import { CardStack, useCardStack } from '@/features/flashcards/CardStack';
 import { sampleReview } from '@/features/guide/tourSamples';
 import { useRunningTour } from '@/features/guide/tourStore';
@@ -333,25 +334,27 @@ function Session({
                 )}
               >
                 {item.kind === 'card' ? (
-                  <CardStack
-                    card={reviewCard(item)}
-                    onRate={(rating) => {
-                      const value = SRS_RATINGS.indexOf(rating) + 1;
-                      ratings.rate({
-                        itemId: item.itemId,
-                        materialId: item.materialId,
-                        rating: value,
-                        session: session.ref,
-                      });
-                      animate(steps.answer({ rating: value }), false);
-                    }}
-                    rated={
-                      shown.record?.rating
-                        ? SRS_RATINGS[shown.record.rating - 1]
-                        : undefined
-                    }
-                    stack={stack}
-                  />
+                  <ItemFilms materialId={item.materialId}>
+                    <CardStack
+                      card={reviewCard(item)}
+                      onRate={(rating) => {
+                        const value = SRS_RATINGS.indexOf(rating) + 1;
+                        ratings.rate({
+                          itemId: item.itemId,
+                          materialId: item.materialId,
+                          rating: value,
+                          session: session.ref,
+                        });
+                        animate(steps.answer({ rating: value }), false);
+                      }}
+                      rated={
+                        shown.record?.rating
+                          ? SRS_RATINGS[shown.record.rating - 1]
+                          : undefined
+                      }
+                      stack={stack}
+                    />
+                  </ItemFilms>
                 ) : (
                   // Questions differ in height: each one, and the step row under
                   // it, reveal with the text-swap tokens instead of jumping.
@@ -362,6 +365,7 @@ function Session({
                     {shown.record?.question || !liveItem ? (
                       <CheckedQuestion
                         answers={shown.record?.answers ?? {}}
+                        materialId={item.materialId}
                         question={shown.record?.question}
                       />
                     ) : (

@@ -19,7 +19,10 @@ const list = vi.hoisted(() => ({ items: [] as Item[] }));
 vi.mock('@/api/hooks', () => {
   const mutation = () => ({ mutate: vi.fn(), mutateAsync: vi.fn() });
   return {
-    filmQuizzesQuery: () => ({ queryFn: () => [], queryKey: ['films'] }),
+    filmsShownInQuery: () => ({
+      queryFn: () => ({ others: 0, titles: [] }),
+      queryKey: ['films'],
+    }),
     useCreateFlashcardSet: mutation,
     useCreateQuiz: mutation,
     useCreateStandaloneNote: mutation,

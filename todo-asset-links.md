@@ -1,9 +1,10 @@
 # Asset links: who sees a film through the item that shows it
 
 Status 2026-12-24: rules decided by Epo and recorded in
-`human/authorization-permissions-lifecycles.md` ("asset links"). Nothing is built.
-Written against `b97d270c0` (the "one copy rule" round), by reading the code.
-No test or server was run.
+`human/authorization-permissions-lifecycles.md` ("asset links"). Stages 1 to 4
+are built ("do all"); `openwiki/films.md` ("Who links and who plays") describes
+them as they are. Stage 5 waits until someone wants it. Sections 1, 6 and 7
+were written before building, against `b97d270c0`, and are kept as the reasons.
 
 Epo's rule (2026-12-24): "if a person is able to link an asset A from another
 asset B, whoever can view or edit asset B can view asset A".
@@ -241,10 +242,8 @@ copied and charged, as Epo decided on 2026-12-23. There are no production users.
 The other way, holding the round until stage 2 is ready, avoids that but keeps
 118 changed files off main meanwhile. Lifting the hold is Epo's call.
 
-## 8. Before building
+## 8. Left as it was
 
-- The new table's migration is the next free number when it lands (0229 now).
-- The move warning goes in the same change that keeps moved films playing.
-- Mocks for Epo: the delete dialogs (stage 3) and the film picker (stage 2).
-- Not asked, left as today: attaching a file from another workspace to an
-  assignment; films on slides; account closing.
+- Attaching a file from another workspace to an assignment, films on slides, and
+  account closing were not asked and are unchanged.
+- The delete warning covers films only, not other attached files.

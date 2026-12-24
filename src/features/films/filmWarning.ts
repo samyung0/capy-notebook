@@ -1,35 +1,31 @@
+import type { FilmsShownIn } from '@/api/types';
 import { m } from '@/i18n';
 import { listText } from '@/lib/listText';
 
 /**
- * What deleting or moving a film would do to the published graded quizzes that
- * show it (Epo 2026-12-23, "Warn before deleting"), by title; undefined when
- * none does. A title is empty for a workspace the caller no longer edits, and
- * one such leaves them all unnamed. `movesTo` is the workspace a move puts it
- * in; without it the film goes to the trash. `selected` says the film is one of
- * a selection.
+ * Where films about to be deleted are shown (Epo 2026-12-24, "warn for any
+ * item"): the items the person edits by title, the rest counted as private
+ * files; undefined when none shows them. `goes` is what is deleted: a film,
+ * a selection with one or several films (to the trash), or a workspace (for
+ * good).
  */
 export function filmWarning(
-  titles: string[] | undefined,
-  { movesTo, selected = false }: { movesTo?: string; selected?: boolean } = {}
+  shownIn: FilmsShownIn | undefined,
+  goes: 'film' | 'oneSelected' | 'selected' | 'workspace' = 'film'
 ): string | undefined {
-  if (!titles?.length) return;
-  const names = listText(titles.map((title) => `"${title}"`));
-  const shows = titles.includes('')
-    ? selected
-      ? m.film_a_quiz_shows_selected()
-      : m.film_a_quiz_shows()
-    : titles.length === 1
-      ? selected
-        ? m.film_quiz_shows_selected({ names })
-        : m.film_quiz_shows({ names })
-      : selected
-        ? m.film_quizzes_show_selected({ names })
-        : m.film_quizzes_show({ names });
+  if (!shownIn || shownIn.titles.length + shownIn.others === 0) return;
+  const { others, titles } = shownIn;
+  const names = listText([
+    ...titles.map((title) => `"${title}"`),
+    ...(others === 1 ? [m.film_shown_private_one()] : []),
+    ...(others > 1 ? [m.film_shown_private({ count: others })] : []),
+  ]);
   const shown = m.film_cannot_show();
-  return `${shows} ${
-    movesTo === undefined
-      ? m.film_gone_until_restored({ shown })
-      : m.film_gone_once_moved({ shown, workspace: movesTo })
-  }`;
+  if (goes === 'film')
+    return `${m.film_shown_in({ names })} ${m.film_gone_until_restored({ shown })}`;
+  if (goes === 'oneSelected')
+    return `${m.film_selected_one_shown_in({ names })} ${m.film_gone_until_restored({ shown })}`;
+  if (goes === 'selected')
+    return `${m.film_selected_shown_in({ names })} ${m.film_all_gone_until_restored({ shown })}`;
+  return `${m.film_workspace_shown_in({ names })} ${m.film_gone_for_good({ shown })}`;
 }
