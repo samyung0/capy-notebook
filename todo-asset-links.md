@@ -205,11 +205,46 @@ Line counts are estimates, tests not counted.
 What stays: `planFilms`, `copyFilmsTx` and the "left out" messages, for banks,
 workspace clones and people who can only watch.
 
-## 7. Before building
+## 7. The one copy rule round (`b97d270c0`)
 
-- Stage 1 has to land before the move warning goes: until then a move breaks the
-  film. The open review finding SR-M1 (no warning when moving from Add file,
-  Your files) needs no fix of its own if stage 1 follows soon.
+On hold off main since 2026-12-24, by Epo's word, until these rules were decided.
+Main (`82b7cd18d`) copies films in clones and bank copies, but a pasted film
+keeps its old link, and a hidden film plays only in quizzes.
+
+| Part of the round | Under the new rules |
+| --- | --- |
+| One shared copy decision (`planFilms`) for clones, banks and pastes | **Stays.** Banks, workspace clones and people who can only play the film use it. Stage 2 adds one check before it: keep the link when the copier manages the film |
+| Left-out films, pictures and clips named (`leftOut.ts`, `droppedAssets`, per-file limits) | **Stays** |
+| Pictures and clips: every paste and clone | **Stays** |
+| Bank picker's check on Next, question numbers, bank move storage | **Stays** |
+| Drawing picture count, new quiz canvas check | **Stays** |
+| A clone gates films after pictures; a workspace clone goes on without films that don't fit | **Stays** |
+| A quiz or set inserted or pasted into a note (`embedded.go`) | **Changes** in stage 2: its films keep their link when the paster manages them |
+| A single clone's films | **Changes** in stage 2, the same way |
+| A pasted film (`AdoptFilms`, the Rust pass) | **Changes** in stage 2: links for managers, copies for the rest. Dropping what can't be taken stays |
+| A hidden film plays in its workspace's items | **Stays as behaviour, its code goes** in stage 1: `hiddenShownFilms` and `standaloneShowsFilm` become a lookup |
+| Warning before deleting (`filmWarning.ts`, `GradedQuizzesShowing`, MCP's `shown_in_graded_quizzes`) | **Changes** in stage 3: any item, any workspace. The dialog plumbing stays |
+| Warning before moving (`MoveFileDialog.tsx`) | **Goes** in stage 1, once a moved film keeps playing |
+
+Its open findings:
+
+| Finding | Do |
+| --- | --- |
+| SR-M1, no warning when moving from Your files | No fix if stage 1 follows. Until then a move there still breaks the film silently |
+| SR-L3, a pasted film keeps its old link if the note saves first | Closed by stage 2: the paste check asks the record, not the saved note. For a manager that link is then the right answer |
+| SR-L1, L2, L4, L5 | Not affected by these rules. Fix with the round |
+
+**Order proposed:** land the round first, with SR-L1, L2, L4 and L5 fixed, then
+stage 1, then 2 and 3. Stage 1 replaces code that exists only in the round, and
+most of the round stays. The cost: until stage 2, a pasted film is
+copied and charged, as Epo decided on 2026-12-23. There are no production users.
+The other way, holding the round until stage 2 is ready, avoids that but keeps
+118 changed files off main meanwhile. Lifting the hold is Epo's call.
+
+## 8. Before building
+
+- The new table's migration is the next free number when it lands (0229 now).
+- The move warning goes in the same change that keeps moved films playing.
 - Mocks for Epo: the delete dialogs (stage 3) and the film picker (stage 2).
 - Not asked, left as today: attaching a file from another workspace to an
   assignment; films on slides; account closing.
