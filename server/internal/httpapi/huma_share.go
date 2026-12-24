@@ -220,21 +220,17 @@ func (a *api) cloneFile(ctx context.Context, in *cloneFileInput) (*fileOutput, e
 	return &fileOutput{Body: file}, nil
 }
 
-func (a *api) cloneMaterial(ctx context.Context, in *cloneMaterialInput) (*materialOutput, error) {
+func (a *api) cloneMaterial(ctx context.Context, in *cloneMaterialInput) (*materialCopyOutput, error) {
 	b := in.Body
 	target, err := cloneTarget(b.WorkspaceID, b.TopicID, string(b.TopicName), string(b.Title))
 	if err != nil {
 		return nil, err
 	}
-	mt, copies, err := a.s.CloneMaterial(ctx, userID(ctx), in.ID, target)
+	mt, copied, err := a.s.CloneMaterial(ctx, userID(ctx), in.ID, target)
 	if err != nil {
 		return nil, storedContentError(ctx, in.ID, err)
 	}
 	// Its film copies' (MCP copy_item runs this route too).
-	a.copyCloneThumbnails(ctx, copies)
-	role, err := a.s.MaterialEffectiveRole(ctx, userID(ctx), mt.ID)
-	if err != nil {
-		return nil, hErr(err)
-	}
-	return a.materialResponse(ctx, mt, role, false, false)
+	a.copyCloneThumbnails(ctx, copied.Thumbnails)
+	return a.materialCopyResponse(ctx, mt, copied.Dropped)
 }

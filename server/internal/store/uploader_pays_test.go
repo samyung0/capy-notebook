@@ -929,9 +929,9 @@ func TestPastedImageIsChargedToThePaster(t *testing.T) {
 	}
 	original := editorAssetFixture{t: t, s: s, ctx: ctx}.ready(owner, ws.ID, source.ID)
 	ownerBefore := usage(owner)
-	adopted, refused, err := s.AdoptEditorAssets(ctx, editor, ws.ID, target.ID, []string{original.ID}, mustPlanLimits(t, s, PlanFree))
-	if err != nil || refused || adopted[original.ID] == "" {
-		t.Fatalf("paste = %v refused %v, %v", adopted, refused, err)
+	adopted, out, err := s.AdoptEditorAssets(ctx, editor, ws.ID, target.ID, []string{original.ID}, mustPlanLimits(t, s, PlanFree))
+	if err != nil || out.Refused != nil || adopted[original.ID] == "" {
+		t.Fatalf("paste = %v refused %v, %v", adopted, out.Refused, err)
 	}
 	copied, err := s.GetEditorAsset(ctx, adopted[original.ID])
 	if err != nil || copied.UserID != editor {
@@ -1026,12 +1026,14 @@ func TestPastedEmbeddedImagesAreChargedToThePaster(t *testing.T) {
 		c[0].Image = &materialdoc.CardImage{AssetID: image.ID}
 		return c
 	})
+	var left []DroppedAsset
 	paste := func(limits planlimits.Limits) (Material, []Flashcard) {
 		t.Helper()
-		adopted, refused, err := s.AdoptEmbeddedMaterials(ctx, editor, target.ID, []EmbeddedAdoption{{SourceID: set.ID}}, limits)
-		if err != nil || refused || len(adopted) != 1 || adopted[0] == "" {
-			t.Fatalf("paste = %v refused %v, %v", adopted, refused, err)
+		adopted, out, err := s.AdoptEmbeddedMaterials(ctx, editor, target.ID, []EmbeddedAdoption{{SourceID: set.ID}}, limits)
+		if err != nil || out.Refused != nil || len(adopted) != 1 || adopted[0] == "" {
+			t.Fatalf("paste = %v refused %v, %v", adopted, out.Refused, err)
 		}
+		left = out.Dropped
 		copied, err := s.GetMaterial(ctx, adopted[0])
 		if err != nil {
 			t.Fatal(err)
@@ -1054,8 +1056,9 @@ func TestPastedEmbeddedImagesAreChargedToThePaster(t *testing.T) {
 	if got := usage(editor).UsedBytes - editorBefore; got != 100 {
 		t.Fatalf("paster charged %d, want the image's 100 bytes", got)
 	}
-	if _, cards := paste(planlimits.Limits{ImageBytes: 50, SourceFileBytes: 10 << 20}); cards[0].Image != nil {
-		t.Fatalf("a copy over the paster's image cap kept the image %+v", cards[0].Image)
+	if _, cards := paste(planlimits.Limits{ImageBytes: 50, SourceFileBytes: 10 << 20}); cards[0].Image != nil ||
+		len(left) != 1 || left[0].LimitBytes != 50 || left[0].Name != image.Name {
+		t.Fatalf("a copy over the paster's image cap kept the image %+v, left out %+v", cards[0].Image, left)
 	}
 }
 

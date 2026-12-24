@@ -233,11 +233,11 @@ func gradeRequestError(err error) error {
 }
 
 // checkPlanPictures holds each drawn answer in plan to the board's picture
-// count and byte budget, the question's own pictures included, so every
-// grading path refuses the same answer.
-func (a *api) checkPlanPictures(ctx context.Context, plan gradePlan) error {
+// count and byte budget, the pictures of the question's quiz quizID ("" for
+// none) included, so every grading path refuses the same answer.
+func (a *api) checkPlanPictures(ctx context.Context, quizID string, plan gradePlan) error {
 	for partID, drawing := range plan.drawings {
-		if err := a.s.CheckDrawingPictures(ctx, plan.questions, partID, drawingSizes(drawing.Pictures)); err != nil {
+		if err := a.s.CheckDrawingPictures(ctx, quizID, plan.questions, partID, drawingSizes(drawing.Pictures)); err != nil {
 			return hErr(err)
 		}
 	}
@@ -820,7 +820,7 @@ func (a *api) gradeAnonymousQuiz(ctx context.Context, in *gradeAnonymousQuizInpu
 	if err != nil {
 		return nil, storedContentError(ctx, id, err)
 	}
-	return a.gradeAnonymous(ctx, quiz.Questions, in.Body)
+	return a.gradeAnonymous(ctx, id, quiz.Questions, in.Body)
 }
 
 // gradeAnonymousNoteQuiz grades a quiz the shared note embeds and references;
@@ -834,14 +834,14 @@ func (a *api) gradeAnonymousNoteQuiz(ctx context.Context, in *gradeAnonymousNote
 	if err != nil {
 		return nil, storedContentError(ctx, id, err)
 	}
-	return a.gradeAnonymous(ctx, stored, in.Body)
+	return a.gradeAnonymous(ctx, in.QuizID, stored, in.Body)
 }
 
-// gradeAnonymous checks one question against the stored questions. Closed parts
+// gradeAnonymous checks one question against quiz quizID's stored questions. Closed parts
 // mark here; no model reads an open answer, so an answered open part comes back
 // Not marked, with the marking points and solution any check reveals. Nothing is
 // stored.
-func (a *api) gradeAnonymous(ctx context.Context, stored json.RawMessage, body apimodel.GradeAnonymousQuizReq) (*gradedQuestionOutput, error) {
+func (a *api) gradeAnonymous(ctx context.Context, quizID string, stored json.RawMessage, body apimodel.GradeAnonymousQuizReq) (*gradedQuestionOutput, error) {
 	qs, err := decodeStoredQuestions(stored)
 	if err != nil {
 		return nil, hErr(err)
@@ -857,7 +857,7 @@ func (a *api) gradeAnonymous(ctx context.Context, stored json.RawMessage, body a
 	if err != nil {
 		return nil, gradeRequestError(err)
 	}
-	if err := a.checkPlanPictures(ctx, plan); err != nil {
+	if err := a.checkPlanPictures(ctx, quizID, plan); err != nil {
 		return nil, err
 	}
 	graded, correct, total := gradedWithModel(plan, nil)

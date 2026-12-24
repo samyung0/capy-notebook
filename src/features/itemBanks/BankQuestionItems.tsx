@@ -40,6 +40,25 @@ function TypeIcon({ question }: { question: ItemBankQuestion['question'] }) {
   );
 }
 
+/** The question whole, after its number in the bank, indented beside it as a
+ * quiz's is (Epo 2026-12-23, "like normal quiz"). */
+function NumberedPrompt({
+  number,
+  question,
+}: {
+  number?: number;
+  question: Question | LearnerQuestion;
+}) {
+  return (
+    <div className="flex items-start gap-2">
+      <span className="shrink-0 font-semibold leading-relaxed">{number}.</span>
+      <div className="min-w-0 flex-1">
+        <FullPrompt question={question} />
+      </div>
+    </div>
+  );
+}
+
 /** A page of the preview: white, shadowed, cut at the panel's foot. */
 function PreviewPage({
   children,
@@ -73,11 +92,14 @@ function PreviewPage({
  */
 export const QuestionPreview = memo(function QuestionPreview({
   className,
+  number,
   question,
   stacked = false,
   plain = false,
 }: {
   className?: string;
+  /** `plain` only: the question's number in the bank. */
+  number?: number;
   question?: Question | LearnerQuestion;
   stacked?: boolean;
   plain?: boolean;
@@ -104,7 +126,7 @@ export const QuestionPreview = memo(function QuestionPreview({
             </>
           )}
           {plain && question ? (
-            <FullPrompt question={question} />
+            <NumberedPrompt number={number} question={question} />
           ) : (
             <PreviewPage
               className={cn(
@@ -211,6 +233,7 @@ export const PickerQuestionCard = memo(function PickerQuestionCard({
       {shown ? (
         <QuestionPreview
           className="aspect-[16/9] rounded-none bg-transparent [--frame:320px] [&_img]:max-h-40 [&_img]:object-contain [&_td]:py-1 [&_th]:py-1"
+          number={item.number}
           plain
           question={shown}
         />
@@ -234,8 +257,9 @@ export const PickerQuestionCard = memo(function PickerQuestionCard({
   );
 });
 
-/** A bank question in the grid: its picture, its answer type and first
- * words, then its tags and marks (marks alone on phones). */
+/** A bank question in the grid: its picture, its number and first words (Epo
+ * 2026-12-23, in place of the answer type's icon), then its tags and marks
+ * (marks alone on phones). */
 export const BankQuestionCard = memo(function BankQuestionCard({
   item,
   onDelete,
@@ -248,7 +272,11 @@ export const BankQuestionCard = memo(function BankQuestionCard({
       actions={
         onDelete && <ItemMenu item={item} onDelete={onDelete} onOpen={onOpen} />
       }
-      icon={<TypeIcon question={item.question} />}
+      icon={
+        <span className="shrink-0 font-semibold @min-[200px]:text-[14.5px] text-[13.5px] leading-tight">
+          {item.number}.
+        </span>
+      }
       meta={markCount(questionMarks(item.question))}
       onOpen={() => onOpen(item)}
       pickKey={item.id}
@@ -383,7 +411,11 @@ function CappedQuestion({ item }: { item: ItemBankQuestion }) {
         )}
         ref={ref}
       >
-        {shown ? <FullPrompt question={shown} /> : <CalculationError />}
+        {shown ? (
+          <NumberedPrompt number={item.number} question={shown} />
+        ) : (
+          <CalculationError />
+        )}
       </div>
       {(over || open) && (
         <Button

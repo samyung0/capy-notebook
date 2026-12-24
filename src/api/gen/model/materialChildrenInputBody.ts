@@ -13,6 +13,11 @@ export interface MaterialChildrenInputBody {
   actorUserId: string;
   /** @maxItems 50 */
   assetIds: string[];
+  /**
+     * The files of the film blocks written
+     * @maxItems 50
+     */
+  filmIds?: string[];
   /** @maxItems 20 */
   materials: MaterialChildBlock[];
 }

@@ -1,4 +1,8 @@
-import { type QueryClient, useQueryClient } from '@tanstack/react-query';
+import {
+  type QueryClient,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { type ReactNode, useState } from 'react';
 import { isApiError } from '@/api/client';
 import {
@@ -6,6 +10,7 @@ import {
   updateMaterialBodyTitleMax,
 } from '@/api/gen/validatorLimits';
 import {
+  filmQuizzesQuery,
   useDeleteFile,
   useDeleteMaterial,
   useMoveFile,
@@ -23,6 +28,7 @@ import { PropertyList, PropertyRow } from '@/components/ui/PropertyList';
 import { userToast } from '@/components/ui/userToast';
 import { downloadFile, downloadNote } from '@/features/files/downloadItem';
 import { fileIsTranscribing, formatFileSize } from '@/features/files/fileUtils';
+import { filmWarning } from '@/features/films/filmWarning';
 import { MaterialSettings } from '@/features/materials/MaterialSettings';
 import { MoveToTopicDialog } from '@/features/workspace/MoveToTopicDialog';
 import { m } from '@/i18n';
@@ -178,6 +184,15 @@ export function ContentActions({
     (content.kind === 'quiz' || content.kind === 'flashcards');
   const moveTo = canMoveTo && content?.type === 'file';
   const queryClient = useQueryClient();
+  // Deleting a film first asks which published graded quizzes show it (Epo
+  // 2026-12-23, "Warn before deleting").
+  const film =
+    content?.type === 'file' && content.kind === 'film' && !!workspaceId;
+  const shownIn = filmQuizzesQuery(content ? [content.id] : []);
+  const { data: quizTitles, error: quizzesError } = useQuery({
+    ...shownIn,
+    enabled: film && confirmOpen,
+  });
   // Deleted, it keeps only what needs no server: Properties and the page's
   // own downloads.
   const deleted = !!deletedDownloads;
@@ -275,7 +290,7 @@ export function ContentActions({
             ...(confirmInMenu
               ? {
                   confirmLabel: m.action_confirm_delete(),
-                  onClick: () => void deleteContent(),
+                  onClick: () => void (film ? deleteFilm() : deleteContent()),
                 }
               : {
                   onClick: () => {
@@ -318,6 +333,19 @@ export function ContentActions({
     }
   };
 
+  // The menu's second click deletes a film no graded quiz shows; for another
+  // the dialog opens with its warning.
+  const deleteFilm = async () => {
+    try {
+      const titles = await queryClient.fetchQuery(shownIn);
+      if (titles.length === 0) return await deleteContent();
+      setDeleteError(null);
+      setConfirmOpen(true);
+    } catch (error) {
+      userToast({ title: trashErrorMessage(error), variant: 'error' });
+    }
+  };
+
   const deleteContent = async () => {
     if (!content) {
       setConfirmOpen(false);
@@ -327,7 +355,7 @@ export function ContentActions({
       try {
         await deleteFile(content.id);
       } catch (error) {
-        if (confirmInMenu) {
+        if (confirmInMenu && !confirmOpen) {
           userToast({ title: trashErrorMessage(error), variant: 'error' });
         } else {
           setDeleteError(trashErrorMessage(error));
@@ -380,6 +408,7 @@ export function ContentActions({
           {moveToOpen && (
             <MoveFileDialog
               file={{
+                film,
                 id: content.id,
                 name: content.name,
                 topicId: content.topicId,
@@ -421,9 +450,13 @@ export function ContentActions({
 
           {shareDialog}
 
-          {!confirmInMenu && (
+          {(!confirmInMenu || film) && (
             <TrashConfirmDialog
-              error={deleteError}
+              disabled={film && quizTitles === undefined}
+              error={
+                deleteError ??
+                (quizzesError ? trashErrorMessage(quizzesError) : null)
+              }
               isSubmitting={deletingFile}
               name={content.name}
               onClose={() => {
@@ -431,6 +464,7 @@ export function ContentActions({
               }}
               onConfirm={() => void deleteContent()}
               open={confirmOpen}
+              warning={filmWarning(quizTitles)}
             />
           )}
 

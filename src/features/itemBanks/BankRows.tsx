@@ -10,9 +10,10 @@ import { Icon } from '@/components/ui/Icon';
 import { Menu, type MenuItem } from '@/components/ui/Menu';
 import { relativeTime } from '@/features/materials/MaterialListCard';
 import { m } from '@/i18n';
+import { toastLeftOut } from '@/lib/leftOut';
 import { BankFormDialog } from './BankFormDialog';
 import { BankShareDialog } from './BankShareDialog';
-import { bankName, bankNote, questionCount, toastLeftOut } from './bankText';
+import { bankName, bankNote, questionCount } from './bankText';
 
 export type BankSort = 'name' | 'owner' | 'questions' | 'updated';
 

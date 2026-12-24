@@ -160,22 +160,28 @@ type BankCopied struct {
 // left out of the question it names (Epo 2026-11-18, no silent deletes): the
 // caller cannot read it, it is not ready (or a film is trashed), it is a cover,
 // it is over the caller's plan cap, or the id names neither. QuestionID is the
-// question written, or for a copy the question copied; AssetID is a film's
-// file id. LimitBytes is set for a film a copy left out as over the caller's
-// per-file cap: that cap, for the app to say so (Epo 2026-12-23, "Leave out,
-// tell them").
+// question written, or for a copy the question copied ("" for what a note or
+// set holds, or a paste brought); AssetID is a film's file id. LimitBytes is
+// set for one over the caller's cap: that cap, for the app to say so (Epo
+// 2026-12-23, "Leave out, tell them").
 type DroppedAsset struct {
 	QuestionID string `json:"questionId"`
 	AssetID    string `json:"assetId"`
-	LimitBytes int64  `json:"limitBytes,omitempty" doc:"Set for a film left out as over the caller's per-file plan cap: that cap"`
-	// Question is set when a copy left the whole question out, a part of it
-	// having held nothing else (Epo 2026-12-23, "leave that question out").
-	Question *string `json:"question,omitempty" doc:"Set when the copy left the whole question out, a part of it having held nothing else: the question's first text, empty for one that only shows figures"`
+	LimitBytes int64  `json:"limitBytes,omitempty" doc:"Set for a film, picture or clip left out as over the caller's plan cap for one: that cap"`
+	// Name goes with LimitBytes: the file's, for the app to name it (Epo
+	// 2026-12-23, "leaves it out and names it").
+	Name string `json:"name,omitempty" doc:"Its file name, with limitBytes"`
+	// Number is set when a copy left the whole question out, a part of it
+	// having held nothing else (Epo 2026-12-23, "leave that question out"):
+	// its number in the bank copied (bankNumbersSQL), which its card shows, or
+	// in the quiz.
+	Number int `json:"number,omitempty" doc:"Set when the copy left the whole question out, a part of it having held nothing else: the question's number in the bank or quiz it was copied from"`
 }
 
-// EmptiedQuestionsError refuses a copy with no question left to make, or a
-// move of one: a part of each held only the images or films in Dropped, which
-// could not be copied. Dropped's entries all name their question.
+// EmptiedQuestionsError refuses a copy with no question left to make, a move
+// of one, or a graded quiz's copy that would leave one out (Epo 2026-12-23,
+// "On Continue"): a part of each held only the images or films in Dropped,
+// which could not be copied. Dropped's entries all name their question.
 type EmptiedQuestionsError struct{ Dropped []DroppedAsset }
 
 func (e *EmptiedQuestionsError) Error() string {
@@ -183,7 +189,11 @@ func (e *EmptiedQuestionsError) Error() string {
 	for _, d := range e.Dropped {
 		why := "its film or picture is no longer available"
 		if d.LimitBytes > 0 {
-			why = fmt.Sprintf("it contains a film over the user's file limit of %d MB", d.LimitBytes>>20)
+			kind := "film"
+			if strings.HasPrefix(d.AssetID, "asset_") {
+				kind = "file"
+			}
+			why = fmt.Sprintf("it contains a %s over the user's file limit of %d MB", kind, d.LimitBytes>>20)
 		}
 		if line := fmt.Sprintf("question %s cannot be copied: %s", d.QuestionID, why); !slices.Contains(said, line) {
 			said = append(said, line)
@@ -196,14 +206,20 @@ func (e *EmptiedQuestionsError) Is(target error) bool { return target == ErrBank
 
 // questionLeftOut is dropped, all of one question's, naming the question left
 // out with them.
-func questionLeftOut(question map[string]any, questionID string, dropped []DroppedAsset) []DroppedAsset {
-	line := questions.Line(question)
+func questionLeftOut(questionID string, number int, dropped []DroppedAsset) []DroppedAsset {
 	out := slices.Clone(dropped)
 	for i := range out {
-		out[i].QuestionID, out[i].Question = questionID, &line
+		out[i].QuestionID, out[i].Number = questionID, number
 	}
 	return out
 }
+
+// bankNumbersSQL numbers bank $1's questions from 1, newest first, as its page
+// and picker show them (Epo 2026-12-23, "first in list to get number 1"). A
+// question keeps its number under search, filters and the oldest-first sort;
+// adding or deleting one renumbers the older.
+const bankNumbersSQL = `SELECT id, row_number() OVER (ORDER BY created_at DESC, id DESC) AS number
+	FROM item_bank_questions WHERE bank_id=$1`
 
 // ItemBankShare is one workspace a bank is shared with.
 type ItemBankShare struct {
@@ -249,7 +265,9 @@ func bankAudience(p ItemBankPrivacy) int {
 // ItemBankQuestion is one question of a bank, keys and all: a bank's readers
 // are teachers and the people it was shared with.
 type ItemBankQuestion struct {
-	ID        string         `json:"id"`
+	ID string `json:"id"`
+	// Number is its place in the bank (bankNumbersSQL); 0 from a write.
+	Number    int            `json:"number,omitempty" doc:"Its number in the bank, from 1, newest first, whatever the search, tags or order; absent from a write's answer"`
 	Question  map[string]any `json:"question"`
 	Tags      []string       `json:"tags" nullable:"false"`
 	CreatedAt time.Time      `json:"createdAt"`
@@ -826,7 +844,8 @@ func duplicateBankName(source bankAccess, ownerName string) string {
 
 // CopyItemBankQuestions copies picked questions of a bank the caller reads
 // into one they edit, images, films and all, charged to the caller; move also
-// deletes them from the source, which the caller must edit, and is refused
+// deletes them from the source, which the caller must edit, needs storage only
+// for what it adds to the caller's account (Epo 2026-12-23, G6) and is refused
 // rather than lose an image it cannot copy. It returns the copies' ids, in
 // the order of questionIDs, without a question left out.
 func (s *Store) CopyItemBankQuestions(ctx context.Context, actorID, sourceID, targetID string, questionIDs []string, move bool) ([]string, BankCopied, error) {
@@ -857,6 +876,10 @@ func (s *Store) CopyItemBankQuestions(ctx context.Context, actorID, sourceID, ta
 				return err
 			}
 		}
+		_, before, err := s.lockedStorageUsageTx(ctx, tx, actorID)
+		if err != nil {
+			return err
+		}
 		copies, extras, err := s.copyBankQuestionsTx(ctx, tx, actorID, sourceID, targetID, questionIDs, move)
 		if err != nil {
 			return err
@@ -879,6 +902,9 @@ func (s *Store) CopyItemBankQuestions(ctx context.Context, actorID, sourceID, ta
 			sourceID, questionIDs); err != nil {
 			return err
 		}
+		if err := s.gateStorageGrowthTx(ctx, tx, actorID, before); err != nil {
+			return err
+		}
 		return touchItemBankTx(ctx, tx, sourceID)
 	})
 	return ids, copied, err
@@ -899,7 +925,7 @@ type bankCopy struct{ from, id string }
 // caller holds both banks' admission, the source's still. It returns the
 // copies, newest first, and what it left out, by the question copied.
 func (s *Store) copyBankQuestionsTx(ctx context.Context, tx pgx.Tx, actorID, sourceID, targetID string, ids []string, strict bool) ([]bankCopy, BankCopied, error) {
-	query := `SELECT id, octet_length(question::text) FROM item_bank_questions WHERE bank_id=$1`
+	query := `SELECT id, number, octet_length(question::text) FROM item_bank_questions JOIN (` + bankNumbersSQL + `) n USING (id) WHERE bank_id=$1`
 	args := []any{sourceID}
 	if ids != nil {
 		query += ` AND id = ANY($2::text[])`
@@ -910,12 +936,13 @@ func (s *Store) copyBankQuestionsTx(ctx context.Context, tx pgx.Tx, actorID, sou
 		return nil, BankCopied{}, err
 	}
 	type sized struct {
-		id    string
-		bytes int64
+		id     string
+		number int
+		bytes  int64
 	}
 	order, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (sized, error) {
 		var out sized
-		return out, row.Scan(&out.id, &out.bytes)
+		return out, row.Scan(&out.id, &out.number, &out.bytes)
 	})
 	if err != nil {
 		return nil, BankCopied{}, err
@@ -992,7 +1019,7 @@ func (s *Store) copyBankQuestionsTx(ctx context.Context, tx pgx.Tx, actorID, sou
 				return nil, BankCopied{}, err
 			}
 			written, err := s.writeBankQuestionTx(ctx, tx, actorID, id, question, q.tags,
-				bankAssetSource{limits: limits, from: from, strict: strict})
+				bankAssetSource{limits: limits, from: from, number: order[start+i].number, strict: strict})
 			if emptied := (*EmptiedQuestionsError)(nil); errors.As(err, &emptied) && !strict {
 				// Its images and films already copied, and their charge, go
 				// with its row.
@@ -1055,8 +1082,8 @@ func (s *Store) ListItemBankQuestions(ctx context.Context, actorID, bankID strin
 	}
 	args = append(args, cursorArgs...)
 	args = append(args, limit+1)
-	rows, err := s.pool.Query(ctx, `SELECT id, question, tags, created_at, updated_at
-		FROM item_bank_questions q WHERE `+where+clause+orderClause(bankQuestionSort, "id", f.Ascending)+
+	rows, err := s.pool.Query(ctx, `SELECT id, number, question, tags, created_at, updated_at
+		FROM item_bank_questions q JOIN (`+bankNumbersSQL+`) n USING (id) WHERE `+where+clause+orderClause(bankQuestionSort, "id", f.Ascending)+
 		fmt.Sprintf(` LIMIT $%d`, len(args)), args...)
 	if err != nil {
 		return ItemBankPage{}, err
@@ -1080,9 +1107,10 @@ func (s *Store) bankQuestionsByID(ctx context.Context, bankID string, ids []stri
 	if len(ids) > BankQuestionIDsMax {
 		return ItemBankPage{}, ErrTooManyBankQuestionIDs
 	}
-	rows, err := s.pool.Query(ctx, `SELECT q.id, q.question, q.tags, q.created_at, q.updated_at
+	rows, err := s.pool.Query(ctx, `SELECT q.id, numbered.number, q.question, q.tags, q.created_at, q.updated_at
 		FROM unnest($2::text[]) WITH ORDINALITY AS pick(id, n)
 		JOIN item_bank_questions q ON q.id=pick.id AND q.bank_id=$1
+		JOIN (`+bankNumbersSQL+`) numbered ON numbered.id=q.id
 		ORDER BY pick.n`, bankID, ids)
 	if err != nil {
 		return ItemBankPage{}, err
@@ -1137,10 +1165,10 @@ func (s *Store) listBankSearch(ctx context.Context, where string, args []any, qu
 			WHERE typos IS NOT NULL),
 		ranked AS (SELECT *, count(*) OVER (ORDER BY typos RANGE BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS closer
 			FROM matched)
-		SELECT id, question, tags, created_at, updated_at, count(*) OVER ()
-		FROM ranked q WHERE closer < $%[3]d
+		SELECT id, number, question, tags, created_at, updated_at, count(*) OVER ()
+		FROM ranked q JOIN (%[7]s) n USING (id) WHERE closer < $%[3]d
 		ORDER BY phrase DESC, typos, created_at DESC, id DESC LIMIT $%[4]d OFFSET $%[5]d`,
-		n-4, n-3, n-2, n-1, n, where), args...)
+		n-4, n-3, n-2, n-1, n, where, bankNumbersSQL), args...)
 	if err != nil {
 		return ItemBankPage{}, err
 	}
@@ -1150,7 +1178,7 @@ func (s *Store) listBankSearch(ctx context.Context, where string, args []any, qu
 	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (ItemBankQuestion, error) {
 		var item ItemBankQuestion
 		var raw []byte
-		if err := row.Scan(&item.ID, &raw, &item.Tags, &item.CreatedAt, &item.UpdatedAt, &page.Total); err != nil {
+		if err := row.Scan(&item.ID, &item.Number, &raw, &item.Tags, &item.CreatedAt, &item.UpdatedAt, &page.Total); err != nil {
 			return item, err
 		}
 		return item, json.Unmarshal(raw, &item.Question)
@@ -1169,7 +1197,7 @@ func (s *Store) listBankSearch(ctx context.Context, where string, args []any, qu
 func scanBankQuestion(row pgx.CollectableRow) (ItemBankQuestion, error) {
 	var item ItemBankQuestion
 	var raw []byte
-	if err := row.Scan(&item.ID, &raw, &item.Tags, &item.CreatedAt, &item.UpdatedAt); err != nil {
+	if err := row.Scan(&item.ID, &item.Number, &raw, &item.Tags, &item.CreatedAt, &item.UpdatedAt); err != nil {
 		return item, err
 	}
 	return item, json.Unmarshal(raw, &item.Question)
@@ -1199,6 +1227,18 @@ func (s *Store) ItemBankTags(ctx context.Context, actorID, bankID string) ([]Ite
 // question, Add to bank). The images, films and drawn samples it names that the
 // caller may read are copied for it, charged to the caller.
 func (s *Store) CreateItemBankQuestion(ctx context.Context, actorID, bankID string, question map[string]any, tags []string) (ItemBankQuestion, error) {
+	return s.createItemBankQuestion(ctx, actorID, bankID, question, tags, false)
+}
+
+// AddToItemBank is CreateItemBankQuestion for a question copied from another
+// item: as every copy does, it leaves out a film over the caller's per-file
+// cap and names it (Epo 2026-12-23, "One rule everywhere"), which a save
+// refuses.
+func (s *Store) AddToItemBank(ctx context.Context, actorID, bankID string, question map[string]any, tags []string) (ItemBankQuestion, error) {
+	return s.createItemBankQuestion(ctx, actorID, bankID, question, tags, true)
+}
+
+func (s *Store) createItemBankQuestion(ctx context.Context, actorID, bankID string, question map[string]any, tags []string, copied bool) (ItemBankQuestion, error) {
 	var item ItemBankQuestion
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
 		if _, err := s.lockItemBankTx(ctx, tx, actorID, bankID, BankEditor, true); err != nil {
@@ -1216,7 +1256,7 @@ func (s *Store) CreateItemBankQuestion(ctx context.Context, actorID, bankID stri
 		if err != nil {
 			return err
 		}
-		if item, err = s.writeBankQuestionTx(ctx, tx, actorID, id, question, tags, bankAssetSource{limits: limits}); err != nil {
+		if item, err = s.writeBankQuestionTx(ctx, tx, actorID, id, question, tags, bankAssetSource{limits: limits, leaveOut: copied}); err != nil {
 			return err
 		}
 		return touchItemBankTx(ctx, tx, bankID)
@@ -1283,13 +1323,14 @@ func (s *Store) writeBankQuestionTx(ctx context.Context, tx pgx.Tx, actorID, id 
 		return ItemBankQuestion{}, err
 	}
 	named := questions.AssetIDs(question)
-	idMap, err := s.adoptBankAssetsTx(ctx, tx, actorID, id, named, from)
+	idMap, over, err := s.adoptBankAssetsTx(ctx, tx, actorID, id, named, from)
 	if err != nil {
 		return ItemBankQuestion{}, err
 	}
 	var dropped []DroppedAsset
 	for _, assetID := range named {
-		out := DroppedAsset{QuestionID: id, AssetID: assetID}
+		out := over[assetID]
+		out.QuestionID, out.AssetID = id, assetID
 		if _, ok := idMap[assetID]; !ok && !slices.Contains(dropped, out) {
 			dropped = append(dropped, out)
 		}
@@ -1328,7 +1369,7 @@ func (s *Store) writeBankQuestionTx(ctx context.Context, tx pgx.Tx, actorID, id 
 	}
 	rows, err := tx.Query(ctx, `UPDATE item_bank_questions q
 		SET question=$2, tags=$3, search_text=$4, updated_at=now()
-		WHERE id=$1 RETURNING id, question, tags, created_at, updated_at`,
+		WHERE id=$1 RETURNING id, 0, question, tags, created_at, updated_at`,
 		id, content, tags, questions.SearchText(question))
 	if err != nil {
 		return ItemBankQuestion{}, err
@@ -1347,9 +1388,15 @@ type bankAssetSource struct {
 	// read: its own images need no read check, and no other is taken. Empty
 	// for a question the caller sent, whose images are checked one by one.
 	from string
+	// number is from's in its bank, for what a copy says it left out.
+	number int
 	// strict refuses the write when an image still there cannot be copied
-	// (a move, which would lose it); otherwise it is dropped.
+	// (a move, which would lose it); otherwise it is dropped. A move also
+	// gates storage itself, once its source is gone.
 	strict bool
+	// leaveOut drops a film over the caller's cap from a question the caller
+	// sent, as a copy does (Add to bank); a save refuses it.
+	leaveOut bool
 }
 
 // adoptBankAssetsTx maps each asset id the question names to the bank
@@ -1360,21 +1407,21 @@ type bankAssetSource struct {
 // plan cap becomes a new ready row sharing the stored object, charged to the
 // caller after the storage gate. Anything else, another's upload no save took
 // included, maps to nothing, or refuses a strict write.
-func (s *Store) adoptBankAssetsTx(ctx context.Context, tx pgx.Tx, actorID, questionID string, ids []string, from bankAssetSource) (map[string]string, error) {
-	idMap := map[string]string{}
+func (s *Store) adoptBankAssetsTx(ctx context.Context, tx pgx.Tx, actorID, questionID string, ids []string, from bankAssetSource) (idMap map[string]string, over map[string]DroppedAsset, err error) {
+	idMap, over = map[string]string{}, map[string]DroppedAsset{}
 	if len(ids) == 0 {
-		return idMap, nil
+		return idMap, over, nil
 	}
 	// Share-locking the sources holds off their deletion, so each copied path
 	// still has a blob reference when the copies add theirs.
 	rows, err := tx.Query(ctx, `SELECT `+editorAssetCols+` FROM editor_assets
 		WHERE id=ANY($1::text[]) ORDER BY id FOR SHARE`, ids)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	sources, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (EditorAsset, error) { return scanEditorAsset(row) })
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var copies []EditorAsset
 	var paths []string
@@ -1389,29 +1436,31 @@ func (s *Store) adoptBankAssetsTx(ctx context.Context, tx pgx.Tx, actorID, quest
 		if asset.ItemBankID != "" && asset.Purpose != "cover" && asset.BankQuestionID == "" {
 			if bankID == "" {
 				if err := tx.QueryRow(ctx, `SELECT bank_id FROM item_bank_questions WHERE id=$1`, questionID).Scan(&bankID); err != nil {
-					return nil, err
+					return nil, nil, err
 				}
 			}
 			if asset.Status == "ready" && asset.ItemBankID == bankID && asset.CreatedBy != nil && *asset.CreatedBy == actorID {
 				idMap[asset.ID] = asset.ID
 				taken = append(taken, asset.ID)
 			} else if from.strict {
-				return nil, ErrBankQuestionAssets
+				return nil, nil, ErrBankQuestionAssets
 			}
 			continue
 		}
-		ok := asset.Status == "ready" && asset.Purpose != "cover" && asset.SizeBytes <= from.limits.EditorAssetBytes(asset.Purpose)
+		ok := asset.Status == "ready" && asset.Purpose != "cover"
 		if ok && from.from != "" {
 			ok = asset.BankQuestionID == from.from
 		} else if ok {
-			var err error
 			if ok, err = s.editorAssetReadable(ctx, tx, actorID, asset); err != nil {
-				return nil, err
+				return nil, nil, err
 			}
+		}
+		if limit := from.limits.EditorAssetBytes(asset.Purpose); ok && asset.SizeBytes > limit {
+			ok, over[asset.ID] = false, DroppedAsset{LimitBytes: limit, Name: asset.Name}
 		}
 		if !ok {
 			if from.strict {
-				return nil, ErrBankQuestionAssets
+				return nil, nil, ErrBankQuestionAssets
 			}
 			continue
 		}
@@ -1422,17 +1471,19 @@ func (s *Store) adoptBankAssetsTx(ctx context.Context, tx pgx.Tx, actorID, quest
 	if len(taken) > 0 {
 		if _, err := tx.Exec(ctx, `UPDATE editor_assets SET bank_question_id=$1, trashed_at=NULL
 			WHERE id = ANY($2::text[])`, questionID, taken); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	if len(copies) == 0 {
-		return idMap, nil
+		return idMap, over, nil
 	}
 	if err := lockCloneBlobPathsTx(ctx, tx, paths); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	if err := s.gateStorageTx(ctx, tx, actorID, bytes); err != nil {
-		return nil, err
+	if !from.strict {
+		if err := s.gateStorageTx(ctx, tx, actorID, bytes); err != nil {
+			return nil, nil, err
+		}
 	}
 	for _, asset := range copies {
 		newID := copiedAssetID(asset.ID)
@@ -1445,11 +1496,11 @@ func (s *Store) adoptBankAssetsTx(ctx context.Context, tx pgx.Tx, actorID, quest
 			 (SELECT board FROM editor_assets WHERE id=$10))`,
 			newID, questionID, actorID, asset.Name, asset.Purpose, asset.ObjectPath,
 			asset.ContentType, asset.SizeBytes, nullStr(asset.ETag), asset.ID); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		idMap[asset.ID] = newID
 	}
-	return idMap, nil
+	return idMap, over, nil
 }
 
 // bankAssetReadable admits who may read the bank question's images: the
@@ -1486,12 +1537,27 @@ type BankQuiz struct {
 	TopicID *string
 }
 
+// CheckBankQuiz is what a quiz made in workspaceID of the picked questions
+// would leave out, writing nothing: New graded quiz's picker asks on Next (Epo
+// 2026-12-23, "On Continue").
+func (s *Store) CheckBankQuiz(ctx context.Context, actorID, bankID, workspaceID string, questionIDs []string) ([]DroppedAsset, error) {
+	picked, err := s.readBankCopies(ctx, actorID, bankID, workspaceID, questionIDs)
+	return picked.dropped, err
+}
+
 // CreateQuizFromBank copies the picked questions, in the order given, into a
-// new quiz material in the workspace (readBankCopies, createQuizCopyTx).
+// new quiz material in the workspace (readBankCopies, createQuizCopyTx). A
+// graded quiz's copy takes every one of them or none.
 func (s *Store) CreateQuizFromBank(ctx context.Context, in BankQuiz) (Material, BankCopied, error) {
 	picked, err := s.readBankCopies(ctx, in.ActorID, in.BankID, in.WorkspaceID, in.QuestionIDs)
 	if err != nil {
 		return Material{}, BankCopied{}, err
+	}
+	if in.GradedQuiz != nil {
+		leftOut := slices.DeleteFunc(slices.Clone(picked.dropped), func(d DroppedAsset) bool { return d.Number == 0 })
+		if len(leftOut) > 0 {
+			return Material{}, BankCopied{}, &EmptiedQuestionsError{Dropped: leftOut}
+		}
 	}
 	var lost []LostCanvas
 	if in.GradedQuiz != nil && !in.GradedQuiz.Draft {
@@ -1531,57 +1597,90 @@ type QuizCopy struct {
 
 // CopyQuizToGradedQuiz makes a new hidden quiz of the source's questions, with
 // fresh ids and their images copied (copyQuestions, createQuizCopyTx), owned
-// by the graded quiz its form makes, all in one transaction. Its films are the
-// workspace's, which the copy stays in, so it keeps their links.
-func (s *Store) CopyQuizToGradedQuiz(ctx context.Context, in QuizCopy, now time.Time) (Assignment, error) {
+// by the graded quiz its form makes, all in one transaction. Its films stay
+// those of the workspace, one moved away since copied back (planFilms). A
+// question that would lose a part's only image or film refuses the copy, by
+// its number in the quiz (EmptiedQuestionsError). It also answers the film
+// copies' thumbnails and what was over the actor's per-file limits.
+func (s *Store) CopyQuizToGradedQuiz(ctx context.Context, in QuizCopy, now time.Time) (Assignment, MaterialCopied, error) {
 	if err := checkGradedQuizForm(in.Form); err != nil {
-		return Assignment{}, err
+		return Assignment{}, MaterialCopied{}, err
 	}
 	var lost []LostCanvas
 	if !in.Form.Draft {
 		var err error
 		if lost, err = s.drawCopiedPictures(ctx, in.Questions, materialOwns(in.SourceID)); err != nil {
-			return Assignment{}, err
+			return Assignment{}, MaterialCopied{}, err
 		}
 	}
-	var named []string
+	var named, films []string
 	for _, q := range in.Questions {
 		named = append(named, questions.AssetIDs(q)...)
+		films = append(films, questionFilmIDs(q)...)
 	}
-	// Each named image still there that the source quiz holds.
-	present := map[string]string{}
-	rows, err := s.pool.Query(ctx, `SELECT id FROM editor_assets
+	limits, err := s.PayerPlanLimits(ctx, in.ActorID)
+	if err != nil {
+		return Assignment{}, MaterialCopied{}, err
+	}
+	// Each named image still there that the source quiz holds and that fits the
+	// actor's per-file limits.
+	present, large := map[string]string{}, map[string]DroppedAsset{}
+	rows, err := s.pool.Query(ctx, `SELECT id, name, purpose, size_bytes FROM editor_assets
 		WHERE id=ANY($1::text[]) AND material_id=$2 AND status='ready' AND trashed_at IS NULL`, named, in.SourceID)
 	if err != nil {
-		return Assignment{}, err
+		return Assignment{}, MaterialCopied{}, err
 	}
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	var id, name, purpose string
+	var size int64
+	if _, err := pgx.ForEachRow(rows, []any{&id, &name, &purpose, &size}, func() error {
+		if limit := limits.EditorAssetBytes(purpose); size > limit {
+			large[id] = DroppedAsset{LimitBytes: limit, Name: name}
+		} else {
+			present[id] = in.SourceID
+		}
+		return nil
+	}); err != nil {
+		return Assignment{}, MaterialCopied{}, err
+	}
+	plan, err := s.planFilms(ctx, s.pool, limits, filmTarget{workspaceID: in.WorkspaceID, ownerID: in.ActorID}, films,
+		s.itemFilmReads(ctx, s.pool, in.ActorID, Material{}))
 	if err != nil {
-		return Assignment{}, err
+		return Assignment{}, MaterialCopied{}, err
 	}
-	owners := make([]string, len(in.Questions))
-	for i := range owners {
+	maps.Copy(plan.over, large)
+	owners, from := make([]string, len(in.Questions)), make([]string, len(in.Questions))
+	var copied MaterialCopied
+	var emptied []DroppedAsset
+	for i, q := range in.Questions {
 		owners[i] = in.SourceID
+		from[i], _ = q["id"].(string)
+		if lost, whole := plan.losses(cloneQuestion(q), from[i], func(id string) bool { return present[id] != "" }, nil); !whole {
+			emptied = append(emptied, questionLeftOut(from[i], i+1, lost)...)
+		} else {
+			copied.Dropped = append(copied.Dropped, slices.DeleteFunc(lost, func(d DroppedAsset) bool { return d.LimitBytes == 0 })...)
+		}
 	}
-	for _, id := range ids {
-		present[id] = in.SourceID
+	if len(emptied) > 0 {
+		return Assignment{}, MaterialCopied{}, &EmptiedQuestionsError{Dropped: emptied}
 	}
 	picked, err := copyQuestions(in.Questions, owners, present, true, true)
 	if err != nil {
-		return Assignment{}, err
+		return Assignment{}, MaterialCopied{}, err
 	}
+	picked.linkFilms(plan, from, nil)
 	var assignmentID string
 	err = s.inTx(ctx, func(tx pgx.Tx) error {
-		_, assignmentID, _, err = s.createQuizCopyTx(ctx, tx, Material{
+		_, assignmentID, copied.Thumbnails, err = s.createQuizCopyTx(ctx, tx, Material{
 			CreatedBy: in.ActorID, WorkspaceID: in.WorkspaceID, WorkspaceName: in.WorkspaceName,
 			Title: in.Title, GradedQuiz: &in.Form, Hidden: true,
 		}, picked, lost, now)
 		return err
 	})
 	if err != nil {
-		return Assignment{}, err
+		return Assignment{}, MaterialCopied{}, err
 	}
-	return s.GetAssignment(ctx, in.ActorID, assignmentID, now)
+	made, err := s.GetAssignment(ctx, in.ActorID, assignmentID, now)
+	return made, copied, err
 }
 
 // createQuizCopyTx writes copied questions as a new quiz mt with their images
@@ -1719,9 +1818,8 @@ type quizCopies struct {
 	owners map[string]string // source asset id -> its bank question, or its quiz
 	// fromQuiz: the sources are a quiz's images (material_id), not a bank's.
 	fromQuiz bool
-	// films are the bank films to copy into the quiz's workspace and filmLinks
-	// what each film becomes there, a new copy or the one there already
-	// (planBankFilms); a quiz's own films keep their links.
+	// films are the films to copy into the quiz's workspace and filmLinks what
+	// each film becomes there, a new copy or the one there already (planFilms).
 	films     []string
 	filmLinks map[string]string
 	// dropped is the images and films left out, by the question copied
@@ -1734,23 +1832,24 @@ type quizCopies struct {
 // fresh ids. The caller must read the bank; the image copies are charged to
 // them (uploader pays). An image no longer there is one whose payer's account
 // was purged. A copy follows its quiz's topic. Its films become those of the
-// quiz's workspace ("" for none, planBankFilms). A question whose dropped
+// quiz's workspace ("" for none, planFilms). A question whose dropped
 // images or films would leave a part empty is left out whole (Epo 2026-12-23);
 // with none left it is EmptiedQuestionsError.
 func (s *Store) readBankCopies(ctx context.Context, actorID, bankID, workspaceID string, questionIDs []string) (quizCopies, error) {
 	if _, err := s.itemBankRole(ctx, s.pool, actorID, bankID, BankViewer, bankNoLock); err != nil {
 		return quizCopies{}, err
 	}
-	rows, err := s.pool.Query(ctx, `SELECT id, question FROM item_bank_questions
-		WHERE id = ANY($1::text[]) AND bank_id=$2`, questionIDs, bankID)
+	rows, err := s.pool.Query(ctx, `SELECT id, number, question FROM item_bank_questions JOIN (`+bankNumbersSQL+`) n USING (id)
+		WHERE bank_id=$1 AND id = ANY($2::text[])`, bankID, questionIDs)
 	if err != nil {
 		return quizCopies{}, err
 	}
-	byID := map[string]map[string]any{}
+	byID, numbers := map[string]map[string]any{}, map[string]int{}
 	for rows.Next() {
 		var id string
+		var number int
 		var raw []byte
-		if err := rows.Scan(&id, &raw); err != nil {
+		if err := rows.Scan(&id, &number, &raw); err != nil {
 			rows.Close()
 			return quizCopies{}, err
 		}
@@ -1759,7 +1858,7 @@ func (s *Store) readBankCopies(ctx context.Context, actorID, bankID, workspaceID
 			rows.Close()
 			return quizCopies{}, err
 		}
-		byID[id] = q
+		byID[id], numbers[id] = q, number
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
@@ -1770,29 +1869,47 @@ func (s *Store) readBankCopies(ctx context.Context, actorID, bankID, workspaceID
 		named = append(named, questions.AssetIDs(q)...)
 		films = append(films, questionFilmIDs(q)...)
 	}
-	// Each named image still there, by the bank question it belongs to.
-	present := map[string]string{}
-	rows, err = s.pool.Query(ctx, `SELECT id, bank_question_id FROM editor_assets
+	limits, err := s.PayerPlanLimits(ctx, actorID)
+	if err != nil {
+		return quizCopies{}, err
+	}
+	// Each named image the caller can copy, by the bank question it belongs
+	// to, and those over their plan's cap for its purpose.
+	present, large := map[string]string{}, map[string]DroppedAsset{}
+	rows, err = s.pool.Query(ctx, `SELECT id, bank_question_id, purpose, size_bytes, name FROM editor_assets
 		WHERE id=ANY($1::text[]) AND status='ready' AND bank_question_id IS NOT NULL`, named)
 	if err != nil {
 		return quizCopies{}, err
 	}
 	for rows.Next() {
-		var assetID, questionID string
-		if err := rows.Scan(&assetID, &questionID); err != nil {
+		var assetID, questionID, purpose, name string
+		var size int64
+		if err := rows.Scan(&assetID, &questionID, &purpose, &size, &name); err != nil {
 			rows.Close()
 			return quizCopies{}, err
 		}
-		present[assetID] = questionID
+		if limit := limits.EditorAssetBytes(purpose); size > limit {
+			large[assetID] = DroppedAsset{LimitBytes: limit, Name: name}
+		} else {
+			present[assetID] = questionID
+		}
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return quizCopies{}, err
 	}
-	owners, links, copies, over, err := s.planBankFilms(ctx, actorID, workspaceID, films)
+	// Each film's bank question. One already in the workspace will do, hidden
+	// from members or not (Epo 2026-12-23, "Use the hidden one").
+	owners := map[string]string{}
+	plan, err := s.planFilms(ctx, s.pool, limits, filmTarget{workspaceID: workspaceID, ownerID: actorID}, films,
+		func(f linkedFilm) (bool, error) {
+			owners[f.id] = f.bankQuestionID
+			return f.bankQuestionID != "", nil
+		})
 	if err != nil {
 		return quizCopies{}, err
 	}
+	maps.Copy(plan.over, large)
 	var picked []map[string]any
 	var from []string
 	var leftOut []DroppedAsset
@@ -1802,30 +1919,15 @@ func (s *Store) readBankCopies(ctx context.Context, actorID, bankID, workspaceID
 		if !ok {
 			return quizCopies{}, ErrNotFound
 		}
-		// What it loses, tried on a copy of its own.
-		var lost []DroppedAsset
-		keep := map[string]string{}
-		for _, assetID := range questions.AssetIDs(q) {
-			if keep[assetID] = assetID; present[assetID] != id {
-				keep[assetID] = ""
-				lost = append(lost, DroppedAsset{AssetID: assetID})
-			}
-		}
 		trial := cloneQuestion(q)
-		whole := questions.RewriteAssetIDs(trial, keep)
-		whole = materialdoc.LinkQuestionFilms(trial, func(film string) string {
-			if owners[film] != id || links[film] == "" {
-				lost = append(lost, DroppedAsset{AssetID: film, LimitBytes: over[film]})
-				return ""
-			}
-			return film
-		}) && whole
+		lost, whole := plan.losses(trial, id, func(asset string) bool { return present[asset] == id },
+			func(film string) bool { return owners[film] == id })
 		if !whole {
-			leftOut = append(leftOut, questionLeftOut(q, id, lost)...)
+			leftOut = append(leftOut, questionLeftOut(id, numbers[id], lost)...)
 			continue
 		}
 		for _, film := range questionFilmIDs(trial) {
-			used[links[film]] = true
+			used[plan.links[film]] = true
 		}
 		picked, from = append(picked, q), append(from, id)
 	}
@@ -1836,33 +1938,64 @@ func (s *Store) readBankCopies(ctx context.Context, actorID, bankID, workspaceID
 	if err != nil {
 		return quizCopies{}, err
 	}
+	for i, d := range out.dropped {
+		out.dropped[i] = plan.lost(d.QuestionID, d.AssetID)
+	}
 	out.from, out.dropped = from, append(leftOut, out.dropped...)
-	for i, q := range out.questions {
+	out.linkFilms(plan, from, func(question, film string) bool { return owners[film] == question })
+	// A film only a question left out shows is not copied.
+	maps.DeleteFunc(plan.links, func(_, link string) bool { return !used[link] })
+	out.films = slices.DeleteFunc(plan.copies, func(id string) bool { return plan.links[id] == "" })
+	return out, nil
+}
+
+// losses takes out of q, question id, each image kept refuses and each film
+// the plan leaves out or owned (nil for any) refuses, and answers them, and
+// whether every part still holds something.
+func (p filmPlan) losses(q map[string]any, id string, kept func(asset string) bool, owned func(film string) bool) (lost []DroppedAsset, whole bool) {
+	keep := map[string]string{}
+	for _, assetID := range questions.AssetIDs(q) {
+		if keep[assetID] = assetID; !kept(assetID) {
+			keep[assetID] = ""
+			lost = append(lost, p.lost(id, assetID))
+		}
+	}
+	whole = questions.RewriteAssetIDs(q, keep)
+	whole = materialdoc.LinkQuestionFilms(q, func(film string) string {
+		if p.links[film] == "" || owned != nil && !owned(film) {
+			lost = append(lost, p.lost(id, film))
+			return ""
+		}
+		return film
+	}) && whole
+	return lost, whole
+}
+
+// linkFilms links each copied question, copied from from[i], to what plan made
+// of its films, leaving out one owned (nil for any) refuses.
+func (c *quizCopies) linkFilms(plan filmPlan, from []string, owned func(question, film string) bool) {
+	for i, q := range c.questions {
 		materialdoc.LinkQuestionFilms(q, func(id string) string {
-			if owners[id] != from[i] || links[id] == "" {
-				out.dropped = append(out.dropped, DroppedAsset{QuestionID: from[i], AssetID: id, LimitBytes: over[id]})
+			if plan.links[id] == "" || owned != nil && !owned(from[i], id) {
+				c.dropped = append(c.dropped, plan.lost(from[i], id))
 				return ""
 			}
-			return links[id]
+			return plan.links[id]
 		})
 	}
-	// A film only a question left out shows is not copied.
-	maps.DeleteFunc(links, func(_, link string) bool { return !used[link] })
-	out.films = slices.DeleteFunc(copies, func(id string) bool { return links[id] == "" })
-	out.filmLinks = links
-	return out, nil
+	c.films, c.filmLinks = plan.copies, plan.links
 }
 
 // copyQuestions rewrites questions for a new quiz: each gets fresh question and
 // part ids, and each image still there (present: image id -> the bank
 // question or quiz holding it, which must be its question's owners[i]) is
 // named by the copy copyQuizAssetsTx makes. An image no longer there is
-// dropped, as a re-save drops it (Epo 2026-11-14); a part left with nothing
-// in it refuses the copy. keepTopics keeps each question's topics. A whole
-// quiz's copy (fromQuiz) holds what the quiz holds, a merge's overflow
-// included, within its bounds (QuizBounds); picked bank questions are an add,
-// each question and the quiz at the caps an editor stops at (Written,
-// QuizCaps, Epo 2026-11-22).
+// dropped, as a re-save drops it (Epo 2026-11-14); a part left with nothing in
+// it refuses the copy (the callers name such questions first, losses).
+// keepTopics keeps each question's topics. A whole quiz's copy (fromQuiz) holds what the quiz holds,
+// a merge's overflow included, within its bounds (QuizBounds); picked bank
+// questions are an add, each question and the quiz at the caps an editor stops
+// at (Written, QuizCaps, Epo 2026-11-22).
 func copyQuestions(qs []map[string]any, owners []string, present map[string]string, keepTopics, fromQuiz bool) (quizCopies, error) {
 	out := quizCopies{
 		questions: make([]map[string]any, 0, len(qs)),

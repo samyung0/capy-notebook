@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/samyung0/capy-notebook/server/internal/blob"
@@ -254,9 +255,10 @@ func TestSignedInReaderPlaysSharedFilms(t *testing.T) {
 	read("u_viewer", note, own, http.StatusNotFound)
 	read("u_viewer", embedded, carded, http.StatusNotFound)
 
-	// A workspace note keeps the workspace's file visibility (Epo 2026-12-18,
-	// "Keep it out"): a member asking for a film hidden from members, through
-	// the note or a set embedded in it, is refused.
+	// A member plays a film hidden from members by their own read of it while
+	// a workspace note they can open, or a set embedded in it, shows it (Epo
+	// 2026-12-23, "Plays in the note"); the item's read serves standalone
+	// items alone.
 	var ws string
 	if err := th.st.Pool().QueryRow(ctx, "UPDATE files SET hidden=true WHERE id=$1 RETURNING workspace_id", unlinked).Scan(&ws); err != nil {
 		t.Fatal(err)
@@ -264,11 +266,16 @@ func TestSignedInReaderPlaysSharedFilms(t *testing.T) {
 	if _, err := th.st.Pool().Exec(ctx, "INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, 'u_viewer', 'viewer')", ws); err != nil {
 		t.Fatal(err)
 	}
-	wsNote, wsSet := filmNote(t, th, ws, unlinked, unlinked)
+	expectStatus(t, sendJSON(t, th.h, http.MethodGet, "/api/files/"+unlinked, "u_viewer", nil), http.StatusNotFound, "the member's read of a hidden film nothing shows")
+	wsNote, wsSet := filmNote(t, th, ws, unlinked)
 	expectStatus(t, sendJSON(t, th.h, http.MethodGet, "/api/materials/"+wsNote, "u_viewer", nil), http.StatusOK, "the member's read of the workspace note")
-	expectStatus(t, sendJSON(t, th.h, http.MethodGet, "/api/files/"+unlinked, "u_viewer", nil), http.StatusNotFound, "the member's own read of the hidden film")
+	expectStatus(t, sendJSON(t, th.h, http.MethodGet, "/api/files/"+unlinked, "u_viewer", nil), http.StatusOK, "the member's read of the hidden film the note's set shows")
 	read("u_viewer", wsNote, unlinked, http.StatusNotFound)
 	read("u_viewer", wsSet, unlinked, http.StatusNotFound)
+	if _, err := th.st.Pool().Exec(ctx, "UPDATE materials SET hidden=true WHERE id=$1", wsNote); err != nil {
+		t.Fatal(err)
+	}
+	expectStatus(t, sendJSON(t, th.h, http.MethodGet, "/api/files/"+unlinked, "u_viewer", nil), http.StatusNotFound, "the member's read once the note is hidden")
 }
 
 // filmNote makes a note of u_owner's, in ws or standalone when ws is "", with
@@ -371,4 +378,88 @@ func TestSlideFilmResolveNeedsTheDecksRead(t *testing.T) {
 	resolve("u_viewer", "f_slide_resolve_away", "f_slide_resolve_away")
 	expectStatus(t, sendJSON(t, th.h, http.MethodGet, "/api/files/f_slide_resolve_deck/films/f_slide_resolve_film", "u_other", nil),
 		http.StatusNotFound, "a stranger resolves a slide film")
+}
+
+// Every copy names the film it leaves out as over the copier's file limit
+// (Epo 2026-12-23): a shared note's copy, Insert of a quiz into a note, Add to
+// bank and a graded quiz made of a quiz.
+func TestCopiesNameTheFilmTheyLeaveOut(t *testing.T) {
+	ctx := t.Context()
+	th := openThumbnailHarnessWith(t, blob.NewServedMemory())
+	film, small := uploadFilm(t, th, "u_owner"), uploadFilm(t, th, "u_owner")
+	var workspace string
+	if err := th.st.Pool().QueryRow(ctx, "SELECT workspace_id FROM files WHERE id=$1", film).Scan(&workspace); err != nil {
+		t.Fatal(err)
+	}
+	question := `{"id":"q1","stem":[{"type":"film","fileId":"` + film + `"},{"type":"film","fileId":"` + small + `"}],"parts":[{"id":"q1:part:1","blocks":[{"type":"text","text":"True?"}],"answer":{"type":"boolean","correct":true},"marks":1,"solution":[]}],"layout":"paper","labels":"letters"}`
+	content, err := materialdoc.QuizDocument(json.RawMessage("["+question+"]"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	quiz, err := th.st.CreateMaterial(ctx, store.Material{CreatedBy: "u_owner", WorkspaceID: workspace, Kind: "quiz", Title: "Waves", Content: content})
+	if err != nil {
+		t.Fatal(err)
+	}
+	note, err := th.st.CreateMaterial(ctx, store.Material{CreatedBy: "u_owner", Kind: "note", Title: "Waves note", Content: noteTestContent(t, "# Waves")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, limits, err := th.st.EditorAssetMaterial(ctx, note.ID, "u_owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := th.st.Pool().Exec(ctx, "UPDATE files SET size_bytes=$2 WHERE id=$1", film, limits.SourceFileBytes+1); err != nil {
+		t.Fatal(err)
+	}
+	bank, err := th.st.CreateItemBank(ctx, "u_owner", "Waves bank", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = th.st.Pool().Exec(context.Background(), "DELETE FROM item_banks WHERE id=$1", bank.ID)
+		_, _ = th.st.Pool().Exec(context.Background(), "DELETE FROM materials WHERE created_by='u_owner' AND (title LIKE 'Waves%' OR parent_material_id=$1)", note.ID)
+	})
+	for path, body := range map[string]map[string]any{
+		"/api/materials/" + quiz.ID + "/clone":    {"title": "Waves copy"},
+		"/api/materials/" + note.ID + "/embedded": {"kind": "quiz", "sourceId": quiz.ID},
+		"/api/item-banks/" + bank.ID + "/questions?copied=true": {
+			"question": json.RawMessage(question), "tags": []string{}},
+	} {
+		rec := sendJSON(t, th.h, http.MethodPost, path, "u_owner", body)
+		expectStatus(t, rec, http.StatusCreated, path)
+		var out struct {
+			ID            string               `json:"id"`
+			DroppedAssets []store.DroppedAsset `json:"droppedAssets"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || out.ID == "" {
+			t.Fatalf("%s: %s (%v)", path, rec.Body.Bytes(), err)
+		}
+		if len(out.DroppedAssets) != 1 || out.DroppedAssets[0].AssetID != film || out.DroppedAssets[0].Name != "circle.cmv" || out.DroppedAssets[0].LimitBytes == 0 {
+			t.Errorf("%s dropped %+v, want the film over the limit by name", path, out.DroppedAssets)
+		}
+	}
+	// Saved rather than copied, the same question is refused.
+	rec := sendJSON(t, th.h, http.MethodPost, "/api/item-banks/"+bank.ID+"/questions", "u_owner",
+		map[string]any{"question": json.RawMessage(question), "tags": []string{}})
+	if rec.Code < 400 {
+		t.Errorf("a save of a question with a film over the limit answered %d", rec.Code)
+	}
+	// Insert into a note whose workspace has no file left says which limit it
+	// hit, not that storage ran out.
+	full := userWorkspace(t, th, "u_owner")
+	if _, err := th.st.Pool().Exec(ctx, `INSERT INTO files
+		(id,workspace_id,user_id,created_by,name,kind,size_bytes,status,parse_mode)
+		SELECT 'f_full_' || n || $1,$1,'u_owner','u_owner','full-' || n || '.txt','txt',0,'ready','none'
+		FROM generate_series(1,$2::int) AS n`, full, limits.FilesPerWorkspace); err != nil {
+		t.Fatal(err)
+	}
+	fullNote, err := th.st.CreateMaterial(ctx, store.Material{CreatedBy: "u_owner", WorkspaceID: full, Kind: "note", Title: "Waves full", Content: noteTestContent(t, "# Waves")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec = sendJSON(t, th.h, http.MethodPost, "/api/materials/"+fullNote.ID+"/embedded", "u_owner", map[string]any{"kind": "quiz", "sourceId": quiz.ID})
+	expectStatus(t, rec, http.StatusForbidden, "insert into a full workspace")
+	if !strings.Contains(rec.Body.String(), "files_limit_exceeded") {
+		t.Errorf("insert into a full workspace: %s", rec.Body)
+	}
 }

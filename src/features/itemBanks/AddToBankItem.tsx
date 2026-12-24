@@ -18,6 +18,7 @@ import { userToast } from '@/components/ui/userToast';
 import { withTopics } from '@/features/questions/TopicField';
 import { withoutBlanks } from '@/features/questions/types';
 import { m } from '@/i18n';
+import { leftOutText } from '@/lib/leftOut';
 import { BankFormDialog } from './BankFormDialog';
 import { bankName, writableBanks } from './bankText';
 
@@ -74,8 +75,15 @@ export function AddToBankItem({
   const [open, setOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const add = (bank: ItemBank) =>
-    void save({ bankId: bank.id, ...bankCopy(question, topics) }).then(() =>
-      userToast({ title: m.bank_added({ bank: bankName(bank) }) })
+    void save({
+      bankId: bank.id,
+      copied: true,
+      ...bankCopy(question, topics),
+    }).then(({ droppedAssets }) =>
+      userToast({
+        description: leftOutText(droppedAssets),
+        title: m.bank_added({ bank: bankName(bank) }),
+      })
     );
   const group = (label: string, list: ItemBank[]) =>
     list.length > 0 && (

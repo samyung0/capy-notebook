@@ -53,6 +53,7 @@ type Store interface {
 	// update_item's ordering; it admits nothing, a route does.
 	MCPItemPlace(ctx context.Context, item store.MCPItem) (store.MCPPlace, error)
 	MCPAssignmentsHolding(ctx context.Context, item store.MCPItem) ([]store.MCPAssignmentRef, error)
+	GradedQuizzesShowing(ctx context.Context, userID string, fileIDs []string) ([]store.MCPAssignmentRef, error)
 	MCPGradedQuizOf(ctx context.Context, userID, materialID string) (string, error)
 	// GetAgentOperation reads the receipt a trash or restore route wrote
 	// under the call's id.

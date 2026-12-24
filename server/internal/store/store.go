@@ -31,6 +31,11 @@ type rowsQueryer interface {
 	Query(context.Context, string, ...any) (pgx.Rows, error)
 }
 
+type queryer interface {
+	rowQueryer
+	rowsQueryer
+}
+
 // lifecycleDB is satisfied by both *pgxpool.Pool and the *pgxpool.Conn that
 // holds an account-lifecycle lock, so work under that lock stays on its
 // connection instead of waiting on the pool for a second one.

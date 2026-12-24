@@ -191,8 +191,10 @@ size and its thumbnail. An edit of the question, or deleting it, its bank or
 the payer's account, releases one, and the payer deletes one from their Files
 page as they do an image (Epo 2026-12-23). A film picked again into the same
 question, and a quiz that already has the film in its workspace, charge
-nothing. A copy leaves out a film past the copier's per-file cap; a save or
-move refuses it (films.md).
+nothing. A copy leaves out a film past the copier's per-file cap, and a picture
+or clip past its own, and names it; a save or move refuses it (films.md). A
+move between banks is gated on what it adds to the mover's account once its
+source questions are gone (`gateStorageGrowthTx`, Epo 2026-12-23).
 
 **Workspace icons** (2026-12-13). A saved workspace can reference another
 of its own cover uploads via `workspaces.icon_asset_id` (0218). Setting or
@@ -1243,7 +1245,11 @@ object under blob refcounting, is charged to the writer who pasted it, like
 an upload (M16), and counts as just completed, so the 60-second rule keeps it
 until the repointed node is saved. Copies over the writer's quota are all
 left out and
-the answer says `storageRefused`; restores still land. One transaction locks
+the answer says `storageRefused`; restores still land. One past their plan's
+cap for a picture or clip is left out alone and named (`droppedAssets`; Epo
+2026-12-23). A pasted film block becomes a file of the note's place, charged to
+the writer in full under the same gate and the workspace's file count
+(`AdoptFilms`, at most 50 `filmIds` a call; [films](films.md#copies-and-pastes)). One transaction locks
 the target scope, share-locks the source rows, locks their blob paths in order
 and gates the quota (`AdoptEditorAssets`).
 
@@ -1288,13 +1294,15 @@ survive in the copy. A cloned file's saved edits travel as a new
 generated `storage_bytes` charges the payer like the source's charged its
 own. A note, set or quiz clone also copies each film it links that is not
 in the destination already and that the cloner may read (Epo 2026-12-22,
-"Files next to the copy"; [films](films.md#single-clones)): a file row on the
+"Files next to the copy"; [films](films.md#copies-and-pastes)): a file row on the
 film's stored object, its blob path locked with the assets', charged to the
 cloner in the same gate (its bytes and its thumbnail's), counted toward the
 destination workspace's file total only, never an upload's batch cap (Epo
-2026-12-22, FC-L1, "Workspace total only"; `gateWorkspaceFileTotalTx`), and
-refused whole with `file_too_large` when past the payer's per-file cap. A film
-it drops costs nothing. A file's lineage (`files.copied_from`) keeps its
+2026-12-22, FC-L1, "Workspace total only"; `gateWorkspaceFileTotalTx`). A film
+past the payer's per-file cap is left out and named (Epo 2026-12-23, "One rule
+everywhere"), as is a picture or clip past its own, and one left out costs
+nothing. The films are gated after the clone's rows and pictures are charged. A
+workspace clone goes on without films from elsewhere that do not fit. A file's lineage (`files.copied_from`) keeps its
 nearest 32 ancestors, so a chain of clones stores no more per row.
 Contended clones poll the per-source advisory hierarchy without retaining a
 pool connection while they wait, then take the repeatable-read snapshot once

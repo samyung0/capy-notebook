@@ -502,6 +502,8 @@ type trashItemOut struct {
 	// Epo 2026-12-03 ("Yes, make them"): a trashed item leaves the
 	// assignments listing it until restored, so the result says which.
 	HiddenFrom []store.MCPAssignmentRef `json:"hidden_from_assignments,omitempty" jsonschema:"Assignments that list it among their files: they leave it out while it is in the trash, and restore_item puts it back in them"`
+	// Epo 2026-12-23 ("Warn before deleting").
+	ShownIn []store.MCPAssignmentRef `json:"shown_in_graded_quizzes,omitempty" jsonschema:"Published graded quizzes that show this film: members see that it can't be shown in its place until restore_item brings it back. Tell the user"`
 }
 
 // trashItem moves an item to the trash: DELETE /api/files/{id} or
@@ -532,6 +534,11 @@ func (t *tools) trashItem(ctx context.Context, c *call, in itemIn) (trashItemOut
 	out := trashItemOut{Type: in.Type, ID: in.ID}
 	if out.HiddenFrom, err = t.store.MCPAssignmentsHolding(ctx, item); err != nil {
 		return out, err
+	}
+	if item.Kind == store.MCPItemFile {
+		if out.ShownIn, err = t.store.GradedQuizzesShowing(ctx, c.userID, []string{item.ID}); err != nil {
+			return out, err
+		}
 	}
 	if receipt.Effect != nil {
 		out.EpisodeID, out.PurgeAfter = receipt.Effect.TrashEpisodeID, receipt.Effect.PurgeAfter
@@ -630,6 +637,8 @@ type copiedItem struct {
 	Name        string `json:"name"`
 	WorkspaceID string `json:"workspace_id,omitempty" jsonschema:"Absent outside workspaces"`
 	TopicID     string `json:"topic_id,omitempty"`
+	// Epo 2026-12-23 ("One rule everywhere").
+	ImagesDropped []imageDropped `json:"images_dropped,omitempty" jsonschema:"What a note's, quiz's or set's copy left out: films over the user's plan's file size, and each quiz question whose part held only an image or film that could not be copied"`
 }
 
 // copyItem runs POST /api/files/{id}/clone or /api/materials/{id}/clone
@@ -672,6 +681,8 @@ func (t *tools) copyItem(ctx context.Context, c *call, in copyItemIn) (copiedIte
 		Title       string  `json:"title"`
 		WorkspaceID string  `json:"workspaceId"`
 		TopicID     *string `json:"topicId"`
+
+		DroppedAssets []store.DroppedAsset `json:"droppedAssets"`
 	}
 	if err := t.send(ctx, c, http.MethodPost, itemPath(item, "clone"), nil, body, &copied); err != nil {
 		return copiedItem{}, err
@@ -682,5 +693,5 @@ func (t *tools) copyItem(ctx context.Context, c *call, in copyItemIn) (copiedIte
 		c.touch(source.WorkspaceID, item)
 	}
 	return copiedItem{Type: in.Type, ID: copied.ID, Name: copied.Name + copied.Title, WorkspaceID: place.WorkspaceID,
-		TopicID: place.TopicID}, nil
+		TopicID: place.TopicID, ImagesDropped: droppedImages(copied.DroppedAssets)}, nil
 }

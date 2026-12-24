@@ -61,7 +61,7 @@ describe('frontend error normalization', () => {
     const film = {
       assetId: 'f_1',
       limitBytes: 10 << 20,
-      question: 'Watch the wave',
+      number: 3,
       questionId: 'bq_1',
     };
     const error = new ApiError(422, 'Unprocessable Entity', undefined, {
@@ -69,9 +69,9 @@ describe('frontend error normalization', () => {
       droppedAssets: [film],
     });
     expect(describeError(error)).toEqual({
-      description: `Nothing was copied. ${m.bank_question_left_out_large({
+      description: `Nothing was copied. ${m.bank_question_film_large({
         mb: 10,
-        names: '"Watch the wave"',
+        numbers: '3',
       })}`,
       title: m.error_questions_not_copied_title(),
     });

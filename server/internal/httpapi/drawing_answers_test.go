@@ -617,16 +617,19 @@ func TestADrawingOpensOnlyItsQuizsPictures(t *testing.T) {
 	}
 	stamp := fmt.Sprint(time.Now().UnixNano())
 	private, own, board := "asset_private_"+stamp, "asset_own_"+stamp, "asset_board_"+stamp
-	picture(private, drawingQuiz(t, h, nil), "u_owner", "image")
 	question := drawingQuestion(nil)
 	question["parts"].([]any)[0].(map[string]any)["blocks"].([]any)[1] = map[string]any{"type": "canvas", "board": "c_board",
 		"image": "c_image", "pictures": map[string]any{"mine": own, "theirs": private, "board": board}}
-	rec := doReq(t, h, http.MethodPost, "/api/quizzes", "u_viewer", map[string]any{
-		"name": "Drawn " + stamp, "privacy": "private", "questions": []any{question}})
+	create := map[string]any{"name": "Drawn " + stamp, "privacy": "private", "questions": []any{question}}
+	rec := doReq(t, h, http.MethodPost, "/api/quizzes", "u_viewer", create)
 	expectStatus(t, rec, http.StatusCreated, "create")
 	var quiz struct{ ID string }
 	_ = json.Unmarshal(rec.Body.Bytes(), &quiz)
 	t.Cleanup(func() { doReq(t, h, http.MethodDelete, "/api/quizzes/"+quiz.ID, "u_viewer", nil) })
+	// The ids name nothing when the quiz is made: once the other account's
+	// picture exists, a new quiz naming it is refused (Epo 2026-12-23).
+	picture(private, drawingQuiz(t, h, nil), "u_owner", "image")
+	expectStatus(t, doReq(t, h, http.MethodPost, "/api/quizzes", "u_viewer", create), http.StatusUnprocessableEntity, "create with another quiz's picture")
 	picture(own, quiz.ID, "u_viewer", "image")
 	picture(board, quiz.ID, "u_viewer", "board")
 	expectStatus(t, doReq(t, h, http.MethodPost, "/api/quizzes/"+quiz.ID+"/check", "u_viewer", map[string]any{

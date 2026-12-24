@@ -49,9 +49,8 @@ neither a refetch of the own read nor another block or card of the same film
 restarts it. Members keep their own access; the route applies the signed-out
 checks ([access rules](authorization-permissions-lifecycles.md)).
 The player requests a short-lived URL only when the block comes into view
-([access rules](authorization-permissions-lifecycles.md)). A workspace clone points the note's films at the copied files and
-drops one whose file wasn't copied (`materialdoc.RewriteFilmFileIDs`); a single
-note's clone copies them beside the copy ([single clones](#single-clones)). Agents can link uploaded films by file ID. Details:
+([access rules](authorization-permissions-lifecycles.md)). Every copy and paste follows [one rule](#copies-and-pastes) for the films it
+links. Agents can link uploaded films by file ID. Details:
 [plate-editor](frontend/plate-editor.md#picking-an-existing-quiz-set-or-film).
 
 A flashcard face is the third place (Epo 2026-12-18, "Pictures both faces +
@@ -80,61 +79,110 @@ sample and student boards still take no film. Details:
 
 ### Quiz playback and agent authoring
 
-Quiz stems, groups and part blocks accept `{"type":"film","fileId":"…"}`. The editor's Insert menu opens the same picker as a flashcard. Readers open the film from its still. A saved thumbnail also replaces an embedded player on load or playback failure. Missing or inaccessible files keep the unavailable notice. Standalone shared quizzes resolve the film through `GET /api/public/quizzes/{token}/films/{fileId}`, and embedded quizzes through their parent note. Workspace and single clones remap film IDs ([single clones](#single-clones)). Item bank questions hold films too ([question banks](#question-banks)). Solutions, the shared exam bank, drawing boards and student answers have no film slot.
+Quiz stems, groups and part blocks accept `{"type":"film","fileId":"…"}`. The editor's Insert menu opens the same picker as a flashcard. Readers open the film from its still. A saved thumbnail also replaces an embedded player on load or playback failure. Missing or inaccessible files keep the unavailable notice. Standalone shared quizzes resolve the film through `GET /api/public/quizzes/{token}/films/{fileId}`, and embedded quizzes through their parent note. Copies remap film IDs ([copies](#copies-and-pastes)). Item bank questions hold films too ([question banks](#question-banks)). Solutions, the shared exam bank, drawing boards and student answers have no film slot.
 
 MCP's `get_guide` topic `films` links to the [open-source exporter](https://github.com/samyung0/cmv-manim/tree/main/manimgx) and covers export, validation, preview and uploading. Prefer Manim over graphs and charts for richer visuals. Use a note's `film` fence, `film` or `backFilm` on a card, a workspace canvas material card or a quiz block. Agent writes require a ready film in the destination workspace or a personal film outside workspaces.
 
-### Single clones
+### Copies and pastes
 
-A note, set or quiz cloned alone (Clone to…, standalone items included; Epo
-2026-12-22, "Files next to the copy", "Drop it, as workspace clones do")
-takes the films its contents link (`materialdoc.FilmFileIDs`: a note's film
-blocks, card faces, question stems, groups and parts, in the item and a note's
-embedded rows) through `store.materialFilmCopiesTx`, each distinct film once:
+Every copy follows one rule for the films it links (Epo 2026-12-23, "One rule
+everywhere"): use the same stored film already where the copy goes, else copy
+it there, charged to whoever copies, else leave it out and name it.
+`planFilms` (`server/internal/store/film_copies.go`) decides, over the films a
+content links (`materialdoc.FilmFileIDs`: note blocks, card faces, question
+stems, groups and parts, embedded rows included), and `copyFilmsTx` makes the
+files. It serves a note, set or quiz cloned alone, a workspace clone, a quiz
+made or filled from a bank, a graded quiz made of a quiz, and a paste into a
+note (film blocks, and quizzes and sets with films of their own). A bank
+question's films are rows of its own under the same rule
+([question banks](#question-banks)).
 
-- In the destination already (the copy's workspace, or for a copy in No
-  workspace the cloner's own files there), it keeps its link.
-- Readable by the cloner, it is copied as an ordinary film file next to the
-  copy (the copy's topic, or the cloner's No workspace files), keeping its
-  name, on the same stored object, paid by the cloner, its thumbnail copied
-  after the commit; the copy links it. This is the read rule, as a pasted
-  picture is adopted, not the clone rule (Epo 2026-12-22, FC-M1, "Same as
-  pictures"): their own read, so a film hidden from members is not a
-  viewer's unless a quiz they can open shows it ([hidden films](#hidden-films)),
-  while a class student or a link or public viewer who can play a
-  film of another workspace gets a copy, though Clone to… refuses them the
-  film file itself; from a standalone item, any film of its owner's, which its
-  readers play. The copies count toward the destination workspace's file
-  total only, never an upload's batch cap ("Workspace total only"), and one
-  past the cloner's per-file cap refuses the clone with the upload's error.
-- Otherwise (hidden from the cloner, in a workspace they can't read, trashed,
-  not ready) it is dropped, as a workspace clone drops it, before the copy is
-  measured. In both clones a quiz question whose part held nothing else goes
-  with it, as it does for an image (`RewriteFilmFileIDs`).
+- **Already there**: a file of the destination workspace, or for a copy in No
+  workspace the cloner's own files there, on the same stored object, one
+  members see first, else one hidden from them, which the item plays
+  ([hidden films](#hidden-films)). A trashed or unready one is not used; a
+  note's own pasted-back film keeps its id in the Trash too (`AdoptFilms`).
+- **Copied**: an ordinary film file next to the copy (its topic, or No
+  workspace), under the film's name, on the same stored object, its thumbnail
+  copied after the commit. A clone keeps the film's hidden flag; a paste, or a
+  quiz's copy, is hidden as its note or quiz is, and showing that later leaves
+  the film hidden in Files. It is the read rule, as a pasted picture is
+  adopted, not the clone rule (Epo 2026-12-22, FC-M1, "Same as pictures"):
+  their own read (`filmReadable`), so a film hidden from members is not a
+  viewer's unless an item they can open shows it ([hidden films](#hidden-films)),
+  while a class student or a link or public viewer who can play a film of
+  another workspace gets a copy, though Clone to… refuses them the film file
+  itself; from a standalone item, cloned or pasted from, any film of its
+  owner's wherever they keep it, which its readers play (`itemFilmReads`). The
+  copies are gated last, after the item and its pictures are charged, and count toward the destination workspace's
+  file total only, never an upload's batch cap ("Workspace total only").
+- **Left out**: past the copier's per-file cap, as a picture or clip past its
+  own is in every copy, named with the cap
+  (`droppedAssets`' `limitBytes` and `name`), or gone (hidden from them, in a
+  workspace they can't read, trashed, not ready). A quiz question whose part
+  held nothing else goes whole (`RewriteFilmFileIDs`), named by its number with
+  what it lost. A gone film in a question that stays goes unsaid, since the
+  source shows it can't be shown; a paste says how many are gone. The app puts
+  all of it in one toast (`leftOutText`, `src/lib/leftOut.ts`), and MCP's
+  `copy_item` answers `images_dropped`.
+
+A workspace clone takes its own film files with every other file, then copies
+the films its items link from elsewhere (one moved to another workspace) when
+the cloner reads them and they fit the storage and file count left; when they
+do not, it goes on without them (`copyFittingFilmsTx`). It counts what it
+leaves out, oversized pictures and clips too, with its files ("some files
+were not copied"), without names. A graded quiz's copy of a quiz refuses rather
+than lose a question (`bank_questions_emptied`), since its marks are set.
+
+A pasted film block becomes a file of the note's place (Epo 2026-12-23). The
+children pass ([plate-editor](frontend/plate-editor.md#stable-ids-and-persisted-node-data))
+sends the ids as `filmIds`, points the blocks that paste wrote at the answer's
+file or drops them, and leaves other blocks showing the same film alone. A film
+the note already showed when last saved keeps its id wherever its file is, so
+moving or duplicating a block never drops it ("Blocks deleted"). The pass tells every editor to list files again (`children-ready` with `filesAdded`) and
+tells only the paster what was left out (`children-left-out`). Over the
+paster's storage or the workspace's file count, the block goes and they see the
+storage toast. Films are adopted after the pictures and quizzes, so a pass that
+fails makes no file; undoing a paste takes the block out and leaves the file it
+made in Files.
 
 Every cloned file records the files it descends from, nearest last, at most
 the nearest 32 ("Cap lineage at 32"; `files.copied_from`, migration 0227), so
 a slide's film link can find the film's copy ([on slides](#on-slides)).
 
+### Deleting or moving a shown film
+
+A published graded quiz links its films rather than copying them, so deleting
+one, or moving it to another workspace, leaves "This film can't be shown" in
+the quiz until it is restored or moved back. Both ask first, naming the quizzes
+(Epo 2026-12-23, "Warn before deleting"): `POST /api/files/graded-quizzes`
+(`{fileIds}`, `store.GradedQuizzesShowing`) answers the published graded
+quizzes whose questions show any of them, by title, an empty title for one in a
+workspace the caller doesn't edit. The trash dialogs (one file's and a
+selection's) and Move to… add the sentence (`filmQuizzesQuery`,
+`filmWarning.ts`); other files ask nothing. MCP's `trash_item` answers
+`shown_in_graded_quizzes`. The in-app assistant's trash gives no warning.
+
 ### Hidden films
 
-A film in a class quiz has two routes, each with its own gate (Epo
-2026-12-23): Files, shut to members while the film is hidden, and the quiz,
-open to whoever can open the quiz. `hiddenQuizFilms`
+A film in a workspace's note, set or quiz has two routes, each with its own gate
+(Epo 2026-12-23, "Plays in the note"): Files, shut to members while the film is
+hidden, and the item, open to whoever can open it. `hiddenShownFilms`
 (`server/internal/store/bank_films.go`) is that second gate: a hidden film
 reads as a viewer's file (`FileReadRole`: `GET /api/files/{id}` and its links)
-for a member who can open a quiz of the workspace that shows it, or who started
+for a member who can open an item of the workspace that shows it, or who started
 the graded quiz whose questions show it, or submitted a copy that does, which
-a republish without the film leaves as it was. A hidden quiz, or a graded quiz
-not started, leaves no way in. The check reads the workspace's quizzes for a
-hidden film only, never another hidden file, and once for all of a clone's.
+a republish without the film leaves as it was. A hidden item, or a graded quiz
+not started, leaves no way in. The check reads the workspace's items for a
+hidden film only, never another hidden file, and once for all of a clone's
+(0.17 s over 400 notes of 100 KB each, 2026-12-23).
 While a graded quiz is live for a member, MCP refuses every film its questions
 show, hidden or not ([MCP](mcp.md), Epo 2026-12-23, "Every film in the quiz").
 What a member plays this way their copies take too:
 a bank question, a single clone, and their workspace clone. Everything else
 keeps the hidden rule (`FileEffectiveRole`: lists, search, chat, Recent, Clone
-to… of the file itself). Notes and flashcard sets have no such route: a hidden
-film in one shows "can't be shown" to members.
+to… of the file itself). A film card on a workspace canvas has no such route: a
+hidden film there shows "can't be shown" to members.
 
 ### Question banks
 
@@ -146,25 +194,27 @@ film, in no workspace, charged to whoever added it.
 - Every bank write (`writeBankQuestionTx`: the bank dialog, Add to bank, MCP's
   `save_questions`, a bank copy, move or duplicate) keeps the question's own
   films, copies any other the caller reads as they read files (a film hidden
-  from members is a viewer's only [through a quiz](#hidden-films); a bank copy takes the source question's
+  from members is a viewer's only [through an item](#hidden-films); a bank copy takes the source question's
   without asking) and deletes the rows the question no longer names. A film
   already the question's under another id (the same one picked again) keeps
   that row and charges nothing. A film gone or not theirs is left out and named
   in `droppedAssets`, and one that would leave a part empty refuses a save.
 - One past the caller's per-file cap (Epo 2026-12-23, "Leave out, tell them")
-  is left out of a bank copy, a duplicate and a quiz's copies, the rest copied,
-  with the cap as `droppedAssets`' `limitBytes`, which the app says in a toast
-  (`leftOutText`, `src/lib/leftOut.ts`). A save and a move refuse instead
+  is left out of a bank copy, a duplicate, a quiz's copies and Add to bank
+  (`POST …/questions?copied=true`), the rest copied, and named in a toast
+  ([copies](#copies-and-pastes)). A save and a move refuse instead
   (`file_too_large` with the film's `name`).
 - A copied question that would be left with an empty part, a film or picture
   it held alone too large or gone, is left out whole (Epo 2026-12-23): its
-  `droppedAssets` carry `question`, its first text, and every film and picture
-  it would lose, and the toast names it and each reason. A copy with no question
+  `droppedAssets` carry `number`, the one its card shows, and every film and
+  picture it would lose, and the toast names it and each reason. A copy with no question
   left, and a move of one, refuse with
   `bank_questions_emptied` and the same list (`EmptiedQuestionsError`). A copy
   between banks checks storage and the bank's question cap with that question
   counted, so on a nearly full account the others are copied on their own
-  (known limit, Epo 2026-12-23).
+  (known limit, Epo 2026-12-23). A move needs storage only for what it adds to
+  the mover's account once the source questions are gone, nothing for their own
+  (Epo 2026-12-23, "Bank move storage"; `gateStorageGrowthTx`).
 - It opens for whoever reads the bank (`FileReadRole`, `bankFilmRole`): the
   question's card, dialog and viewer play it by `GET /api/files/{id}` and its
   links. As a file it does not exist: no file list, search, Recent or chat
@@ -185,8 +235,8 @@ film, in no workspace, charged to whoever added it.
   films"; `FilmPick` with no `materialId`). Save copies the one picked.
 - A quiz made from bank picks, or taking them (From the bank, MCP
   `copy_bank_questions`), links the same stored film already in its workspace
-  ("Use the one there"; `planBankFilms`), hidden or not, since the quiz plays
-  it ([hidden films](#hidden-films)); a trashed or unready one is not used, and
+  ("Use the one there"; `planFilms`), hidden or not
+  ([hidden films](#hidden-films)); a trashed or unready one is not used, and
   one that goes before the quiz is written refuses the write. Any other film
   becomes one ordinary film file in the quiz's topic, whichever questions show
   it, counted toward the workspace's file total and hidden from members when

@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { parseHTML } from 'linkedom';
 import type { ReactNode } from 'react';
 import { expect, it, vi } from 'vitest';
@@ -14,6 +15,7 @@ Object.assign(globalThis, { document, IS_REACT_ACT_ENVIRONMENT: true, window });
 
 const state = vi.hoisted(() => ({ workspaces: [] as Partial<Workspace>[] }));
 vi.mock('@/api/hooks', () => ({
+  filmQuizzesQuery: () => ({ queryFn: () => [], queryKey: ['films'] }),
   useDeleteEditorAsset: () => ({ mutateAsync: vi.fn() }),
   useDeleteOwnedFile: () => ({ mutateAsync: vi.fn() }),
   useDeleteOwnedMaterial: () => ({ mutateAsync: vi.fn() }),
@@ -130,7 +132,13 @@ const addSource = () => document.querySelector('[data-add-source]');
 // destination is picked in it.
 it('opens Add file on No workspace and follows the destination picked in it', async () => {
   const root = createRoot(document.getElementById('root') as never);
-  await act(async () => root.render(<Files />));
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={new QueryClient()}>
+        <Files />
+      </QueryClientProvider>
+    )
+  );
   await act(async () => {
     buttonByText(m.action_add_file())?.dispatchEvent(
       new window.Event('click', { bubbles: true })

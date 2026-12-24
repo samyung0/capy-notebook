@@ -582,7 +582,7 @@ func TestResolveEditorAssetFollowsWhatItBelongsTo(t *testing.T) {
 	frozen[0]["stem"] = []any{map[string]any{"type": "image", "image": map[string]any{"assetId": assignedAsset}, "width": 10, "height": 10, "description": "Figure"}}
 	due := time.Now().Add(time.Hour)
 	// A graded quiz made from a copy of it owns the copy and its image.
-	made, err := st.CopyQuizToGradedQuiz(ctx, store.QuizCopy{
+	made, _, err := st.CopyQuizToGradedQuiz(ctx, store.QuizCopy{
 		ActorID: "u_owner", WorkspaceID: ws.ID, WorkspaceName: ws.Name, SourceID: assigned.ID, Questions: frozen, Title: "Paper " + suffix,
 		Form: store.AssignmentForm{Kind: store.AssignmentMarked, Title: "Paper", DueAt: &due, Attempts: 1,
 			Assignees: []string{"u_viewer"}, Marking: store.MarkingAIApprove, ShowAnswers: store.AnswersAfterSubmit, ShowGrades: store.GradesAutomatic, Files: []store.AssignmentFileRef{}},
@@ -753,7 +753,7 @@ func TestCheckEditorAssetsAnswersAsResolve(t *testing.T) {
 	}
 	frozen[0]["stem"] = []any{map[string]any{"type": "image", "image": map[string]any{"assetId": material}, "width": 10, "height": 10, "description": "Figure"}}
 	due := time.Now().Add(time.Hour)
-	made, err := st.CopyQuizToGradedQuiz(ctx, store.QuizCopy{
+	made, _, err := st.CopyQuizToGradedQuiz(ctx, store.QuizCopy{
 		ActorID: "u_owner", WorkspaceID: ws.ID, WorkspaceName: ws.Name, SourceID: quiz.ID, Questions: frozen, Title: "Paper " + suffix,
 		Form: store.AssignmentForm{Kind: store.AssignmentMarked, Title: "Paper", DueAt: &due, Attempts: 1,
 			Assignees: []string{"u_viewer"}, Marking: store.MarkingAIApprove, ShowAnswers: store.AnswersAfterSubmit, ShowGrades: store.GradesAutomatic, Files: []store.AssignmentFileRef{}},

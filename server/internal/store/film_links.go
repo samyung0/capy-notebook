@@ -1,6 +1,10 @@
 package store
 
-import "context"
+import (
+	"context"
+
+	"github.com/jackc/pgx/v5"
+)
 
 // CanLinkFilms checks a set of distinct IDs for an already authorized
 // material write. A workspace editor can use its films, including hidden
@@ -48,4 +52,28 @@ func (s *Store) SlideFilmFile(ctx context.Context, deckID, linkID string, canEdi
 			ORDER BY cardinality(f.copied_from) - array_position(f.copied_from, $2), f.added_at DESC, f.id DESC LIMIT 1),
 		$2)`, at, linkID, canEdit).Scan(&fileID)
 	return fileID, err
+}
+
+// GradedQuizzesShowing lists the published graded quizzes of the films' own
+// workspaces that show one of them, in the order posted, for the app to name
+// before it trashes or moves one (Epo 2026-12-23, "Warn before deleting"). The
+// caller is told of the films they may trash: a workspace's, as its owner or
+// editor, and their own, whose quizzes come without a title when they do not
+// edit there.
+func (s *Store) GradedQuizzesShowing(ctx context.Context, userID string, fileIDs []string) ([]MCPAssignmentRef, error) {
+	rows, err := s.pool.Query(ctx, `SELECT a.id, CASE WHEN edits.here THEN a.title ELSE '' END
+		FROM files f
+		JOIN workspaces w ON w.id=f.workspace_id
+		JOIN assignments a ON a.workspace_id=w.id AND NOT a.draft AND position(f.id IN a.questions::text) > 0
+		CROSS JOIN LATERAL (SELECT w.user_id=$1 OR EXISTS (SELECT 1 FROM workspace_members m
+			WHERE m.workspace_id=w.id AND m.user_id=$1 AND m.role IN ('owner','editor')) AS here) edits
+		WHERE f.id=ANY($2) AND f.kind='film' AND (edits.here OR f.user_id=$1)
+		GROUP BY a.id, a.title, a.posted_at, edits.here ORDER BY a.posted_at, a.id`, userID, fileIDs)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (MCPAssignmentRef, error) {
+		var ref MCPAssignmentRef
+		return ref, row.Scan(&ref.ID, &ref.Title)
+	})
 }

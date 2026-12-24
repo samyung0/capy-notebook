@@ -9,6 +9,8 @@ import type { ItemBankQuestionQuestion } from './itemBankQuestionQuestion.ts';
 export interface ItemBankQuestion {
   createdAt: string;
   id: string;
+  /** Its number in the bank, from 1, newest first, whatever the search, tags or order; absent from a write's answer */
+  number?: number;
   question: ItemBankQuestionQuestion;
   tags: string[];
   updatedAt: string;

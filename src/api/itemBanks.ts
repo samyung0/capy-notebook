@@ -10,6 +10,7 @@ import {
 import type { Question } from '@/features/questions/types';
 import { api, qk } from './client';
 import type {
+  Copied,
   CopyItemBankQuestionsReq,
   CreateItemBankReq,
   DroppedAsset,
@@ -269,10 +270,31 @@ export function useCopyItemBankQuestions() {
   });
 }
 
-/** A question copied into a bank (New question, Add to bank), or with `id`
- * an edit of one. */
+/** What a quiz of the picked questions, made in the workspace, would leave
+ * out; refused as the copy would be when none could go. */
+export function useCheckBankQuiz() {
+  return useMutation({
+    mutationFn: ({
+      bankId,
+      ...body
+    }: {
+      bankId: string;
+      questionIds: string[];
+      workspaceId: string;
+    }) =>
+      api.post<{ droppedAssets: DroppedAsset[] }>(
+        `${bankPath(bankId)}/quizzes/check`,
+        body
+      ),
+  });
+}
+
+/** A question saved into a bank (New question), or with `id` an edit of one,
+ * or with `copied` another item's (Add to bank), which leaves out and names a
+ * film a save refuses as too large. */
 export interface SaveBankQuestion {
   bankId: string;
+  copied?: boolean;
   id?: string;
   question: Question;
   tags: string[];
@@ -280,19 +302,20 @@ export interface SaveBankQuestion {
 
 export const saveItemBankQuestion = ({
   bankId,
+  copied,
   id,
   question,
   tags,
 }: SaveBankQuestion) =>
   id
-    ? api.put<ItemBankQuestion>(
+    ? api.put<Copied<ItemBankQuestion>>(
         `${bankPath(bankId)}/questions/${encodeURIComponent(id)}`,
         { question, tags }
       )
-    : api.post<ItemBankQuestion>(`${bankPath(bankId)}/questions`, {
-        question,
-        tags,
-      });
+    : api.post<Copied<ItemBankQuestion>>(
+        `${bankPath(bankId)}/questions${copied ? '?copied=true' : ''}`,
+        { question, tags }
+      );
 
 export function useSaveItemBankQuestion() {
   const qc = useQueryClient();

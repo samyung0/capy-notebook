@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 	"testing"
+
+	"github.com/samyung0/capy-notebook/server/internal/planlimits"
 )
 
 // A material's own tags are set by a metadata patch and read back with the
@@ -61,7 +63,7 @@ func TestWorkspaceCloneSnapshotCountsCardBytes(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	snapshot, err := s.snapshotWorkspaceForClone(ctx, tx, ws.ID, owner)
+	snapshot, err := s.snapshotWorkspaceForClone(ctx, tx, ws.ID, owner, planlimits.Limits{ImageBytes: 2 << 20, SourceFileBytes: 10 << 20})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -690,11 +690,11 @@ charged, and a save that uses it again restores it. A paste, drop, undo, cut
 and paste or a draft replayed after reconnect is an ordinary Yjs edit: the
 collaboration service's children pass (`collaboration-rs/crates/server/src/children.rs`
 and the room, see [agentic-retrieval](../agentic-retrieval.md) for the AI edit
-side) reads the asset and quiz ids each writer's update wrote, asks Go to make
+side) reads the asset, film and quiz ids each writer's update wrote, asks Go to make
 them the note's own as that writer (a copy of another note's asset, the note's
-own one out of the trash), then repoints or drops the nodes in the room, one
+own one out of the trash, a film as a file of the note's place), then repoints or drops the nodes in the room, one
 pass at a time in update order, and broadcasts `children-ready` with the ids
-it kept. In an editable note
+it kept (and `filesAdded` when it made film files, so Files lists them). In an editable note
 `MediaAssetView` (given the note as `ownerId`) shows a skeleton while a node's
 asset belongs to another material (the resolve answer's `materialId`) or does
 not resolve (trashed, waiting for the pass), and resolves again when
@@ -706,7 +706,9 @@ shows "This item is no longer available", as View does (Q916). A trashed item
 (410, which Undo's restore brings back) and a failed connection keep the
 skeleton. A copy that does not fit the
 payer's storage is dropped and only the writer who pasted gets
-`children-refused`, shown as a toast. Nothing is kept in IndexedDB and the
+`children-refused`, shown as a toast; what else was left out, over their file
+limit or gone, reaches them as `children-left-out` with `droppedAssets`, a toast
+naming it (`toastLeftOut`, `src/lib/leftOut.ts`; Epo 2026-12-23). Nothing is kept in IndexedDB and the
 browser never calls an adopt route.
 
 Image, YouTube, film, mermaid, chart and graph blocks share `MediaFrame`: a toolbar docked top-right
@@ -1449,7 +1451,8 @@ Upload media and the slash menu (`/manim`, `/film`) have **Manim film**
 a searchable [thumbnail grid or list](../films.md#embed-settings) of the
 workspace's films (`kind` `film` files), with no Create new and, with none,
 "No ManimGX films uploaded yet". It inserts a top-level void `film` block `{id, fileId}`
-(`filmNode`), a live link to the file, not a copy (films.md). The block
+(`filmNode`), a live link to a file of the note's place, never a copy; a block
+pasted from elsewhere is pointed at one, that block alone ([films](../films.md#copies-and-pastes)). The block
 (`blocks/FilmElement.tsx`) plays the film in a resizable `MediaFrame`.
 `FilmEmbed` loads it on screen, lets it go 3 s after leaving and resumes
 where it was. The Edit toolbar shows Open (the file viewer), Embed settings
@@ -1624,7 +1627,7 @@ Footnotes become text, as no block draws them (Epo 2026-10-14): a reference
 so it is dropped, as an image without an asset of this document becomes an
 upload or a link everywhere else; a card's film is dropped too. Card visuals
 travel by copying the set's block, which copies the set with its pictures
-and keeps its film links.
+and takes its films by [the copy rule](../films.md#copies-and-pastes).
 
 ## Readable note exports
 

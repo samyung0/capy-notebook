@@ -207,7 +207,7 @@ pub enum RoomCmd {
     ChildAnswer {
         pass: Box<ChildPass>,
         plan: notes::children::ChildPlan,
-        answer: Result<(notes::children::ChildAnswer, bool), String>,
+        answer: Result<crate::children::Adoption, String>,
     },
     /// A quiz's keys room to its content room: the matching and ordering
     /// entries the readers' lists follow (D3 as revised 2026-10-10).
@@ -2894,9 +2894,9 @@ impl Room {
                 };
                 notes::children::plan(root.as_ref(), &writes)
             };
-            if plan.asset_ids.is_empty() && plan.blocks.is_empty() {
+            if plan.asset_ids.is_empty() && plan.films.is_empty() && plan.blocks.is_empty() {
                 let kept = notes::children::kept_ids(&plan, &Default::default());
-                self.broadcast_children_ready(&kept);
+                self.broadcast_children_ready(&kept, false);
                 continue;
             }
             let Some(handle) = self.own_handle() else {
@@ -2919,14 +2919,14 @@ impl Room {
         }
     }
 
-    /// The API answered a pass: the sender hears a storage refusal, nodes
-    /// that moved are repointed or dropped as the writer's own change, and
+    /// The API answered a pass: the sender hears a storage refusal and what
+    /// else was left out, nodes that moved are repointed or dropped as the writer's own change, and
     /// every editor learns which ids stayed.
     fn child_answer(
         &mut self,
         pass: ChildPass,
         plan: notes::children::ChildPlan,
-        answer: Result<(notes::children::ChildAnswer, bool), String>,
+        answer: Result<crate::children::Adoption, String>,
     ) {
         self.child_running = false;
         match answer {
@@ -2937,12 +2937,24 @@ impl Room {
                     &[("room", &self.name), ("stage", "children_pass")],
                 );
             }
-            Ok((answer, refused)) => {
+            Ok(crate::children::Adoption {
+                answer,
+                refused,
+                files_added,
+                dropped,
+            }) => {
                 if refused && let Some(key) = pass.notify {
                     let payload = json!({ "reason": "storage", "type": "children-refused" });
                     self.send(key, Kind::Stateless, &protocol::text(&payload.to_string()));
                 }
+                if !dropped.is_empty()
+                    && let Some(key) = pass.notify
+                {
+                    let payload = json!({ "droppedAssets": dropped, "type": "children-left-out" });
+                    self.send(key, Kind::Stateless, &protocol::text(&payload.to_string()));
+                }
                 let moved = answer.assets.iter().any(|(from, to)| from != to)
+                    || answer.films.iter().any(|(from, to)| from.file_id != *to)
                     || plan.blocks.iter().any(|block| {
                         answer.blocks.get(&block.block_id) != Some(&block.material_id)
                     });
@@ -2950,7 +2962,7 @@ impl Room {
                     self.apply_children(&pass.actor, &answer);
                 }
                 let kept = notes::children::kept_ids(&plan, &answer);
-                self.broadcast_children_ready(&kept);
+                self.broadcast_children_ready(&kept, files_added);
             }
         }
         self.next_child_pass();
@@ -3156,8 +3168,11 @@ impl Room {
         });
     }
 
-    fn broadcast_children_ready(&self, kept: &notes::children::KeptIds) {
+    fn broadcast_children_ready(&self, kept: &notes::children::KeptIds, files_added: bool) {
         let mut payload = serde_json::to_value(kept).unwrap_or_else(|_| json!({}));
+        if files_added {
+            payload["filesAdded"] = json!(true);
+        }
         payload["type"] = json!("children-ready");
         self.broadcast_stateless(&payload.to_string());
     }

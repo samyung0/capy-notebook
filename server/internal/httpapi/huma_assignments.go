@@ -27,6 +27,17 @@ type assignmentListOutput struct {
 type assignmentOutput struct {
 	Body store.Assignment
 }
+
+// assignmentCopyOutput is a graded quiz copied from a quiz and what the copy
+// left out.
+type assignmentCopyOutput struct {
+	Body AssignmentCopy
+}
+
+type AssignmentCopy struct {
+	store.Assignment
+	DroppedAssets []store.DroppedAsset `json:"droppedAssets" nullable:"false" doc:"Films over the caller's per-file plan cap that the copy left out"`
+}
 type assignmentIDInput struct {
 	ID string `path:"id"`
 }
@@ -254,7 +265,7 @@ type copyQuizToGradedQuizInput struct {
 // workspace the caller edits (Epo 2026-11-16): a practice quiz, hidden or not,
 // or another graded quiz's own, last term's reused. The copy is the source as
 // it is now, live edits projected.
-func (a *api) copyQuizToGradedQuiz(ctx context.Context, in *copyQuizToGradedQuizInput) (*assignmentOutput, error) {
+func (a *api) copyQuizToGradedQuiz(ctx context.Context, in *copyQuizToGradedQuizInput) (*assignmentCopyOutput, error) {
 	if err := a.requireAccountEdit(ctx); err != nil {
 		return nil, err
 	}
@@ -280,7 +291,7 @@ func (a *api) copyQuizToGradedQuiz(ctx context.Context, in *copyQuizToGradedQuiz
 	}
 	// Its own quiz is never listed, so its name stands as given.
 	form := assignmentForm(in.Body.GradedQuiz)
-	res, err := a.s.CopyQuizToGradedQuiz(ctx, store.QuizCopy{
+	res, copied, err := a.s.CopyQuizToGradedQuiz(ctx, store.QuizCopy{
 		ActorID: userID(ctx), WorkspaceID: ws.ID, WorkspaceName: ws.Name,
 		SourceID: source.ID, Questions: quiz.Questions, Title: form.Title, Form: form,
 	}, time.Now())
@@ -290,8 +301,9 @@ func (a *api) copyQuizToGradedQuiz(ctx context.Context, in *copyQuizToGradedQuiz
 	if err != nil {
 		return nil, bankError(err)
 	}
+	a.copyCloneThumbnails(ctx, copied.Thumbnails)
 	a.gradedQuizMade(ctx, res.ID)
-	return &assignmentOutput{Body: res}, nil
+	return &assignmentCopyOutput{Body: AssignmentCopy{Assignment: res, DroppedAssets: droppedList(copied.Dropped)}}, nil
 }
 
 type makeFileGradedQuizInput struct {

@@ -8,7 +8,7 @@
 //! Yjs items in the live room (`ydoc::undo`).
 mod common;
 
-use notes::children::{self, ChildAnswer};
+use notes::children::{self, ChildAnswer, FilmRequest};
 use notes::commands::{self, ReplaceBlock};
 use notes::edit::{self, DocumentCommand, EditError, EditOutcome};
 use notes::{plate, slate_yjs};
@@ -726,6 +726,54 @@ fn replace_block_matches_the_node_server() {
     assert!(failures.is_empty(), "{failures:#?}");
 }
 
+/// A pasted film block (Epo 2026-12-23): the pass asks for its file, points
+/// the block at the note's own copy, and drops one the API answered "" for.
+/// Blocks it did not write keep their link to the same file (OC-M1), as does a
+/// written one showing another file by now.
+#[test]
+fn children_pass_takes_film_blocks() {
+    let film = |id: &str, file: &str| json!({ "type": "film", "id": id, "fileId": file, "children": [{ "text": "" }] });
+    let state =
+        slate_yjs::state_from_value(&[film("a", "f_1"), film("b", "f_2"), film("c", "f_3")], 7);
+    let room = common::doc(&state, 1);
+    let update = ydoc::decode(&state).unwrap();
+    let writes = children::child_writes(&room.transact(), &update).unwrap();
+    let wrote = |block: &str, file: &str| FilmRequest {
+        block_id: block.into(),
+        file_id: file.into(),
+    };
+    let mut films = writes.films.clone();
+    films.sort();
+    let written = [wrote("a", "f_1"), wrote("b", "f_2"), wrote("c", "f_3")];
+    assert_eq!(films, written);
+    let answer = ChildAnswer {
+        films: [
+            (wrote("a", "f_1"), "f_mine".into()),
+            (wrote("b", "f_2"), String::new()),
+            (wrote("c", "f_old"), String::new()),
+        ]
+        .into(),
+        ..Default::default()
+    };
+    let others = [
+        film("a", "f_1"),
+        film("b", "f_2"),
+        film("c", "f_3"),
+        film("d", "f_1"),
+        film("e", "f_2"),
+    ];
+    let room = common::doc(&slate_yjs::state_from_value(&others, 7), 1);
+    let root = room.get_or_insert_text(plate::CONTENT_ROOT);
+    assert!(children::apply(&mut room.transact_mut(), &root, &answer).unwrap());
+    let value = plate::value(&room.transact()).unwrap();
+    let left: Vec<_> = value
+        .iter()
+        .filter(|b| b["type"] == "film")
+        .map(|b| &b["fileId"])
+        .collect();
+    assert_eq!(left, ["f_mine", "f_3", "f_1", "f_2"]);
+}
+
 #[test]
 fn children_pass_matches_the_node_server() {
     let corpus = common::load("children");
@@ -782,6 +830,7 @@ fn children_pass_matches_the_node_server() {
         let answer = ChildAnswer {
             assets: pairs("assets"),
             blocks: pairs("blocks"),
+            ..Default::default()
         };
         if serde_json::to_value(children::kept_ids(&plan, &answer)).unwrap() != case["kept"] {
             failures.push(format!("{name}: kept ids differ"));

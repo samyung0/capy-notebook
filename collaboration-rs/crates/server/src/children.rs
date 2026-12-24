@@ -1,6 +1,6 @@
 //! The children pass (`server.ts` childrenPass, `children.ts` adoptChildren):
-//! a writer's update or an agent edit that wrote asset ids or `material_ref`
-//! ids makes those children the note's own. The room runs its passes one at a
+//! a writer's update or an agent edit that wrote asset ids, film blocks' files
+//! or `material_ref` ids makes those children the note's own. The room runs its passes one at a
 //! time in update order (`room.rs`); this module asks the API and queues a
 //! pass for a room that is not loaded here (it loads for the pass).
 
@@ -16,6 +16,7 @@ use crate::observe::{Level, log};
 use crate::room::{self, ChildPass, RoomCmd};
 
 const ASSETS_PER_CALL: usize = 50;
+const FILMS_PER_CALL: usize = 50;
 const BLOCKS_PER_CALL: usize = 20;
 const CALL_TIMEOUT: Duration = Duration::from_secs(15);
 /// A pass memory refused waits this long before its room loads again,
@@ -92,25 +93,45 @@ struct Adopted {
 #[serde(rename_all = "camelCase")]
 struct AdoptAnswer {
     assets: Vec<Adopted>,
+    #[serde(default)]
+    films: Vec<Adopted>,
     materials: Vec<Adopted>,
     storage_refused: bool,
+    #[serde(default)]
+    files_added: bool,
+    #[serde(default)]
+    dropped_assets: Vec<serde_json::Value>,
+}
+
+/// What the API answered a pass, what its writer is told (storage refused a
+/// copy, and the films and pictures left out otherwise, the API's
+/// `droppedAssets` as it sent them), and whether it made film files, which
+/// every editor lists again.
+#[derive(Debug, Default)]
+pub struct Adoption {
+    pub answer: ChildAnswer,
+    pub refused: bool,
+    pub files_added: bool,
+    pub dropped: Vec<serde_json::Value>,
 }
 
 /// `adoptChildren`: the API makes each child the material's own (or says to
-/// drop it), in batches of 50 assets and 20 blocks. Whether storage refused a
-/// copy, with the answer.
+/// drop it), in batches of 50 assets, 50 films and 20 blocks.
 pub async fn adopt(
     app: &Shared,
     material_id: &str,
     actor: &str,
     plan: &ChildPlan,
-) -> Result<(ChildAnswer, bool), String> {
-    let mut answer = ChildAnswer::default();
-    let mut refused = false;
+) -> Result<Adoption, String> {
+    let mut out = Adoption::default();
+    let mut film_ids: Vec<&String> = plan.films.iter().map(|film| &film.file_id).collect();
+    film_ids.sort_unstable();
+    film_ids.dedup();
     let calls = plan
         .asset_ids
         .len()
         .div_ceil(ASSETS_PER_CALL)
+        .max(film_ids.len().div_ceil(FILMS_PER_CALL))
         .max(plan.blocks.len().div_ceil(BLOCKS_PER_CALL));
     let url = format!(
         "{}/internal/collaboration/materials/{}/children",
@@ -130,7 +151,13 @@ pub async fn adopt(
             .skip(call * BLOCKS_PER_CALL)
             .take(BLOCKS_PER_CALL)
             .collect();
-        let body = json!({
+        let films: Vec<&String> = film_ids
+            .iter()
+            .copied()
+            .skip(call * FILMS_PER_CALL)
+            .take(FILMS_PER_CALL)
+            .collect();
+        let mut body = json!({
             "actorUserId": actor,
             "assetIds": assets,
             "materials": blocks
@@ -138,6 +165,9 @@ pub async fn adopt(
                 .map(|block| json!({ "copy": block.copy, "materialId": block.material_id }))
                 .collect::<Vec<_>>(),
         });
+        if !films.is_empty() {
+            body["filmIds"] = json!(films);
+        }
         let response = app
             .http
             .post(&url)
@@ -161,14 +191,24 @@ pub async fn adopt(
             .await
             .map_err(|error| format!("children adoption answer: {error}"))?;
         for asset in result.assets {
-            answer.assets.insert(asset.source_id, asset.id);
+            out.answer.assets.insert(asset.source_id, asset.id);
+        }
+        for film in result.films {
+            let written = plan.films.iter().filter(|w| w.file_id == film.source_id);
+            out.answer
+                .films
+                .extend(written.map(|w| (w.clone(), film.id.clone())));
         }
         for (index, material) in result.materials.into_iter().enumerate() {
             if let Some(block) = blocks.get(index) {
-                answer.blocks.insert(block.block_id.clone(), material.id);
+                out.answer
+                    .blocks
+                    .insert(block.block_id.clone(), material.id);
             }
         }
-        refused |= result.storage_refused;
+        out.refused |= result.storage_refused;
+        out.files_added |= result.files_added;
+        out.dropped.extend(result.dropped_assets);
     }
-    Ok((answer, refused))
+    Ok(out)
 }

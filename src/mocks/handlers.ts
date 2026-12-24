@@ -81,6 +81,7 @@ import {
   addPaperFile,
   assignmentActivity,
   assignmentHandlers,
+  gradedQuizzesShowing,
   keepMockDrawing,
   numberedTitle,
   recentFor,
@@ -2421,6 +2422,10 @@ export const handlers = [
   }),
   // Move into a workspace: the first move of f_1 out of Biology asks about
   // the progress it drops, so the confirmation can be tried.
+  http.post('/api/files/graded-quizzes', async ({ request }) => {
+    const { fileIds } = (await request.json()) as { fileIds: string[] };
+    return HttpResponse.json({ titles: gradedQuizzesShowing(fileIds) });
+  }),
   http.post('/api/files/move', async ({ request }) => {
     const body = (await request.json()) as MoveFilesReq;
     const target = db.workspaces.find((ws) => ws.id === body.workspaceId);
@@ -3086,7 +3091,7 @@ export const handlers = [
       workspaceName: note.workspaceName,
     });
     db.materials.unshift(mt);
-    return HttpResponse.json(mt, { status: 201 });
+    return HttpResponse.json({ ...mt, droppedAssets: [] }, { status: 201 });
   }),
   http.get('/api/materials/:id', async ({ params, request }) => {
     const fixture = errorMaterials.find((item) => item.id === params.id);
@@ -3794,7 +3799,10 @@ export const handlers = [
     });
     db.materials.unshift(material);
     for (const card of cards) db.flashcardCards[card.id] = { materialId: id };
-    return HttpResponse.json(material, { status: 201 });
+    return HttpResponse.json(
+      { ...material, droppedAssets: [] },
+      { status: 201 }
+    );
   }),
   http.get('/api/attempts/:id', async ({ params }) => {
     const at = db.attempts.find((a) => a.id === params.id);

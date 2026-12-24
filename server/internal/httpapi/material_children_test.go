@@ -19,7 +19,9 @@ import (
 
 // The collaboration service's pass over ids an update brought into a note: the
 // service secret is required, the actor must edit the note, another note's
-// flashcard set the actor can read becomes a copy and an unknown id goes.
+// flashcard set the actor can read becomes a copy and an unknown id goes. A
+// film of another place becomes a file of the note's, and one that is gone is
+// named to the paster (Epo 2026-12-23).
 func TestAdoptMaterialChildren(t *testing.T) {
 	ctx := context.Background()
 	dsn := testdb.URL(t)
@@ -59,12 +61,16 @@ func TestAdoptMaterialChildren(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	film := fmt.Sprintf("f_children_%d", suffix)
+	if _, err := pool.Exec(ctx, `INSERT INTO files (id,user_id,name,kind,size_bytes,status,blob_path) VALUES ($1,$2,'wave.cmv','film',100,'ready','films/'||$1)`, film, owner); err != nil {
+		t.Fatal(err)
+	}
 	handler := httpapi.New(st, blob.NewMemory(), nil, nil, "docling",
 		httpapi.Config{AuthDisabled: true, DevUserID: owner, CollaborationSecret: "collab-test-secret"})
 	call := func(secret, actor string) (int, map[string]any) {
 		t.Helper()
 		body, _ := json.Marshal(map[string]any{
-			"actorUserId": actor, "assetIds": []string{},
+			"actorUserId": actor, "assetIds": []string{}, "filmIds": []string{film, "f_gone"},
 			"materials": []map[string]any{{"materialId": set.ID}, {"materialId": "mat_gone"}},
 		})
 		request := httptest.NewRequest(http.MethodPost, "/internal/collaboration/materials/"+target.ID+"/children", bytes.NewReader(body))
@@ -93,5 +99,14 @@ func TestAdoptMaterialChildren(t *testing.T) {
 	}
 	if mt, err := st.GetMaterial(ctx, copied); err != nil || mt.ParentMaterialID != target.ID {
 		t.Fatalf("copy = %+v, %v", mt, err)
+	}
+	films := out["films"].([]any)
+	var place string
+	if err := pool.QueryRow(ctx, `SELECT workspace_id FROM files WHERE id=$1 AND id<>$2`, films[0].(map[string]any)["id"], film).Scan(&place); err != nil || place != ws.ID {
+		t.Fatalf("the film's copy is in %q (%v), want the note's workspace: %v", place, err, films)
+	}
+	dropped := out["droppedAssets"].([]any)
+	if films[1].(map[string]any)["id"] != "" || out["filesAdded"] != true || len(dropped) != 1 || dropped[0].(map[string]any)["assetId"] != "f_gone" {
+		t.Fatalf("films = %v, filesAdded %v, dropped %v", films, out["filesAdded"], dropped)
 	}
 }

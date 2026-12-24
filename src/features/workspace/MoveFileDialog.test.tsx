@@ -74,6 +74,20 @@ vi.mock('./TopicSelect', async (original) => ({
   },
 }));
 vi.mock('@/components/ui/Dialog', () => ({
+  ConfirmDialog: ({
+    body,
+    onConfirm,
+    open,
+  }: {
+    body?: string;
+    onConfirm: () => void;
+    open: boolean;
+  }) =>
+    open && (
+      <button data-confirm onClick={onConfirm} type="button">
+        {body}
+      </button>
+    ),
   SimpleDialog: ({
     action,
     children,
@@ -112,7 +126,7 @@ function stubApi(respond: (url: string, body: unknown) => Response) {
   );
 }
 
-async function render() {
+async function render(film = false) {
   document.body.innerHTML = '<div id="root"></div>';
   const root = createRoot(document.getElementById('root') as never);
   const onClose = vi.fn();
@@ -121,6 +135,7 @@ async function render() {
       <QueryClientProvider client={new QueryClient()}>
         <MoveFileDialog
           file={{
+            film,
             id: 'f_1',
             name: 'Cells.pdf',
             topicId: 'ch_1',
@@ -169,6 +184,36 @@ it('moves to another topic of the same workspace as a topic move', async () => {
   expect(calls.map((call) => [call.method, call.url, call.body])).toEqual([
     ['PATCH', '/api/files/f_1', { topicId: 'ch_2' }],
   ]);
+  expect(onClose).toHaveBeenCalled();
+  act(() => root.unmount());
+});
+
+// Epo 2026-12-23, "Warn before deleting": a film a published graded quiz shows
+// leaves its workspace only once the warning naming the quiz is accepted.
+it('warns before a film leaves a graded quiz that shows it', async () => {
+  stubApi((url) =>
+    Response.json(
+      url.endsWith('/graded-quizzes') ? { titles: ['Waves test'] } : []
+    )
+  );
+  const { onClose, root } = await render(true);
+  await act(async () => ui.pickWorkspace('ws_b'));
+  await submit();
+  expect(calls.map((call) => call.url)).toEqual(['/api/files/graded-quizzes']);
+  const warning = document.querySelector('[data-confirm]');
+  expect(warning?.textContent).toBe(
+    `${m.film_quiz_shows({ names: '"Waves test"' })} ${m.film_gone_once_moved({
+      shown: m.film_cannot_show(),
+      workspace: 'Physics',
+    })}`
+  );
+  await act(async () => {
+    warning?.dispatchEvent(new window.Event('click', { bubbles: true }));
+  });
+  expect(calls.at(-1)).toMatchObject({
+    body: { fileIds: ['f_1'], workspaceId: 'ws_b' },
+    url: '/api/files/move',
+  });
   expect(onClose).toHaveBeenCalled();
   act(() => root.unmount());
 });

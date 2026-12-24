@@ -20,6 +20,7 @@ import type {
   AssignmentAnswersInputBody,
   AssignmentAttempt,
   AssignmentClosedInputBody,
+  AssignmentCopy,
   AssignmentDoneInputBody,
   AssignmentFormReq,
   AssignmentGradeInputBody,
@@ -40,6 +41,7 @@ import type {
   BankQuestionBatchParams,
   BankQuestionsCopyReq,
   BankQuestionsParams,
+  BankQuizCheckReq,
   BankQuizMade,
   BankQuizReq,
   BankReviewInputBody,
@@ -56,6 +58,7 @@ import type {
   CanvasPage,
   CanvasSnapshotBody,
   CheckBankQuestionReq,
+  CheckBankQuizOutputBody,
   CheckQuizQuestionParams,
   CheckQuizQuestionReq,
   CheckReviewItemReq,
@@ -85,6 +88,7 @@ import type {
   CreateEventReq,
   CreateExtractionReq,
   CreateFlashcardSetReq,
+  CreateItemBankQuestionParams,
   CreateItemBankReq,
   CreateMaterialReq,
   CreateQuizReq,
@@ -114,6 +118,8 @@ import type {
   FileGradedQuizReq,
   FileLinks,
   FilePage,
+  FilmGradedQuizzesInputBody,
+  FilmGradedQuizzesOutputBody,
   Flashcard,
   FlashcardSet,
   Generate200,
@@ -181,6 +187,7 @@ import type {
   MaterialChildrenOutputBody,
   MaterialCollaborationState,
   MaterialCollaborationTokenBody,
+  MaterialCopy,
   MaterialIndexOutputBody,
   MaterialPage,
   MaterialRef,
@@ -5753,6 +5760,70 @@ const res = await fetch(getCreateStandaloneBlankFileUrl(),
 
 
 
+export type listFilmGradedQuizzesResponse200 = {
+  data: FilmGradedQuizzesOutputBody
+  status: 200
+}
+
+export type listFilmGradedQuizzesResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listFilmGradedQuizzesResponseSuccess = (listFilmGradedQuizzesResponse200) & {
+  headers: Headers;
+};
+export type listFilmGradedQuizzesResponseError = (listFilmGradedQuizzesResponseDefault) & {
+  headers: Headers;
+};
+
+export type listFilmGradedQuizzesResponse = (listFilmGradedQuizzesResponseSuccess | listFilmGradedQuizzesResponseError)
+
+export const getListFilmGradedQuizzesUrl = () => {
+
+
+
+
+  return `/api/files/graded-quizzes`
+}
+
+/**
+ * @summary The published graded quizzes that show the caller's or their workspace's films, to warn before trashing or moving them
+ */
+export const listFilmGradedQuizzes = async (filmGradedQuizzesInputBody: NonReadonly<FilmGradedQuizzesInputBody>, options?: RequestInit): Promise<listFilmGradedQuizzesResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+const res = await fetch(getListFilmGradedQuizzesUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(filmGradedQuizzesInputBody)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listFilmGradedQuizzesResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listFilmGradedQuizzesResponse
+}
+
+
+
 export type moveFilesResponse200 = {
   data: File[] | null
   status: 200
@@ -7779,19 +7850,28 @@ export type createItemBankQuestionResponseError = (createItemBankQuestionRespons
 
 export type createItemBankQuestionResponse = (createItemBankQuestionResponseSuccess | createItemBankQuestionResponseError)
 
-export const getCreateItemBankQuestionUrl = (bankId: string,) => {
+export const getCreateItemBankQuestionUrl = (bankId: string,
+    params?: CreateItemBankQuestionParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/api/item-banks/${bankId}/questions`
+  return stringifiedParams.length > 0 ? `/api/item-banks/${bankId}/questions?${stringifiedParams}` : `/api/item-banks/${bankId}/questions`
 }
 
 /**
  * @summary Copy a question into a bank the caller edits
  */
 export const createItemBankQuestion = async (bankId: string,
-    itemBankQuestionReq: NonReadonly<ItemBankQuestionReq>, options?: RequestInit): Promise<createItemBankQuestionResponse> => {
+    itemBankQuestionReq: NonReadonly<ItemBankQuestionReq>,
+    params?: CreateItemBankQuestionParams, options?: RequestInit): Promise<createItemBankQuestionResponse> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -7807,7 +7887,7 @@ export const createItemBankQuestion = async (bankId: string,
     }
     return headers;
   };
-const res = await fetch(getCreateItemBankQuestionUrl(bankId),
+const res = await fetch(getCreateItemBankQuestionUrl(bankId,params),
   {
     ...options,
     method: 'POST',
@@ -8070,6 +8150,71 @@ const res = await fetch(getCreateBankQuizUrl(bankId),
 
   const data: createBankQuizResponse['data'] = body ? JSON.parse(body) : {}
   return { data, status: res.status, headers: res.headers } as createBankQuizResponse
+}
+
+
+
+export type checkBankQuizResponse200 = {
+  data: CheckBankQuizOutputBody
+  status: 200
+}
+
+export type checkBankQuizResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type checkBankQuizResponseSuccess = (checkBankQuizResponse200) & {
+  headers: Headers;
+};
+export type checkBankQuizResponseError = (checkBankQuizResponseDefault) & {
+  headers: Headers;
+};
+
+export type checkBankQuizResponse = (checkBankQuizResponseSuccess | checkBankQuizResponseError)
+
+export const getCheckBankQuizUrl = (bankId: string,) => {
+
+
+
+
+  return `/api/item-banks/${bankId}/quizzes/check`
+}
+
+/**
+ * @summary What a quiz of picked bank questions would leave out; 422 bank_questions_emptied when none could be copied
+ */
+export const checkBankQuiz = async (bankId: string,
+    bankQuizCheckReq: NonReadonly<BankQuizCheckReq>, options?: RequestInit): Promise<checkBankQuizResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+const res = await fetch(getCheckBankQuizUrl(bankId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(bankQuizCheckReq)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: checkBankQuizResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as checkBankQuizResponse
 }
 
 
@@ -9165,7 +9310,7 @@ const res = await fetch(getCreateMaterialBoardUrl(id),
 
 
 export type cloneMaterialResponse201 = {
-  data: Material
+  data: MaterialCopy
   status: 201
 }
 
@@ -9469,7 +9614,7 @@ const res = await fetch(getCreateMaterialDiscussionUrl(id),
 
 
 export type createEmbeddedMaterialResponse201 = {
-  data: Material
+  data: MaterialCopy
   status: 201
 }
 
@@ -12626,7 +12771,7 @@ export const getQuizForEdit = async (id: string, options?: RequestInit): Promise
 
 
 export type copyQuizToGradedQuizResponse201 = {
-  data: Assignment
+  data: AssignmentCopy
   status: 201
 }
 

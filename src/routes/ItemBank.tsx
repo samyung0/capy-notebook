@@ -29,12 +29,12 @@ import {
   bankName,
   bankSharing,
   questionCount,
-  toastLeftOut,
 } from '@/features/itemBanks/bankText';
 import { dayMonth } from '@/features/study/assignments/assignmentText';
 import { m } from '@/i18n';
 import { describeError, unexpectedErrorId } from '@/lib/errors';
 import { features } from '@/lib/features';
+import { toastLeftOut } from '@/lib/leftOut';
 
 /** "58 questions · Shared with Biology 101" for its owner; "Ms Lee’s · You
  * can edit" for everyone else. */

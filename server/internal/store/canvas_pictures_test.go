@@ -80,6 +80,23 @@ func TestQuestionCanvasPicturesAreCheckedKeptAndCopied(t *testing.T) {
 			t.Fatalf("%s: err %v", name, err)
 		}
 	}
+	// A new quiz is refused as a save is (Epo 2026-12-23, LF-L3): it holds no
+	// picture yet. One with no row stays, to show as missing.
+	create := func(picture string) error {
+		raw, err := json.Marshal([]any{bankQuestion(t, "q1", "Draw it", canvas(picture))})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = f.s.CreateQuiz(ctx, Quiz{UserID: f.user, Name: "New", WorkspaceID: f.ws.ID, WorkspaceName: f.ws.Name,
+			Questions: raw, Privacy: PrivacyPrivate})
+		return err
+	}
+	if err := create(own); !errors.Is(err, ErrCanvasPicture) {
+		t.Fatalf("a new quiz naming another's picture: %v", err)
+	}
+	if err := create("asset_gone"); err != nil {
+		t.Fatal(err)
+	}
 	if err := save(own); err != nil {
 		t.Fatal(err)
 	}
@@ -148,12 +165,17 @@ func TestADrawingPointsToItsQuestionsPictures(t *testing.T) {
 		files[strconv.Itoa(i)] = 1 << 20
 	}
 	files["0"] -= 100
-	if err := f.s.CheckDrawingPictures(ctx, qs, "p1", files); err != nil {
+	if err := f.s.CheckDrawingPictures(ctx, quiz.ID, qs, "p1", files); err != nil {
 		t.Fatal(err)
 	}
 	files["0"]++
-	if err := f.s.CheckDrawingPictures(ctx, qs, "p1", files); err == nil || err.Error() != boardcatalog.PicturesTooLarge() {
+	if err := f.s.CheckDrawingPictures(ctx, quiz.ID, qs, "p1", files); err == nil || err.Error() != boardcatalog.PicturesTooLarge() {
 		t.Fatalf("answer one byte over with its question: %v", err)
+	}
+	// Another item's picture, which the drawing never shows, takes a slot and
+	// no bytes (Epo 2026-12-23, LF-L2).
+	if err := f.s.CheckDrawingPictures(ctx, "mat_other", qs, "p1", files); err != nil {
+		t.Fatalf("a picture not the quiz's counts: %v", err)
 	}
 	raw, err := json.Marshal(qs)
 	if err != nil {

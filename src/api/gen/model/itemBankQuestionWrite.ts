@@ -14,6 +14,8 @@ export interface ItemBankQuestionWrite {
   /** Images and films (by file id) the question named that were left out: the caller cannot read them, they are not ready, a cover, an image over the caller's plan cap, or neither */
   droppedAssets: DroppedAsset[];
   id: string;
+  /** Its number in the bank, from 1, newest first, whatever the search, tags or order; absent from a write's answer */
+  number?: number;
   question: ItemBankQuestionWriteQuestion;
   tags: string[];
   updatedAt: string;

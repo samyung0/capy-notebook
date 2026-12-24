@@ -89,6 +89,7 @@ import type {
   ContentOrderItem,
   Conversation,
   ConversationPage,
+  Copied,
   CreateBlankFileReq,
   CreateCommentReq,
   CreateDiscussionReq,
@@ -2022,6 +2023,21 @@ export const useRetryingFileIds = (wsId: string | null) =>
       (mutation.state.variables as Pick<SourceFile, 'id'>).id,
   });
 
+/** The titles of the published graded quizzes that show any of these films,
+ * read afresh each time a delete or a move is asked about. */
+export const filmQuizzesQuery = (fileIds: string[]) =>
+  queryOptions({
+    gcTime: 0,
+    queryFn: async () =>
+      (
+        await api.post<{ titles: string[] }>('/files/graded-quizzes', {
+          fileIds,
+        })
+      ).titles,
+    queryKey: ['films', 'graded-quizzes', fileIds],
+    staleTime: 0,
+  });
+
 export function useDeleteOwnedFile() {
   const qc = useQueryClient();
   return useMutation({
@@ -2897,7 +2913,7 @@ export function useCreateStandaloneNote() {
 
 /** The films a copied item links may land beside it as files (Epo
  * 2026-12-22). */
-function invalidateFilmCopies(qc: QueryClient, wsId?: string) {
+export function invalidateFilmCopies(qc: QueryClient, wsId?: string) {
   qc.invalidateQueries({ queryKey: qk.ownedFilesRoot });
   if (wsId) qc.invalidateQueries({ queryKey: qk.files(wsId) });
 }
@@ -2909,7 +2925,7 @@ export function useCloneMaterial(options?: MutationUiOptions) {
   return useMutation({
     meta: mutationMeta(options),
     mutationFn: ({ id, body }: { id: string; body: CloneMaterialReq }) =>
-      api.post<Material>(`/materials/${id}/clone`, body),
+      api.post<Copied<Material>>(`/materials/${id}/clone`, body),
     onSuccess: (material, { body }) => {
       trackItemCloned(
         material.kind === 'quiz' || material.kind === 'flashcards'
@@ -3053,9 +3069,10 @@ export function useCreateEmbeddedMaterial() {
       noteId,
       ...body
     }: CreateEmbeddedMaterialReq & { noteId: string }) =>
-      api.post<Material>(`/materials/${noteId}/embedded`, body),
-    onSuccess: () => {
+      api.post<Copied<Material>>(`/materials/${noteId}/embedded`, body),
+    onSuccess: (material, { sourceId }) => {
       invalidateOwnedMaterials(qc);
+      if (sourceId) invalidateFilmCopies(qc, material.workspaceId);
     },
   });
 }
@@ -3953,8 +3970,13 @@ export function useCopyQuizToGradedQuiz(workspaceId: string) {
       gradedQuiz: AssignmentFormReq;
       quizId: string;
     }) =>
-      api.post<Assignment>(`/quizzes/${quizId}/graded-copy`, { gradedQuiz }),
-    onSuccess: () => refreshAssignment(qc, workspaceId),
+      api.post<Copied<Assignment>>(`/quizzes/${quizId}/graded-copy`, {
+        gradedQuiz,
+      }),
+    onSuccess: () => {
+      invalidateFilmCopies(qc, workspaceId);
+      return refreshAssignment(qc, workspaceId);
+    },
   });
 }
 

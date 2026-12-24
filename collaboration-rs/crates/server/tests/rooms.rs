@@ -11862,6 +11862,10 @@ async fn asset_trashed(client: &tokio_postgres::Client, id: &str) -> bool {
         .get(0)
 }
 
+fn film_block(id: &str, file: &str) -> serde_json::Value {
+    serde_json::json!({ "type": "film", "id": id, "fileId": file, "children": [{ "text": "" }] })
+}
+
 fn image_block(id: &str, asset: &str) -> serde_json::Value {
     serde_json::json!({ "type": "img", "id": id, "assetId": asset, "children": [{ "text": "" }] })
 }
@@ -11971,9 +11975,11 @@ async fn an_image_the_agent_removes_is_trashed_and_its_undo_restores_it() {
 /// object and a new set under the note, charged to the note's payer). The
 /// note's own trashed image (a cut whose save trashed it, then the paste or
 /// an undo) keeps its id, comes out of the trash, and every editor hears
-/// `children-ready` naming it. Over the payer's quota the copy is refused:
-/// the block goes for both peers and only the writer hears
-/// `children-refused`.
+/// `children-ready` naming it. A pasted film becomes a file of the note's
+/// place (Epo 2026-12-23), which every editor hears of (`filesAdded`), and one
+/// that is gone is dropped, which only the writer hears (`children-left-out`).
+/// Over the payer's quota the copy is refused: the block goes for both peers
+/// and only the writer hears `children-refused`.
 #[tokio::test]
 async fn pasted_children_become_the_notes_own_for_both_peers() {
     let Some(env) = env() else { return };
@@ -12025,6 +12031,23 @@ async fn pasted_children_become_the_notes_own_for_both_peers() {
         )
         .await
         .expect("trash own");
+    let workspace = format!("ws_it_{suffix}");
+    client
+        .execute(
+            "INSERT INTO workspaces (id,user_id,name,privacy) VALUES ($1,$2,'IT','private')",
+            &[&workspace, &user],
+        )
+        .await
+        .expect("workspace");
+    let film = format!("f_it_film_{suffix}");
+    let gone = format!("f_it_gone_{suffix}");
+    client
+        .execute(
+            "INSERT INTO files (id,workspace_id,user_id,name,kind,size_bytes,status,blob_path) VALUES ($1,$2,$3,'wave.cmv','film',100,'ready','films/'||$1)",
+            &[&film, &workspace, &user],
+        )
+        .await
+        .expect("film");
     let charged_before = charged(&client, &user).await;
 
     let room = format!("material:{target}:schema:1");
@@ -12042,6 +12065,8 @@ async fn pasted_children_become_the_notes_own_for_both_peers() {
                 "type": "material_ref", "id": "set-pasted", "materialId": set,
                 "refKind": "flashcards", "children": [{ "text": "" }],
             }),
+            film_block("film-pasted", &film),
+            film_block("film-gone", &gone),
             image_block("img-own", &own),
         ],
     )
@@ -12058,6 +12083,9 @@ async fn pasted_children_become_the_notes_own_for_both_peers() {
             .is_some_and(|block| block["assetId"] != foreign.as_str())
             && c.block("set-pasted")
                 .is_some_and(|block| block["materialId"] != set.as_str())
+            && c.block("film-pasted")
+                .is_some_and(|block| block["fileId"] != film.as_str())
+            && c.block("film-gone").is_none()
     };
     assert!(a.settle(moved).await, "{:?}", a.block("img-pasted"));
     assert!(b.settle(moved).await, "{:?}", b.block("img-pasted"));
@@ -12071,9 +12099,22 @@ async fn pasted_children_become_the_notes_own_for_both_peers() {
         .to_owned();
     assert_eq!(a.block("img-pasted").unwrap()["assetId"], copy.as_str());
     assert_eq!(b.block("img-own").unwrap()["assetId"], own.as_str());
-    for peer in [&mut a, &mut b] {
-        let (ready, _) = peer.stateless("children-ready").await;
+    let film_copy = b.block("film-pasted").unwrap()["fileId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(
+        a.block("film-pasted").unwrap()["fileId"],
+        film_copy.as_str()
+    );
+    let (left, _) = a.stateless("children-left-out").await;
+    assert_eq!(left["droppedAssets"].as_array().map(Vec::len), Some(1));
+    assert_eq!(left["droppedAssets"][0]["assetId"], gone.as_str(), "{left}");
+    for (writer, peer) in [(true, &mut a), (false, &mut b)] {
+        let (ready, before) = peer.stateless("children-ready").await;
         assert_eq!(ready["assetIds"], serde_json::json!([own]), "{ready}");
+        assert_eq!(ready["filesAdded"], true, "{ready}");
+        assert!(writer || before.iter().all(|m| m["type"] != "children-left-out"));
     }
 
     // The copies: the note's own rows, the image on the source's object.
@@ -12098,6 +12139,16 @@ async fn pasted_children_become_the_notes_own_for_both_peers() {
     assert_eq!(row.get::<_, String>(0), target);
     assert_eq!(row.get::<_, String>(1), "flashcards");
     let set_bytes: i64 = row.get(2);
+    let row = client
+        .query_one(
+            "SELECT workspace_id IS NULL, user_id, blob_path FROM files WHERE id=$1",
+            &[&film_copy],
+        )
+        .await
+        .expect("film copy");
+    assert!(row.get::<_, bool>(0), "the note is in no workspace");
+    assert_eq!(row.get::<_, String>(1), user);
+    assert_eq!(row.get::<_, String>(2), format!("films/{film}"));
     let restored: bool = client
         .query_one(
             "SELECT trashed_at IS NULL FROM editor_assets WHERE id=$1",
@@ -12109,7 +12160,7 @@ async fn pasted_children_become_the_notes_own_for_both_peers() {
     assert!(restored, "the note's own image left the trash");
     assert_eq!(
         charged(&client, &user).await - charged_before,
-        100 + set_bytes
+        200 + set_bytes
     );
 
     // 50 bytes short of the payer's quota (under it, so the owner still

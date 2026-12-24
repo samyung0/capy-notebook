@@ -149,6 +149,30 @@ func TestBankCopiesTakeFilms(t *testing.T) {
 	if moved := bankFilmOf(t, f.s, ids[0]); len(moved) != 1 || len(bankFilmOf(t, f.s, q.ID)) != 0 || filmCopyUsed(t, f.s, f.user) != used {
 		t.Fatalf("the moved film = %+v", moved)
 	}
+
+	// With no storage left a move of the caller's own still goes through,
+	// adding nothing, and a copy does not (Epo 2026-12-23, G6). Another
+	// payer's questions add to the mover's account, so need the room.
+	leaveFree(t, f.s, f.user, 0)
+	back, _, err := f.s.CopyItemBankQuestions(ctx, f.user, mine, bank.ID, ids, true)
+	if err != nil {
+		t.Fatalf("a move with no storage left: %v", err)
+	}
+	var quota *QuotaExceededError
+	if _, _, err := f.s.CopyItemBankQuestions(ctx, f.user, bank.ID, mine, back, false); !errors.As(err, &quota) {
+		t.Fatalf("a copy with no storage left: %v", err)
+	}
+	if _, err := f.s.pool.Exec(ctx, `UPDATE files SET user_id=$2 WHERE bank_question_id=$1`, back[0], reader); err != nil {
+		t.Fatal(err)
+	}
+	leaveFree(t, f.s, f.user, 999)
+	if _, _, err := f.s.CopyItemBankQuestions(ctx, f.user, bank.ID, mine, back, true); !errors.As(err, &quota) || quota.RequestedBytes != 1000 {
+		t.Fatalf("a move of another payer's film with too little left: %+v, %v", quota, err)
+	}
+	leaveFree(t, f.s, f.user, 1000)
+	if _, _, err := f.s.CopyItemBankQuestions(ctx, f.user, bank.ID, mine, back, true); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // A quiz takes a bank question's film as its workspace's (Epo 2026-12-22, "Use
@@ -277,7 +301,7 @@ func TestBankCopiesLeaveOutOversizedFilms(t *testing.T) {
 	if _, err := f.s.pool.Exec(ctx, `UPDATE files SET size_bytes=$2 WHERE id=ANY($1)`, []string{big, own[0]}, fileCap+1); err != nil {
 		t.Fatal(err)
 	}
-	left := []DroppedAsset{{QuestionID: q.ID, AssetID: own[0], LimitBytes: fileCap}}
+	left := []DroppedAsset{{QuestionID: q.ID, AssetID: own[0], LimitBytes: fileCap, Name: "big.cmv"}}
 	mine := defaultBank(t, f.s, f.user)
 
 	dup, err := f.s.DuplicateItemBank(ctx, f.user, bank.ID, "")
@@ -298,6 +322,11 @@ func TestBankCopiesLeaveOutOversizedFilms(t *testing.T) {
 	}
 	if _, err := f.s.CreateItemBankQuestion(ctx, f.user, mine, bankQuestion(t, "q1", "Watch", filmBlock(big)), nil); !errors.As(err, &tooLarge) || tooLarge.Name != "big.cmv" {
 		t.Fatalf("save = %v", err)
+	}
+	// Add to bank is a copy (Epo 2026-12-23, "One rule everywhere").
+	added, err := f.s.AddToItemBank(ctx, f.user, mine, bankQuestion(t, "q1", "Watch", filmBlock(big)), nil)
+	if err != nil || !slices.Equal(added.Dropped, []DroppedAsset{{QuestionID: added.ID, AssetID: big, LimitBytes: fileCap, Name: "big.cmv"}}) {
+		t.Fatalf("add = %+v, err %v", added.Dropped, err)
 	}
 	if _, err := f.s.UpdateItemBankQuestion(ctx, f.user, bank.ID, q.ID, bankQuestion(t, q.ID, "Still", filmBlock(own[0])), nil); err != nil {
 		t.Fatalf("an edit keeping it = %v", err)
@@ -350,8 +379,8 @@ func TestBankCopiesLeaveOutEmptiedQuestions(t *testing.T) {
 			got[d.QuestionID] = d
 		}
 		l, g := got[large.ID], got[gone.ID]
-		if len(dropped) != 2 || l.AssetID != largeFilm || l.LimitBytes != fileCap || l.Question == nil || *l.Question != "Large wave" ||
-			g.AssetID != goneFilm || g.LimitBytes != 0 || g.Question == nil || *g.Question != "Gone" {
+		if len(dropped) != 2 || l.AssetID != largeFilm || l.LimitBytes != fileCap || l.Number != 2 ||
+			g.AssetID != goneFilm || g.LimitBytes != 0 || g.Number != 1 {
 			t.Fatalf("%s left out %+v", what, dropped)
 		}
 	}
@@ -528,7 +557,7 @@ func TestBankCopiesKeepOrderAroundLeftOutQuestions(t *testing.T) {
 		t.Helper()
 		large := map[string]bool{}
 		for _, d := range dropped {
-			if d.Question == nil || *d.Question != "" {
+			if d.Number == 0 {
 				t.Fatalf("%s left out %+v", what, d)
 			}
 			large[d.QuestionID] = d.LimitBytes > 0
@@ -573,6 +602,21 @@ func TestBankCopiesKeepOrderAroundLeftOutQuestions(t *testing.T) {
 		t.Fatalf("quiz = %s", made.Content)
 	}
 	reasons("the quiz", copied.Dropped)
+	// New graded quiz's Next is told the same with nothing written, and its
+	// Create refuses, naming only the questions, should one stop fitting in
+	// between (Epo 2026-12-23, "On Continue").
+	checked, err := f.s.CheckBankQuiz(ctx, f.user, bank.ID, f.ws.ID, order)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reasons("the check", checked)
+	graded := BankQuiz{ActorID: f.user, BankID: bank.ID, WorkspaceID: f.ws.ID, WorkspaceName: f.ws.Name, QuestionIDs: order, Title: "Test",
+		GradedQuiz: &AssignmentForm{Kind: AssignmentMarked, Title: "Test", Draft: true}}
+	var emptied *EmptiedQuestionsError
+	if _, _, err := f.s.CreateQuizFromBank(ctx, graded); !errors.As(err, &emptied) {
+		t.Fatalf("a graded quiz short of questions: err %v", err)
+	}
+	reasons("the graded quiz", emptied.Dropped)
 	var pictures int
 	if err := f.s.pool.QueryRow(ctx, `SELECT count(*) FROM editor_assets WHERE material_id=$1`, made.ID).Scan(&pictures); err != nil ||
 		pictures != 0 || len(filmCopyRows(t, f.s, "workspace_id=$1", f.ws.ID)) != 0 {
@@ -763,7 +807,7 @@ func TestHiddenFilmsPlayThroughTheirQuiz(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return len(page.Items) > 0
+		return slices.ContainsFunc(page.Items, func(i Item) bool { return i.File != nil && i.File.ID == film })
 	}
 	hide := func(hidden bool) {
 		t.Helper()
@@ -789,6 +833,28 @@ func TestHiddenFilmsPlayThroughTheirQuiz(t *testing.T) {
 	}
 	hide(true)
 	reads(f.viewer, false)
+
+	// A note or set that shows it plays it as a quiz does (Epo 2026-12-23,
+	// "Plays in the note").
+	set, err := materialdoc.FlashcardsDocument([]materialdoc.Card{{ID: "c", Front: "Wave", Film: &materialdoc.CardFilm{FileID: film}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for kind, content := range map[MaterialKind]string{"note": filmCopyNote(t, film), "flashcards": set} {
+		mt, err := f.s.CreateMaterial(ctx, Material{CreatedBy: f.user, WorkspaceID: f.ws.ID, WorkspaceName: f.ws.Name,
+			Kind: kind, Title: string(kind), Content: content})
+		if err != nil {
+			t.Fatal(err)
+		}
+		reads(f.viewer, true)
+		if inFiles() {
+			t.Fatalf("a %s lists the exam's film in Files", kind)
+		}
+		if _, err := f.s.pool.Exec(ctx, `UPDATE materials SET hidden=true WHERE id=$1`, mt.ID); err != nil {
+			t.Fatal(err)
+		}
+		reads(f.viewer, false)
+	}
 
 	// A graded quiz's: once they start, never before.
 	form := f.form(t, now.Add(time.Hour))
@@ -826,9 +892,9 @@ func TestHiddenFilmsPlayThroughTheirQuiz(t *testing.T) {
 	reads(f.other, false)
 }
 
-// A viewer's workspace clone takes a hidden film with the quiz they play it
-// in, and no other hidden film.
-func TestWorkspaceCloneTakesQuizFilms(t *testing.T) {
+// A viewer's workspace clone takes a hidden film with the quiz or note they
+// play it in, and no other hidden film.
+func TestWorkspaceCloneTakesShownFilms(t *testing.T) {
 	f := newStudyFixture(t, "clone-quiz-films")
 	ctx := context.Background()
 	reader := newBlobTestUser(t, f.s, "clone-quiz-films-reader")
@@ -844,11 +910,17 @@ func TestWorkspaceCloneTakesQuizFilms(t *testing.T) {
 		WorkspaceName: f.ws.Name, QuestionIDs: []string{q.ID}, Title: "Shown"}); err != nil {
 		t.Fatal(err)
 	}
+	noted := filmCopyFilm(t, f.s, f.ws.ID, f.user, "noted.cmv", 100, true)
+	if _, err := f.s.CreateMaterial(ctx, Material{CreatedBy: f.user, WorkspaceID: f.ws.ID, WorkspaceName: f.ws.Name,
+		Kind: "note", Title: "Waves", Content: filmCopyNote(t, noted)}); err != nil {
+		t.Fatal(err)
+	}
 	clone, err := f.s.CloneWorkspace(ctx, reader, f.ws.ID, WorkspaceCreate{Name: "Clone"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if films := filmCopyRows(t, f.s, "workspace_id=$1", clone.ID); len(films) != 1 || films[0].name != "wave.cmv" {
+	if films := filmCopyRows(t, f.s, "workspace_id=$1", clone.ID); len(films) != 2 ||
+		slices.ContainsFunc(films, func(r filmCopyRow) bool { return r.name == "answer.cmv" }) {
 		t.Fatalf("the clone's films = %+v", films)
 	}
 }

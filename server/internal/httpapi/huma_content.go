@@ -95,6 +95,8 @@ func (a *api) registerContent(api huma.API) {
 	reg(api, http.MethodGet, "/api/files/{id}/films/{linkId}", "getSlideFilm", tag, "Resolve a deck's slide film link to the film it plays", http.StatusOK, a.getSlideFilm)
 	reg(api, http.MethodPatch, "/api/files/{id}", "updateFile", tag, "Update a file", http.StatusOK, a.updateFile)
 	reg(api, http.MethodDelete, "/api/files/{id}", "deleteFile", tag, "Move a file to the trash", http.StatusNoContent, a.deleteFile)
+	reg(api, http.MethodPost, "/api/files/graded-quizzes", "listFilmGradedQuizzes", tag,
+		"The published graded quizzes that show the caller's or their workspace's films, to warn before trashing or moving them", http.StatusOK, a.listFilmGradedQuizzes)
 	reg(api, http.MethodPost, "/api/files/move", "moveFiles", tag, "Move files into a workspace", http.StatusOK, a.moveFiles)
 }
 
@@ -451,6 +453,31 @@ func (a *api) updateFile(ctx context.Context, in *updateFileInput) (*fileOutput,
 
 type moveFilesInput struct {
 	Body apimodel.MoveFilesReq
+}
+
+type filmGradedQuizzesInput struct {
+	Body struct {
+		FileIDs []string `json:"fileIds" nullable:"false" minItems:"1" maxItems:"500"`
+	}
+}
+
+type filmGradedQuizzesOutput struct {
+	Body struct {
+		Titles []string `json:"titles" nullable:"false" doc:"Each quiz's title, in the order posted; empty for one of a workspace the caller does not edit"`
+	}
+}
+
+func (a *api) listFilmGradedQuizzes(ctx context.Context, in *filmGradedQuizzesInput) (*filmGradedQuizzesOutput, error) {
+	quizzes, err := a.s.GradedQuizzesShowing(ctx, userID(ctx), in.Body.FileIDs)
+	if err != nil {
+		return nil, hErr(err)
+	}
+	out := &filmGradedQuizzesOutput{}
+	out.Body.Titles = make([]string, len(quizzes))
+	for i, quiz := range quizzes {
+		out.Body.Titles[i] = quiz.Title
+	}
+	return out, nil
 }
 
 type filesOutputBody struct {

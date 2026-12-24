@@ -17,7 +17,7 @@ import type { IconName } from '@/components/ui/Icon';
 import { PLAN_LIMITS } from '@/features/billing/planLimits';
 import { m } from '@/i18n';
 import { CopyError } from './copyError';
-import { leftOutText } from './leftOut';
+import { questionsLeftOut } from './leftOut';
 
 export type ErrorKind =
   | 'offline'
@@ -136,12 +136,14 @@ function questionsEmptiedCopy({
   code,
 }: ApiError): ErrorDescription | null {
   if (code !== 'bank_questions_emptied') return null;
-  const description = leftOutText(
+  const leftOut = questionsLeftOut(
     (body?.droppedAssets ?? []) as DroppedAsset[]
   );
-  return description
+  return leftOut
     ? {
-        description: m.error_questions_not_copied_body({ reason: description }),
+        description: m.error_questions_not_copied_body({
+          reason: leftOut.reasons.join(' '),
+        }),
         title: m.error_questions_not_copied_title(),
       }
     : null;

@@ -317,8 +317,9 @@ own sizes. Every save reads each named picture's row, never its file, and
 refuses the question naming the first that is not an image of its own, is
 over 1 MiB or another type (`checkCanvasPicturesTx`, `ErrCanvasPicture`, 422,
 in `boardcatalog` `drawn.go`'s words):
-a quiz's content save and its live room's projection (the quiz's images) and
-a bank question's write (its images after adoption). A save never fails on a
+a quiz's content save and its live room's projection (the quiz's images),
+a new quiz (Epo 2026-12-23: it owns none yet, so any picture there is another
+item's) and a bank question's write (its images after adoption). A save never fails on a
 reference it cannot resolve (Epo 2026-12-10, "dont fail the save simply
 becuase the asset cannot be resolved"): a picture whose asset is gone
 (deleted, purged, out of the bucket) is kept as named, in Go, the retrieval
@@ -602,8 +603,9 @@ answer, and `GET /api/drawings/{id}` answers them beside the drawing's own,
 read from the attempt's question (`DrawingQuestionPictures`: an assignment's
 frozen questions, a practice attempt's copy), for every reader of the
 drawing. A student's own pictures follow the same rule, the board's 16 placements
-and 10 MiB including the question's pictures (every row counted, whatever its
-status, as the draw counts it). Every grading path holds an answer to them
+and 10 MiB including the question's pictures (every row of the quiz's own counted,
+whatever its status, as the draw counts it; another item's takes a placement and
+no bytes, Epo 2026-12-23). Every grading path holds an answer to them
 (`checkPlanPictures`: a quiz check, Study, bank practice and an anonymous
 check), and the refusal is the drawing's own wording ("this drawing holds too
 many pictures", "pictures on a drawing can total at most 10 MiB",
@@ -1911,7 +1913,7 @@ https://claude.ai/artifact/N3S2cW94gVQ21xvLWqEAJS):
   question for editors, grid or list (`capy.bankQuestions.view`). The grid's
   cards draw the prompt without the key on a 400px page scaled to the
   card, as a note's preview, once near the screen (`QuestionPreview` in
-  `BankQuestionItems.tsx`), titled by the answer type's icon and its first
+  `BankQuestionItems.tsx`), titled by its number and its first
   words, then tags · marks (marks alone on phones). The list (no Type column)
   draws the prompt up to 240px, once its row comes near the screen,
   with a fade and Show all, then Marks,
@@ -1968,7 +1970,8 @@ whose Settings sends the graded quiz's settings with the picks, Epo
 me with their counts (a column of vertical `Tabs` in a dialog wider than 48rem,
 a grouped select above the questions in a narrower one, container queries
 `@3xl`), Search, Filter by tag, Select all N (loads every page of the filter
-first) and the bank's questions as its page's grid cards, a click picking or
+first) and the bank's questions as its page's grid cards, each with its number
+at the top left, a click picking or
 unpicking one. Picks belong to the bank shown: switching banks starts them
 over; they keep the order picked across searches. The footer counts "N
 questions · M marks", or says why the picks exceed a quiz's bounds
@@ -1976,7 +1979,7 @@ questions · M marks", or says why the picks exceed a quiz's bounds
 /api/item-banks/{bankId}/quizzes` (`workspaceId`, `questionIds` in order, at
 most 150, `title`, `gradedQuiz` from a graded quiz's dialog, which makes it
 hidden and waiting for the graded quiz, study-progress.md The owned quiz;
-`topicId`, a topic of that workspace, files it there, else 422): the
+before that, New graded quiz's Next checks the picks, below; `topicId`, a topic of that workspace, files it there, else 422): the
 caller must edit the workspace and read the bank (else 404).
 `CreateQuizFromBank` copies each question with fresh question and part ids
 (one question may sit in a bank twice), checks `QuizBounds` (422), and makes
@@ -1987,8 +1990,24 @@ sharing the stored object, charged to the caller after the storage gate
 was purged, or they deleted it from their Files page, where a bank question's
 images are listed) is dropped as a re-save drops it (Epo 2026-11-14). A
 question left with an empty part is left out whole, and only a copy with no
-question left, or an image over the caller's plan cap, fails (422; Epo
-2026-12-23). So a bank edit never reaches a quiz.
+question left fails (422; Epo 2026-12-23). So a bank edit never reaches a quiz.
+
+**New graded quiz checks its picks on Next** (Epo 2026-12-23, "On Continue").
+`POST /api/item-banks/{bankId}/quizzes/check` (`workspaceId`, `questionIds`;
+operation `checkBankQuiz`, `useCheckBankQuiz`) plans the same copy and answers
+the questions it would leave out as `droppedAssets`, writing nothing. With any,
+a dialog names them by number, "Questions 2 and 4 can't be copied", with a line
+per reason (`questionsLeftOut`), and offers Cancel or Continue without them,
+which drops them from the picks. Making the graded quiz then refuses rather
+than leave one out (`bank_questions_emptied`), naming any that stopped fitting
+in between.
+
+**Every bank question has a number** (Epo 2026-12-23, "first in list to get
+number 1"): its place in the bank newest first, read with it
+(`bankNumbersSQL`, `number`) and never stored, so it stays the same under
+search, tags and the Oldest sort, and adding or deleting a question renumbers
+the older ones. It shows at the top left of the question in the picker and the
+bank's list, and beside the title of the bank's grid cards.
 
 The quiz editor's add bar (`QuestionPane`: beside the open card, at the bottom
 on narrow panes, spread across a phone, and the empty quiz's bar) has **From
@@ -2025,15 +2044,17 @@ refusal on.
 **Dropped images and films are named** (Epo 2026-11-18, no silent deletes). The bank
 question writes (`POST`/`PUT …/questions`), `…/questions/copy`,
 `…/duplicate`, `…/quizzes` and `/api/quizzes/{id}/bank-questions` answer
-`droppedAssets`, `[{questionId, assetId, limitBytes?, question?}]`, a film's `assetId` its file id: the
+`droppedAssets`, `[{questionId, assetId, limitBytes?, name?, number?}]`, a film's `assetId` its file id: the
 images and films a write could not adopt
 (`writeBankQuestionTx`) or a copy left out (`quizCopies`,
 `copyBankQuestionsTx`), each with the question written or copied. `limitBytes`
-marks a film a copy left out as over the caller's per-file cap, and `question`
-(its first text) a question left out whole because a part held nothing else;
-the app's copies, duplicates and quizzes say both in a toast (Epo 2026-12-23),
-and nothing for the rest, whose question already shows them as gone. MCP passes
-them all on as `images_dropped` (`limit_bytes`, `question_left_out`).
+and `name` mark a film, picture or clip a copy left out as over the caller's
+plan cap for one, and `number` a question left out whole because a part held
+nothing else, by the number its card shows. A quiz's graded copy, a note's,
+quiz's or set's clone and Insert answer them too ([films](films.md#copies-and-pastes)).
+The app says them in a toast (`leftOutText`; Epo 2026-12-23), and nothing for
+the rest, whose question already shows them as gone. MCP passes
+them all on as `images_dropped` (`limit_bytes`, `name`, `question_left_out`).
 
 Images and drawn samples are editor assets. A write keeps the question's own
 (`editor_assets.bank_question_id`), copies any other asset the caller may read

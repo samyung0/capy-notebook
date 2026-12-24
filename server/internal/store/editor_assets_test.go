@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -437,10 +438,12 @@ func TestAdoptEditorAssets(t *testing.T) {
 
 	roomy := planlimits.Limits{ImageBytes: 2 << 20, SourceFileBytes: 10 << 20}
 	usedBefore := f.used(ownerID)
-	adopted, refused, err := s.AdoptEditorAssets(ctx, ownerID, workspace.ID, target.ID,
+	adopted, out, err := s.AdoptEditorAssets(ctx, ownerID, workspace.ID, target.ID,
 		[]string{own.ID, readable.ID, pending.ID, deleted.ID, foreign.ID, "asset_unknown"}, roomy)
-	if err != nil || refused {
-		t.Fatal(err, refused)
+	// What can't be copied is told of, not only left out (Epo 2026-12-23).
+	if err != nil || out.Refused != nil || !slices.Equal(out.Dropped, []DroppedAsset{
+		{AssetID: pending.ID}, {AssetID: deleted.ID}, {AssetID: foreign.ID}, {AssetID: "asset_unknown"}}) {
+		t.Fatal(err, out)
 	}
 	if len(adopted) != 2 || adopted[own.ID] != own.ID || adopted[readable.ID] == "" || adopted[readable.ID] == readable.ID {
 		t.Fatalf("adopted = %v, want the own asset unchanged and one copy", adopted)
@@ -474,8 +477,9 @@ func TestAdoptEditorAssets(t *testing.T) {
 
 	// The payer's plan cap for the purpose leaves out a larger asset: the
 	// image cap for an image, the per-file cap for audio.
-	if adopted, _, err := s.AdoptEditorAssets(ctx, ownerID, workspace.ID, target.ID, []string{readable.ID},
-		planlimits.Limits{ImageBytes: 50, SourceFileBytes: 10 << 20}); err != nil || adopted[readable.ID] != "" {
+	if adopted, out, err := s.AdoptEditorAssets(ctx, ownerID, workspace.ID, target.ID, []string{readable.ID},
+		planlimits.Limits{ImageBytes: 50, SourceFileBytes: 10 << 20}); err != nil || adopted[readable.ID] != "" ||
+		!slices.Equal(out.Dropped, []DroppedAsset{{AssetID: readable.ID, LimitBytes: 50, Name: readable.Name}}) {
 		t.Fatalf("adopt over the image cap = %v, %v; want it left out", adopted, err)
 	}
 	if _, err := s.pool.Exec(ctx, `UPDATE editor_assets SET purpose='audio' WHERE id=$1`, readable.ID); err != nil {
@@ -499,9 +503,9 @@ func TestAdoptEditorAssets(t *testing.T) {
 	}
 	// Over the quota no copy is made and the call says so; the own asset
 	// still answers.
-	if adopted, refused, err := s.AdoptEditorAssets(ctx, ownerID, workspace.ID, target.ID, []string{own.ID, readable.ID}, roomy); err != nil || !refused ||
+	if adopted, out, err := s.AdoptEditorAssets(ctx, ownerID, workspace.ID, target.ID, []string{own.ID, readable.ID}, roomy); err != nil || out.Refused == nil ||
 		adopted[readable.ID] != "" || adopted[own.ID] != own.ID {
-		t.Fatalf("adopt over quota = %v refused %v, %v", adopted, refused, err)
+		t.Fatalf("adopt over quota = %v refused %v, %v", adopted, out.Refused, err)
 	}
 }
 

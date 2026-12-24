@@ -73,8 +73,10 @@ func (e *DrawingPicturesError) Error() string { return e.Reason }
 
 // Include the question's referenced files in the board budget without
 // charging them to the learner. An answer's own file wins under the same
-// source id, just as it does on read. Missing rows still take a slot.
-func checkDrawingPictures(ctx context.Context, q rowsQueryer, qs []map[string]any, partID string, own map[string]int64) error {
+// source id, just as it does on read. Missing rows still take a slot, as does
+// a picture that is not the quiz's (shows, the read's rule:
+// DrawingQuestionPictures), whose size stays unsaid.
+func checkDrawingPictures(ctx context.Context, q rowsQueryer, qs []map[string]any, partID string, own map[string]int64, shows func(EditorAsset) bool) error {
 	if len(own) == 0 {
 		return nil
 	}
@@ -96,10 +98,12 @@ func checkDrawingPictures(ctx context.Context, q rowsQueryer, qs []map[string]an
 	for _, size := range own {
 		total += size
 	}
-	// Every row counts, whatever its status, as the draw counts it
+	// Every row of the quiz counts, whatever its status, as the draw counts it
 	// (boardpictures.Files).
 	for _, id := range ids {
-		total += rows[id].SizeBytes
+		if row, ok := rows[id]; ok && shows(row) {
+			total += row.SizeBytes
+		}
 	}
 	if total > boardcatalog.PicturesBytesMax {
 		return &DrawingPicturesError{Reason: boardcatalog.PicturesTooLarge()}
@@ -111,17 +115,22 @@ func checkDrawingPictures(ctx context.Context, q rowsQueryer, qs []map[string]an
 // routes word it.
 const TooManyDrawingPictures = "this drawing holds too many pictures"
 
-// CheckDrawingPictures checks a practice answer before grading or uploading it.
-func (s *Store) CheckDrawingPictures(ctx context.Context, qs []map[string]any, partID string, own map[string]int64) error {
-	return checkDrawingPictures(ctx, s.pool, qs, partID, own)
+// CheckDrawingPictures checks a practice answer to quiz quizID ("" for a
+// question of no quiz) before grading or uploading it.
+func (s *Store) CheckDrawingPictures(ctx context.Context, quizID string, qs []map[string]any, partID string, own map[string]int64) error {
+	return checkDrawingPictures(ctx, s.pool, qs, partID, own, func(asset EditorAsset) bool {
+		return quizID != "" && asset.MaterialID == quizID
+	})
 }
 
-func checkDrawingPart(ctx context.Context, tx pgx.Tx, raw []byte, partID string, own map[string]int64) error {
+func checkDrawingPart(ctx context.Context, tx pgx.Tx, d drawingAttempt, partID string, own map[string]int64) error {
 	var qs []map[string]any
-	if json.Unmarshal(raw, &qs) == nil {
+	if json.Unmarshal(d.frozen, &qs) == nil {
 		for _, q := range qs {
 			if owner, ok := questions.DrawingParts(q)[partID]; ok && owner == partID {
-				return checkDrawingPictures(ctx, tx, qs, partID, own)
+				return checkDrawingPictures(ctx, tx, qs, partID, own, func(asset EditorAsset) bool {
+					return asset.AssignmentID == d.assignmentID || d.quizID != "" && asset.MaterialID == d.quizID
+				})
 			}
 		}
 	}
@@ -139,6 +148,8 @@ func waitsOnAI(p map[string]any) bool {
 // drawingAttempt is a member's running assignment attempt as a drawing reads it.
 type drawingAttempt struct {
 	frozen []byte
+	// assignmentID and quizID hold its questions' pictures.
+	assignmentID, quizID string
 }
 
 // inDrawingAttempt runs fn on the caller's own running attempt in a class they
@@ -157,10 +168,11 @@ func (s *Store) inDrawingAttempt(ctx context.Context, userID, attemptID string, 
 	}
 	var r attemptRow
 	var d drawingAttempt
-	err = tx.QueryRow(ctx, `SELECT a.workspace_id, t.submitted_at, t.deadline_at, a.closed_at, a.no_late, a.due_at, a.questions
+	err = tx.QueryRow(ctx, `SELECT a.workspace_id, t.submitted_at, t.deadline_at, a.closed_at, a.no_late, a.due_at, a.questions, a.id,
+			COALESCE((SELECT m.id FROM materials m WHERE m.assignment_id=a.id), '')
 		FROM attempts t JOIN assignments a ON a.id=t.assignment_id
 		WHERE t.id=$1 AND t.user_id=$2 FOR UPDATE OF t`, attemptID, userID).
-		Scan(&r.wsID, &r.submitted, &r.deadline, &r.closedAt, &r.noLate, &r.dueAt, &d.frozen)
+		Scan(&r.wsID, &r.submitted, &r.deadline, &r.closedAt, &r.noLate, &r.dueAt, &d.frozen, &d.assignmentID, &d.quizID)
 	if isNoRows(err) {
 		return ErrNotFound
 	}
@@ -196,7 +208,7 @@ func (s *Store) inDrawingAttempt(ctx context.Context, userID, attemptID string, 
 // all of it again.
 func (s *Store) CheckAssignmentDrawing(ctx context.Context, userID, attemptID, partID string, own map[string]int64, now time.Time) error {
 	return s.inDrawingAttempt(ctx, userID, attemptID, now, false, func(tx pgx.Tx, d drawingAttempt) error {
-		if err := checkDrawingPart(ctx, tx, d.frozen, partID, own); err != nil {
+		if err := checkDrawingPart(ctx, tx, d, partID, own); err != nil {
 			return err
 		}
 		return s.admitAccountTx(ctx, tx, userID)
@@ -219,7 +231,7 @@ func (s *Store) SaveAssignmentDrawing(ctx context.Context, userID, attemptID, pa
 		for _, pic := range pictures {
 			own[pic.SourceID] = pic.Object.Bytes
 		}
-		if err := checkDrawingPart(ctx, tx, d.frozen, partID, own); err != nil {
+		if err := checkDrawingPart(ctx, tx, d, partID, own); err != nil {
 			return err
 		}
 		var err error

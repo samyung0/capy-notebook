@@ -1391,7 +1391,7 @@ func TestCopyQuizToGradedQuiz(t *testing.T) {
 		t.Helper()
 		form := gradedForm(now.Add(time.Hour))
 		form.Title = title
-		made, err := f.s.CopyQuizToGradedQuiz(ctx, QuizCopy{ActorID: f.editor, WorkspaceID: f.ws.ID, WorkspaceName: f.ws.Name,
+		made, _, err := f.s.CopyQuizToGradedQuiz(ctx, QuizCopy{ActorID: f.editor, WorkspaceID: f.ws.ID, WorkspaceName: f.ws.Name,
 			SourceID: source, Questions: questions, Title: title, Form: *form}, now)
 		if err != nil {
 			t.Fatal(err)
@@ -2730,7 +2730,7 @@ func TestAssignmentSaysItsQuizChanged(t *testing.T) {
 	}
 	// A graded quiz made with its quiz in one transaction: the quiz takes the
 	// database's clock, later than the handler's now.
-	copied, err := f.s.CopyQuizToGradedQuiz(ctx, QuizCopy{ActorID: f.user, WorkspaceID: f.ws.ID, WorkspaceName: f.ws.Name,
+	copied, _, err := f.s.CopyQuizToGradedQuiz(ctx, QuizCopy{ActorID: f.user, WorkspaceID: f.ws.ID, WorkspaceName: f.ws.Name,
 		SourceID: f.quiz.ID, Questions: frozenFixture(t), Title: "Copy", Form: *gradedForm(now.Add(time.Hour))}, now.Add(-time.Minute))
 	if err != nil {
 		t.Fatal(err)
@@ -2931,4 +2931,46 @@ func rowsOn(rows []AssignmentAnswerRow, questionID string) []AssignmentAnswerRow
 		}
 	}
 	return out
+}
+
+// TestGradedQuizzesShowing: a film's published graded quizzes are named to
+// whoever may trash it before they do (Epo 2026-12-23, "Warn before
+// deleting"): by title to the class's staff, without one to a payer who does
+// not edit there, and not at all to a member or while the quiz is a draft.
+func TestGradedQuizzesShowing(t *testing.T) {
+	f := newAssignmentFixture(t, "graded-film")
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	film := filmCopyFilm(t, f.s, f.ws.ID, f.other, "wave.cmv", 100, false)
+	unused := filmCopyFilm(t, f.s, f.ws.ID, f.user, "unused.cmv", 100, false)
+	qs := frozenFixture(t)
+	qs[0]["stem"] = []any{filmBlock(film)}
+	form := f.form(t, now.Add(time.Hour))
+	form.Draft, form.Questions = true, nil
+	draft, err := f.s.makeAssignment(ctx, f.user, f.ws.ID, form, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shows := func(who, user string, want ...string) {
+		t.Helper()
+		quizzes, err := f.s.GradedQuizzesShowing(ctx, user, []string{unused, film})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var titles []string
+		for _, quiz := range quizzes {
+			titles = append(titles, quiz.Title)
+		}
+		if !slices.Equal(titles, want) {
+			t.Fatalf("%s is told %q, want %q", who, titles, want)
+		}
+	}
+	shows("a draft's owner", f.user)
+	if _, err := f.s.PublishAssignment(ctx, f.user, draft.ID, f.snapshot(qs), now.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	shows("the owner", f.user, draft.Title)
+	shows("an editor", f.editor, draft.Title)
+	shows("the film's payer", f.other, "")
+	shows("a member", f.viewer)
 }

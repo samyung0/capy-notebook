@@ -1,7 +1,5 @@
-import type { DroppedAsset, ItemBank } from '@/api/types';
-import { userToast } from '@/components/ui/userToast';
+import type { ItemBank } from '@/api/types';
 import { m } from '@/i18n';
-import { leftOutText } from '@/lib/leftOut';
 
 /** A bank's name. A default bank has none: the caller's own reads My bank,
  * anyone else's "{owner}’s bank", as does one listed with no role (Explore). */
@@ -26,12 +24,6 @@ export const questionCount = (count: number) =>
 /** "1 mark" or "{n} marks". */
 export const markCount = (count: number) =>
   count === 1 ? m.question_ui_one_mark() : m.question_ui_marks({ count });
-
-/** Says what a copy left out, when it did (leftOutText). */
-export function toastLeftOut(dropped: DroppedAsset[]) {
-  const title = leftOutText(dropped);
-  if (title) userToast({ title });
-}
 
 /** The banks the caller may add questions to, theirs first, then those
  * shared with them to edit; `except` leaves one out (the bank they are in). */

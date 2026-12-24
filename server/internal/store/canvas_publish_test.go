@@ -131,7 +131,7 @@ func TestCopiesFailWhenALostPictureIsNotRedrawn(t *testing.T) {
 	const want = "the picture of question 1's canvas is lost and could not be drawn again: the drawing failed; nothing was made"
 	drawn := bankQuestion(t, "q1", "Draw it", map[string]any{"type": "canvas", "board": "asset_board", "image": "asset_image"})
 
-	_, err := f.s.CopyQuizToGradedQuiz(ctx, QuizCopy{ActorID: f.user, WorkspaceID: f.ws.ID, WorkspaceName: f.ws.Name,
+	_, _, err := f.s.CopyQuizToGradedQuiz(ctx, QuizCopy{ActorID: f.user, WorkspaceID: f.ws.ID, WorkspaceName: f.ws.Name,
 		SourceID: f.quiz.ID, Questions: []map[string]any{drawn}, Title: "Copied", Form: *gradedForm(now.Add(time.Hour))}, now)
 	if err == nil || err.Error() != want {
 		t.Fatalf("graded copy: %v", err)
