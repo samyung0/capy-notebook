@@ -148,9 +148,12 @@ quiz Undo fix 779c114fa, canvas-enrich to 2b1fc744f. On the PC's opening train: 
 
 ## Next, in order (Epo, 2026-11-06)
 
-### Next: one copy rule everywhere (`claude/linked-assets-round`, in review)
+### On hold: one copy rule everywhere (`claude/linked-assets-round`)
 
-Epo 2026-12-23: "Warn before deleting", "One rule everywhere (Recommended)", "On Continue (Recommended)", picker version A, "show numbers for every card". Built in land-main on 82b7cd18d, not committed or pushed; decisions in human/, review in coordinator-scripts/reviews/2026-12-23-one-copy-rule-review.md. Lands only on Epo's word.
+Epo 2026-12-23: "Warn before deleting", "One rule everywhere (Recommended)", "On Continue (Recommended)", picker version A, "show numbers for every card". Committed locally at b97d270c0 on 82b7cd18d, not pushed; decisions in human/, all suites green, reviews in coordinator-scripts/reviews/2026-12-23-one-copy-rule-review.md and 2026-12-23-one-copy-rule-second-review.md.
+On hold (Epo 2026-12-24, "Hold it") until the session "Rules for linked assets across items and workspaces" (branch from b97d270c0) has Epo's rules for linking assets across items and workspaces. Lands only on Epo's word.
+- Open from the second review: Your files moves a film a published graded quiz shows without a warning (SR-M1, medium); Back while Next checks (SR-L1); a picture that stops Add to bank or a bank move is not named (SR-L2); a paste saved before adoption keeps its old link (SR-L3); outdated API and MCP texts (SR-L4); one comment and one label (SR-L5).
+- Rebase onto main and review again before it lands.
 - Every copy and paste uses the film or picture already there, else copies it, else leaves it out and names it.
 - Deleting or moving a film a published graded quiz shows asks first.
 - New graded quiz checks bank picks on Next; every bank question shows its number.
