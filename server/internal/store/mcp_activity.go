@@ -194,7 +194,7 @@ type MCPCallFilter struct {
 func mcpItemNameSQL(reader string) string {
 	return `CASE a.item_kind
 		WHEN 'file' THEN (SELECT f.name FROM files f LEFT JOIN scope s ON s.id=f.workspace_id
-			WHERE f.id=a.item_id AND f.submission_position IS NULL
+			WHERE f.id=a.item_id AND f.submission_position IS NULL AND f.bank_question_id IS NULL
 				AND CASE WHEN f.workspace_id IS NULL THEN f.user_id=` + reader + `
 					ELSE s.id IS NOT NULL AND (NOT f.hidden OR s.can_edit) END)
 		WHEN 'material' THEN mat.title

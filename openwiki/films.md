@@ -80,9 +80,7 @@ sample and student boards still take no film. Details:
 
 ### Quiz playback and agent authoring
 
-Quiz stems, groups and part blocks accept `{"type":"film","fileId":"…"}`. The editor's Insert menu opens the same picker as a flashcard. Readers open the film from its still. A saved thumbnail also replaces an embedded player on load or playback failure. Missing or inaccessible files keep the unavailable notice. Standalone shared quizzes resolve the film through `GET /api/public/quizzes/{token}/films/{fileId}`, and embedded quizzes through their parent note. Workspace and single clones remap film IDs ([single clones](#single-clones)). Solutions, banks, drawing boards and student answers have no film slot. An item bank refuses a question holding a film with "Bank questions can't hold a film" (Epo 2026-12-21): Go's bank question check (`questions.Policy{ItemBank}`, the route and MCP `save_bank`), and the bank's question dialog (`film-place` under the `itemBank` policy; its Insert menu offers no Film). The quiz's Add to bank stays offered and refuses such a question with the same words, never dropping the film.
-
-Known limit: a bank add refuses a film rather than copying it. Bank films (a file row on the same stored object owned by the bank question) follow single clones as their own change (Epo 2026-12-22, round two).
+Quiz stems, groups and part blocks accept `{"type":"film","fileId":"…"}`. The editor's Insert menu opens the same picker as a flashcard. Readers open the film from its still. A saved thumbnail also replaces an embedded player on load or playback failure. Missing or inaccessible files keep the unavailable notice. Standalone shared quizzes resolve the film through `GET /api/public/quizzes/{token}/films/{fileId}`, and embedded quizzes through their parent note. Workspace and single clones remap film IDs ([single clones](#single-clones)). Item bank questions hold films too ([question banks](#question-banks)). Solutions, the shared exam bank, drawing boards and student answers have no film slot.
 
 MCP's `get_guide` topic `films` links to the [open-source exporter](https://github.com/samyung0/cmv-manim/tree/main/manimgx) and covers export, validation, preview and uploading. Prefer Manim over graphs and charts for richer visuals. Use a note's `film` fence, `film` or `backFilm` on a card, a workspace canvas material card or a quiz block. Agent writes require a ready film in the destination workspace or a personal film outside workspaces.
 
@@ -101,8 +99,9 @@ embedded rows) through `store.materialFilmCopiesTx`, each distinct film once:
   name, on the same stored object, paid by the cloner, its thumbnail copied
   after the commit; the copy links it. This is the read rule, as a pasted
   picture is adopted, not the clone rule (Epo 2026-12-22, FC-M1, "Same as
-  pictures"): their own file read, so a film hidden from members is not a
-  viewer's, while a class student or a link or public viewer who can play a
+  pictures"): their own read, so a film hidden from members is not a
+  viewer's unless a quiz they can open shows it ([hidden films](#hidden-films)),
+  while a class student or a link or public viewer who can play a
   film of another workspace gets a copy, though Clone to… refuses them the
   film file itself; from a standalone item, any film of its owner's, which its
   readers play. The copies count toward the destination workspace's file
@@ -110,11 +109,90 @@ embedded rows) through `store.materialFilmCopiesTx`, each distinct film once:
   past the cloner's per-file cap refuses the clone with the upload's error.
 - Otherwise (hidden from the cloner, in a workspace they can't read, trashed,
   not ready) it is dropped, as a workspace clone drops it, before the copy is
-  measured.
+  measured. In both clones a quiz question whose part held nothing else goes
+  with it, as it does for an image (`RewriteFilmFileIDs`).
 
 Every cloned file records the files it descends from, nearest last, at most
 the nearest 32 ("Cap lineage at 32"; `files.copied_from`, migration 0227), so
 a slide's film link can find the film's copy ([on slides](#on-slides)).
+
+### Hidden films
+
+A film in a class quiz has two routes, each with its own gate (Epo
+2026-12-23): Files, shut to members while the film is hidden, and the quiz,
+open to whoever can open the quiz. `hiddenQuizFilms`
+(`server/internal/store/bank_films.go`) is that second gate: a hidden film
+reads as a viewer's file (`FileReadRole`: `GET /api/files/{id}` and its links)
+for a member who can open a quiz of the workspace that shows it, or who started
+the graded quiz whose questions show it, or submitted a copy that does, which
+a republish without the film leaves as it was. A hidden quiz, or a graded quiz
+not started, leaves no way in. The check reads the workspace's quizzes for a
+hidden film only, never another hidden file, and once for all of a clone's.
+While a graded quiz is live for a member, MCP refuses every film its questions
+show, hidden or not ([MCP](mcp.md), Epo 2026-12-23, "Every film in the quiz").
+What a member plays this way their copies take too:
+a bank question, a single clone, and their workspace clone. Everything else
+keeps the hidden rule (`FileEffectiveRole`: lists, search, chat, Recent, Clone
+to… of the file itself). Notes and flashcard sets have no such route: a hidden
+film in one shows "can't be shown" to members.
+
+### Question banks
+
+A film an item bank's question shows is a file of the question's own (Epo
+2026-12-22, "Copy owned by the question"; `files.bank_question_id`, migration
+0228; `server/internal/store/bank_films.go`): a `files` row on the same stored
+film, in no workspace, charged to whoever added it.
+
+- Every bank write (`writeBankQuestionTx`: the bank dialog, Add to bank, MCP's
+  `save_questions`, a bank copy, move or duplicate) keeps the question's own
+  films, copies any other the caller reads as they read files (a film hidden
+  from members is a viewer's only [through a quiz](#hidden-films); a bank copy takes the source question's
+  without asking) and deletes the rows the question no longer names. A film
+  already the question's under another id (the same one picked again) keeps
+  that row and charges nothing. A film gone or not theirs is left out and named
+  in `droppedAssets`, and one that would leave a part empty refuses a save.
+- One past the caller's per-file cap (Epo 2026-12-23, "Leave out, tell them")
+  is left out of a bank copy, a duplicate and a quiz's copies, the rest copied,
+  with the cap as `droppedAssets`' `limitBytes`, which the app says in a toast
+  (`leftOutText`, `src/lib/leftOut.ts`). A save and a move refuse instead
+  (`file_too_large` with the film's `name`).
+- A copied question that would be left with an empty part, a film or picture
+  it held alone too large or gone, is left out whole (Epo 2026-12-23): its
+  `droppedAssets` carry `question`, its first text, and every film and picture
+  it would lose, and the toast names it and each reason. A copy with no question
+  left, and a move of one, refuse with
+  `bank_questions_emptied` and the same list (`EmptiedQuestionsError`). A copy
+  between banks checks storage and the bank's question cap with that question
+  counted, so on a nearly full account the others are copied on their own
+  (known limit, Epo 2026-12-23).
+- It opens for whoever reads the bank (`FileReadRole`, `bankFilmRole`): the
+  question's card, dialog and viewer play it by `GET /api/files/{id}` and its
+  links. As a file it does not exist: no file list, search, Recent or chat
+  shows it, and rename, move, trash, clone and links from other items
+  answer not found, for its payer too. A shared note or set never plays one by
+  its id.
+- Its payer's Files page lists it as it lists the bank's pictures (Epo
+  2026-12-23, "List in Files, as pictures"): an `embed` row, purpose `film`,
+  titled Question bank, with nothing to open and Delete forever
+  (`DELETE /api/editor-assets/{id}`, `DeleteEditorAsset`), also after they lose
+  the bank. MCP's `list_files` lists that row too, an embed of kind `film`
+  that `download_file` takes as `file_id`. The question then shows "This film can't be shown". Its payer also
+  keeps its download, since they pay for it.
+- The bank's editors draw its missing still as a file's editors do
+  (`EditsBankFilm`, [thumbnails](thumbnails.md#viewer-captures)).
+- The bank dialog's Insert offers Manim film, its picker listing every film
+  the person can open, in their workspaces and outside them ("Yes, all my
+  films"; `FilmPick` with no `materialId`). Save copies the one picked.
+- A quiz made from bank picks, or taking them (From the bank, MCP
+  `copy_bank_questions`), links the same stored film already in its workspace
+  ("Use the one there"; `planBankFilms`), hidden or not, since the quiz plays
+  it ([hidden films](#hidden-films)); a trashed or unready one is not used, and
+  one that goes before the quiz is written refuses the write. Any other film
+  becomes one ordinary film file in the quiz's topic, whichever questions show
+  it, counted toward the workspace's file total and hidden from members when
+  the quiz is. Showing the quiz leaves its films hidden in Files. An insert the
+  quiz refuses deletes the copies it made that nothing else links
+  (`DiscardFilmCopies`).
 
 ### Embed settings
 

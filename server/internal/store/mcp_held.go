@@ -29,16 +29,20 @@ var mcpReleasedSQL = assignmentClosedSQL("now()") + ` AND NOT (a.grades_shown='m
 // mcpHeldIDsSQL picks the ids among $2 that an MCP read refuses user $1, each
 // with whether it is live. Live: a graded quiz live for them, or what belongs
 // to it (its own quiz; its question paper, the one file a graded quiz
-// attaches; an attempt of theirs; a file they uploaded as answers). Not
-// live: their own submitted work (an attempt, a paper's file, a hand-in's
-// file) on an assignment not released yet (mcpReleasedSQL), unless they are
-// its class's staff.
+// attaches; each film its questions show, in Files or not, Epo 2026-12-23; an
+// attempt of theirs; a file they uploaded as answers). Not live: their own
+// submitted work (an attempt, a paper's file, a hand-in's file) on an
+// assignment not released yet (mcpReleasedSQL), unless they are its class's
+// staff.
 var mcpHeldIDsSQL = `WITH hits AS (
 		SELECT a.id AS item, a.id AS assignment FROM assignments a WHERE a.id = ANY($2)
 		UNION ALL SELECT t.id, t.assignment_id FROM attempts t
 			WHERE t.id = ANY($2) AND t.user_id=$1 AND t.assignment_id IS NOT NULL
 		UNION ALL SELECT m.id, m.assignment_id FROM materials m WHERE m.id = ANY($2) AND m.assignment_id IS NOT NULL
 		UNION ALL SELECT af.file_id, af.assignment_id FROM assignment_files af WHERE af.file_id = ANY($2)
+		UNION ALL SELECT f.id, a.id FROM files f
+			JOIN assignments a ON a.workspace_id=f.workspace_id AND strpos(a.questions::text, f.id)>0
+			WHERE f.id = ANY($2) AND f.kind='film'
 		UNION ALL SELECT f.id, t.assignment_id FROM files f JOIN attempts t ON t.id=f.attempt_id AND t.user_id=$1
 			WHERE f.id = ANY($2)),
 	own AS (

@@ -761,6 +761,30 @@ func TestMCPLiveGradedQuizIsHeldBack(t *testing.T) {
 		VALUES ($1, $2, 0), ($3, $4, 0)`, quiz.ID, paper.ID, task.Assignment.ID, reading.ID); err != nil {
 		t.Fatal(err)
 	}
+	// A film members see in Files, downloadable until the quiz shows it; a link
+	// made before stops too (Epo 2026-12-23, "Every film in the quiz").
+	film := "f_live_film"
+	if _, _, err := f.blobs.Put("films/"+film, strings.NewReader("film")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.Pool().Exec(ctx, `INSERT INTO files (id, workspace_id, user_id, name, kind, status, size_bytes, blob_path)
+		VALUES ($1,$2,$3,'class.cmv','film','ready',500,'films/'||$1)`, film, f.class.ID, f.user); err != nil {
+		t.Fatal(err)
+	}
+	var link struct {
+		URL string `json:"url"`
+	}
+	callMCPTool(t, f.session(t, f.member), "download_file", map[string]any{"file_id": film}, &link)
+	if rec := f.fetch(link.URL); rec.Code != http.StatusFound {
+		t.Fatalf("the film before the quiz shows it = %d", rec.Code)
+	}
+	if _, err := f.st.Pool().Exec(ctx, `UPDATE assignments SET questions=jsonb_set(questions, '{0,stem}',
+		jsonb_build_array(jsonb_build_object('type','film','fileId',$2::text))) WHERE id=$1`, quiz.ID, film); err != nil {
+		t.Fatal(err)
+	}
+	if rec := f.fetch(link.URL); rec.Code != http.StatusForbidden {
+		t.Fatalf("an earlier link to a live quiz's film = %d", rec.Code)
+	}
 	var started struct {
 		ID string `json:"id"`
 	}
@@ -786,6 +810,11 @@ func TestMCPLiveGradedQuizIsHeldBack(t *testing.T) {
 		{"view_pages", map[string]any{"file_id": paper.ID, "pages": []int{1}}},
 		{"search", map[string]any{"query": "osmosis", "file_ids": []string{reading.ID, paper.ID}}},
 		{"copy_item", map[string]any{"type": "file", "id": paper.ID, "workspace_id": "none", "name": "Mine"}},
+		{"download_file", map[string]any{"file_id": film}},
+		{"fetch", map[string]any{"id": film}},
+		{"view_pages", map[string]any{"file_id": film, "pages": []int{1}}},
+		{"search", map[string]any{"query": "osmosis", "file_ids": []string{reading.ID, film}}},
+		{"copy_item", map[string]any{"type": "file", "id": film, "workspace_id": "none", "name": "Mine"}},
 	} {
 		held(f.member, call.tool, call.args)
 	}

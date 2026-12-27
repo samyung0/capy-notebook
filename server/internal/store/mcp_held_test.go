@@ -41,7 +41,15 @@ func TestMCPHeldIDsLiveQuiz(t *testing.T) {
 		VALUES ($1, $2, 0), ($3, $4, 0)`, graded.ID, paper, unmarked.ID, reading); err != nil {
 		t.Fatal(err)
 	}
-	every := []string{graded.ID, quiz, paper, unmarked.ID, reading, answers}
+	// Its questions show a hidden film and one members see in Files.
+	hidden, shown := filmCopyFilm(t, f.s, f.ws.ID, f.user, "exam.cmv", 1, true), filmCopyFilm(t, f.s, f.ws.ID, f.user, "class.cmv", 1, false)
+	other := filmCopyFilm(t, f.s, f.ws.ID, f.user, "other.cmv", 1, false)
+	if _, err := f.s.pool.Exec(ctx, `UPDATE assignments SET questions=jsonb_set(questions, '{0,stem}', jsonb_build_array(
+		jsonb_build_object('type','film','fileId',$2::text), jsonb_build_object('type','film','fileId',$3::text))) WHERE id=$1`,
+		graded.ID, hidden, shown); err != nil {
+		t.Fatal(err)
+	}
+	every := []string{graded.ID, quiz, paper, hidden, shown, unmarked.ID, reading, other, answers}
 	held := func(user string, ids ...string) MCPHeld {
 		t.Helper()
 		got, err := f.s.MCPHeldIDs(ctx, user, ids)
@@ -52,8 +60,9 @@ func TestMCPHeldIDsLiveQuiz(t *testing.T) {
 	}
 	sorted := func(ids ...string) []string { slices.Sort(ids); return ids }
 
-	// Open and not started: the quiz, its own quiz and its paper.
-	if got := held(f.viewer, every...); !slices.Equal(got.Live, sorted(graded.ID, quiz, paper)) || got.Unreleased != nil {
+	// Open and not started: the quiz, its own quiz, its paper and its films
+	// (Epo 2026-12-23, "Every film in the quiz").
+	if got := held(f.viewer, every...); !slices.Equal(got.Live, sorted(graded.ID, quiz, paper, hidden, shown)) || got.Unreleased != nil {
 		t.Fatalf("open, not started = %+v", got)
 	}
 	for _, staff := range []string{f.user, f.editor} {

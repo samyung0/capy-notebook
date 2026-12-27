@@ -35,14 +35,14 @@ type listFilesOut struct {
 }
 
 // item is one list_files row: a file, a note, quiz, flashcard set or canvas,
-// an answer file left after its assignment closed, or an image or audio clip
-// in a note or quiz. Thumbnails and share links stay out: they are links a
-// transcript would keep.
+// an answer file left after its assignment closed, an image or audio clip in a
+// note or quiz, or a bank question's film. Thumbnails and share links stay
+// out: they are links a transcript would keep.
 type item struct {
-	Type          string     `json:"type" jsonschema:"file, material (a note, quiz, flashcard set or canvas), submission (an answer file left after its assignment closed) or embed (an image or audio clip in a note, quiz or canvas)"`
+	Type          string     `json:"type" jsonschema:"file, material (a note, quiz, flashcard set or canvas), submission (an answer file left after its assignment closed) or embed (an image or audio clip in a note, quiz or canvas, or a question bank's film)"`
 	ID            string     `json:"id"`
 	Name          string     `json:"name"`
-	Kind          string     `json:"kind" jsonschema:"A file's kind (pdf, docx, md...), a material's (note, quiz, flashcards, canvas) or an embed's (image, audio)"`
+	Kind          string     `json:"kind" jsonschema:"A file's kind (pdf, docx, md...), a material's (note, quiz, flashcards, canvas) or an embed's (image, audio, or film: a question bank's film, which download_file takes as file_id)"`
 	WorkspaceID   string     `json:"workspace_id,omitempty" jsonschema:"Absent outside workspaces; a canvas's is the workspace it was drawn in"`
 	WorkspaceName string     `json:"workspace_name,omitempty"`
 	TopicID       string     `json:"topic_id,omitempty"`

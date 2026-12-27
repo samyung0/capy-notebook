@@ -201,6 +201,9 @@ const insertIcons: Record<AddableBlock, IconName> = {
  * a group's or a part's text. */
 type CanvasOptions = {
   quizId?: string;
+  /** Insert offers a Manim film: from the quiz's workspace, or with no quiz
+   * (an item bank) any film the person can open. */
+  films?: boolean;
   /** Under its first canvas: what goes in it. */
   hint?: string;
   /** Its first canvas is a Canvas part's own, its question: no Remove. */
@@ -455,7 +458,7 @@ function BlocksColumn({
           onClick={() => insert(type, at)}
         />
       ))}
-      {canvas?.quizId && (
+      {canvas?.films && (
         <MenuItem
           icon={<Icon name="film" />}
           label={m.editor_manim_film()}
@@ -885,7 +888,7 @@ function BlocksColumn({
               {placeholder}
             </button>
           )}
-          {canvas?.quizId && filmAt !== null && (
+          {canvas?.films && filmAt !== null && (
             <FilmPick
               materialId={canvas.quizId}
               onClose={() => setFilmAt(null)}
@@ -1351,6 +1354,9 @@ export interface QuestionCardProps {
   actions?: ReactNode;
   /** Add part beside Solution even for one part (the dialog, board Dialog). */
   addPartInFooter?: boolean;
+  /** An item bank's question, in no quiz: Insert offers any film the person
+   * can open. */
+  anyFilm?: boolean;
   /** The question's text opens in its editor (a card just added). */
   autoFocus?: boolean;
   /** A live quiz's figures, written by their room entries; none in a draft. */
@@ -1397,6 +1403,7 @@ export interface QuestionCardProps {
  * the dialog's draft.
  */
 export function QuestionCard({
+  anyFilm,
   onCalculated,
   actions,
   addPartInFooter,
@@ -1566,6 +1573,7 @@ export function QuestionCard({
     return {
       ...options,
       edit: { pinned: pinned(), save: saveFigureBlock, upload: uploadSample },
+      films: anyFilm || !!quizId,
       off: atCanvasCap
         ? canvasCap
         : canvasCount(blocks) >= PART_CANVASES_MAX

@@ -12,6 +12,7 @@ import { api, qk } from './client';
 import type {
   CopyItemBankQuestionsReq,
   CreateItemBankReq,
+  DroppedAsset,
   ItemBank,
   ItemBankPage,
   ItemBankQuestion,
@@ -160,6 +161,8 @@ export const useItemBankTags = (bankId: string) =>
  * question (More from reads them too). */
 const refresh = (qc: QueryClient) =>
   Promise.all([
+    // The Files page lists the pictures and films questions hold.
+    qc.invalidateQueries({ queryKey: qk.itemsRoot }),
     qc.invalidateQueries({ queryKey: itemBankKeys.all }),
     qc.invalidateQueries({ queryKey: qk.exploreAll }),
   ]);
@@ -203,7 +206,10 @@ export function useDuplicateItemBank() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (bankId: string) =>
-      api.post<ItemBank>(`${bankPath(bankId)}/duplicate`, {}),
+      api.post<ItemBank & { droppedAssets: DroppedAsset[] }>(
+        `${bankPath(bankId)}/duplicate`,
+        {}
+      ),
     onSuccess: (bank) => store(qc, bank),
   });
 }
@@ -255,7 +261,10 @@ export function useCopyItemBankQuestions() {
       bankId,
       ...body
     }: CopyItemBankQuestionsReq & { bankId: string }) =>
-      api.post<{ count: number }>(`${bankPath(bankId)}/questions/copy`, body),
+      api.post<{ count: number; droppedAssets: DroppedAsset[] }>(
+        `${bankPath(bankId)}/questions/copy`,
+        body
+      ),
     onSuccess: () => refresh(qc),
   });
 }

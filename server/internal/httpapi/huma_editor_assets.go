@@ -41,7 +41,7 @@ type boardCreatedOutput struct {
 
 func (a *api) registerEditorAssets(api huma.API) {
 	const tag = "Content"
-	reg(api, http.MethodDelete, "/api/editor-assets/{assetId}", "deleteEditorAsset", tag, "Delete an image or audio clip the caller pays for in a note it can no longer open", http.StatusNoContent, a.deleteEditorAsset)
+	reg(api, http.MethodDelete, "/api/editor-assets/{assetId}", "deleteEditorAsset", tag, "Delete for good an image, audio clip or bank question's film the caller pays for", http.StatusNoContent, a.deleteEditorAsset)
 	regWithMaxBody(api, http.MethodPost, "/api/materials/{id}/boards", "createMaterialBoard", tag,
 		"Store a quiz's board (a canvas block's or a drawn sample answer's) as an asset of the quiz", http.StatusCreated, boardMaxBody, a.createMaterialBoard)
 	regWithMaxBody(api, http.MethodPost, "/api/item-banks/{id}/question-boards", "createBankQuestionBoard", tag,

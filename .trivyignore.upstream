@@ -5,23 +5,24 @@
 # upstream rebuild and drop the entry.
 
 # pgvector/pgvector:0.8.7-pg16 (bookworm, upstream build 2026-11-12, none newer;
-# Epo 2026-12-06): libpam-modules, zstd/libzstd1 and zlib1g. Postgres binds the
+# Epo 2026-12-06, renewed 2026-12-23): libpam-modules, zstd/libzstd1 and zlib1g. Postgres binds the
 # private address only and runs no PAM logins.
-CVE-2025-6020 exp:2026-12-20
-CVE-2026-124851 exp:2026-12-20
-CVE-2026-85091 exp:2026-12-20
+CVE-2025-6020 exp:2027-01-05
+CVE-2026-124851 exp:2027-01-05
+CVE-2026-85091 exp:2027-01-05
 
-# pgvector/pgvector:0.8.7-pg16 (same build, none newer; Epo 2026-12-11):
+# pgvector/pgvector:0.8.7-pg16 (same build, none newer; Epo 2026-12-11, renewed 2026-12-23):
 # util-linux (mount TOCTOU) and glibc (OUTPUT_CHARSET). Postgres binds the
 # private address only and runs no mount program.
-CVE-2026-53613 exp:2026-12-25
-CVE-2026-136270 exp:2026-12-25
+CVE-2026-53613 exp:2027-01-05
+CVE-2026-136270 exp:2027-01-05
 
-# pgvector/pgvector:0.8.7-pg16 (same build, none newer; Epo 2026-12-17):
+# pgvector/pgvector:0.8.7-pg16 (same build, none newer; Epo 2026-12-17, renewed 2026-12-23):
 # shadow-utils login/passwd (LPE via AccountsService, prefix symlink race).
 # Postgres runs no logins and its container has no AccountsService.
-CVE-2026-150246 exp:2026-12-31
+CVE-2026-150246 exp:2027-01-05
 
-# redis:7.4.12-alpine (alpine 3.21.10, upstream build 2026-11-12, none newer;
-# Epo 2026-12-06): busybox and ssl_client. Redis binds the private address only.
-CVE-2026-140044 exp:2026-12-20
+# redis:7.4.12-alpine (alpine 3.21.10; Epo 2026-12-06, renewed 2026-12-23):
+# busybox and ssl_client. Redis binds the private address only. The tag's newer
+# alpine 3.22 build (7f7d30b7fdd0) has this one and more busybox and openssl ones.
+CVE-2026-140044 exp:2027-01-05

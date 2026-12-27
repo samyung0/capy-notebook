@@ -7,20 +7,22 @@ const EmbedPickDialog = lazy(() =>
   }))
 );
 
-/** Pick a film in the item's workspace, or a personal film for a standalone item. */
+/** Pick a film in the item's workspace, or a personal film for a standalone
+ * item. With no item (a bank's question) it lists every film the person can
+ * open, since saving copies the one picked (Epo 2026-12-22). */
 export function FilmPick({
   materialId,
   onClose,
   onClosed = () => {},
   onPick,
 }: {
-  materialId: string;
+  materialId?: string;
   onClose: () => void;
   onClosed?: () => void;
   onPick: (fileId: string) => void;
 }) {
-  const { data: item } = useMaterial(materialId);
-  if (!item) return null;
+  const { data: item } = useMaterial(materialId ?? null);
+  if (materialId && !item) return null;
   return (
     <Suspense fallback={null}>
       <EmbedPickDialog
@@ -28,7 +30,7 @@ export function FilmPick({
         onClose={onClose}
         onClosed={onClosed}
         onInsert={onPick}
-        workspaceId={item.workspaceId}
+        workspaceId={item?.workspaceId}
       />
     </Suspense>
   );

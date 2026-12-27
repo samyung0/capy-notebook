@@ -496,10 +496,11 @@ func (s *Store) FileWorkspaceID(ctx context.Context, fileID string) (string, err
 }
 
 // fileWorkspace is a file's workspace ("" when standalone) and whether it is
-// hidden from members; a trashed file's with trashed.
+// hidden from members; a trashed file's with trashed. A bank question's film
+// has neither: only FileReadRole knows it (bankFilmRole).
 func (s *Store) fileWorkspace(ctx context.Context, fileID string, trashed bool) (wsID string, hidden bool, err error) {
 	err = s.pool.QueryRow(ctx, `SELECT COALESCE(workspace_id, ''), hidden FROM files WHERE id=$1 AND (trashed_at IS NOT NULL)=$2
-		AND (NOT $2 OR submission_position IS NULL)`, fileID, trashed).Scan(&wsID, &hidden)
+		AND (NOT $2 OR submission_position IS NULL) AND bank_question_id IS NULL`, fileID, trashed).Scan(&wsID, &hidden)
 	if isNoRows(err) {
 		return "", false, ErrNotFound
 	}
@@ -604,10 +605,15 @@ func readsAsPaper(ctx context.Context, q rowQueryer, fileID, userID string) (boo
 // FileReadRole is FileEffectiveRole for the routes a reader opens a file
 // through (its row, its links, its view session): a file hidden from members
 // also opens, as a viewer, for one reading it as a question paper
-// (paperReaderSQL). Chat, the agent's tools and listings keep the hidden rule.
+// (paperReaderSQL) or playing it in a quiz (hiddenQuizFilms), and a bank
+// question's film for the bank's readers (bankFilmRole). Chat, the agent's
+// tools and listings keep the hidden rule.
 func (s *Store) FileReadRole(ctx context.Context, userID, fileID string) (WorkspaceRole, error) {
 	role, err := s.FileEffectiveRole(ctx, userID, fileID)
 	if !errors.Is(err, ErrNotFound) || userID == "" {
+		return role, err
+	}
+	if role, err := s.bankFilmRole(ctx, s.pool, userID, fileID); !errors.Is(err, ErrNotFound) {
 		return role, err
 	}
 	wsID, hidden, ferr := s.fileWorkspace(ctx, fileID, false)
@@ -622,6 +628,13 @@ func (s *Store) FileReadRole(ctx context.Context, userID, fileID string) (Worksp
 	ok, perr := readsAsPaper(ctx, s.pool, fileID, userID)
 	if perr != nil {
 		return "", perr
+	}
+	if !ok {
+		shown, serr := hiddenQuizFilms(ctx, s.pool, userID, wsID, []string{fileID})
+		if serr != nil {
+			return "", serr
+		}
+		ok = len(shown) > 0
 	}
 	if !ok {
 		return "", ErrNotFound
@@ -778,7 +791,7 @@ type workspaceCloneFile struct {
 // ($1): ready files, and partial ones (failed with a served index, a part
 // missing), which copy as partial so the copy's owner can retry them (parts
 // design Q2). indexed counts only an index that is ready.
-func snapshotCloneFilesTx(ctx context.Context, tx pgx.Tx, where string, arg any) ([]workspaceCloneFile, error) {
+func snapshotCloneFilesTx(ctx context.Context, tx pgx.Tx, where string, args ...any) ([]workspaceCloneFile, error) {
 	rows, err := tx.Query(ctx,
 		`SELECT f.id, f.topic_id, f.position, f.name, f.kind, f.size_bytes, f.status,
 			i.served, f.parser, f.blob_path, f.source_etag,
@@ -792,7 +805,7 @@ func snapshotCloneFilesTx(ctx context.Context, tx pgx.Tx, where string, arg any)
 				WHERE fc.file_id=f.id AND rc.status='ready'
 			) AS served) i
 		 WHERE (f.status='ready' OR (f.status='failed' AND i.served)) AND f.trashed_at IS NULL AND `+where,
-		arg,
+		args...,
 	)
 	if err != nil {
 		return nil, err
@@ -917,8 +930,6 @@ type workspaceCloneMaterial struct {
 	preview   json.RawMessage
 	sizeBytes int64
 	cardIDs   []string
-	// The copy indexes to the same text, so it may share the source's index.
-	indexKept bool
 }
 
 // sameIndexText reports whether a note's copy indexes to the source's text,
@@ -1099,12 +1110,23 @@ func (s *Store) snapshotWorkspaceForClone(
 	}
 	rows.Close()
 
-	hiddenFiles := ` AND NOT f.hidden`
-	if seeHidden {
-		hiddenFiles = ""
+	// A hidden film goes with a quiz the viewer plays it in.
+	var played []string
+	if !seeHidden {
+		rows, err := tx.Query(ctx, `SELECT f.id FROM files f WHERE f.workspace_id=$1 AND f.hidden AND `+liveFilmSQL, workspaceID)
+		if err != nil {
+			return workspaceCloneSnapshot{}, err
+		}
+		films, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return workspaceCloneSnapshot{}, err
+		}
+		if played, err = hiddenQuizFilms(ctx, tx, actorID, workspaceID, films); err != nil {
+			return workspaceCloneSnapshot{}, err
+		}
 	}
 	if snapshot.files, err = snapshotCloneFilesTx(ctx, tx,
-		`f.workspace_id=$1`+hiddenFiles+` ORDER BY f.added_at`, workspaceID); err != nil {
+		`f.workspace_id=$1 AND ($2 OR NOT f.hidden OR f.id=ANY($3)) ORDER BY f.added_at`, workspaceID, seeHidden, played); err != nil {
 		return workspaceCloneSnapshot{}, err
 	}
 	for _, file := range snapshot.files {
@@ -1245,21 +1267,6 @@ func (s *Store) snapshotWorkspaceForClone(
 		}
 		materialSnapshot.sizeBytes = sizeBytes
 		snapshot.bytes += sizeBytes
-	}
-	// Compared once every embedded row's copy is rewritten.
-	sourceItems, copyItems := map[string]string{}, map[string]string{}
-	for _, m := range snapshot.materials {
-		if m.material.ParentMaterialID != "" {
-			sourceItems[m.material.ID], copyItems[m.newID] = m.material.Content, m.content
-		}
-	}
-	for i := range snapshot.materials {
-		m := &snapshot.materials[i]
-		if m.material.Kind == "note" {
-			if m.indexKept, err = sameIndexText(m.material.Content, sourceItems, m.content, copyItems); err != nil {
-				return workspaceCloneSnapshot{}, err
-			}
-		}
 	}
 
 	return snapshot, nil
@@ -1582,6 +1589,7 @@ func (s *Store) cloneWorkspaceOnce(
 
 	// Materials (clone lands private; retained history shares the same fresh
 	// asset/card ID maps as current content, while comments are not copied).
+	written := map[string]string{}
 	{
 		// Parents first: an embedded row references its note through a FK.
 		ordered := make([]workspaceCloneMaterial, 0, len(snapshot.materials))
@@ -1640,6 +1648,7 @@ func (s *Store) cloneWorkspaceOnce(
 					return "", nil, 0, err
 				}
 			}
+			written[nid] = content
 			createdAt := time.Now().UTC()
 			// The attribution footer travels with the copy: dropping it would
 			// strip the source books' licence credit.
@@ -1692,12 +1701,26 @@ func (s *Store) cloneWorkspaceOnce(
 	}
 
 	// The index follows files and notes; a note the source had not indexed yet,
-	// or whose copy reads differently (mentions turned plain), starts dirty so
-	// the scheduler builds its index in the clone.
+	// or whose copy reads differently (mentions turned plain, a question its
+	// quiz left out), starts dirty so the scheduler builds its index in the
+	// clone. Compared as written, once every row's copy is final.
+	sourceItems, copyItems := map[string]string{}, map[string]string{}
+	for _, m := range snapshot.materials {
+		if m.material.ParentMaterialID != "" {
+			sourceItems[m.material.ID], copyItems[m.newID] = m.material.Content, written[m.newID]
+		}
+	}
 	indexedMaterials := map[string]string{}
-	for _, materialSnapshot := range snapshot.materials {
-		if materialSnapshot.indexKept {
-			indexedMaterials[materialSnapshot.material.ID] = materialSnapshot.newID
+	for _, m := range snapshot.materials {
+		if m.material.Kind != "note" {
+			continue
+		}
+		same, err := sameIndexText(m.material.Content, sourceItems, written[m.newID], copyItems)
+		if err != nil {
+			return "", nil, 0, err
+		}
+		if same {
+			indexedMaterials[m.material.ID] = m.newID
 		}
 	}
 	// Notes' indexes copy here; files' in the background (Epo 2026-10-28).
@@ -2088,7 +2111,7 @@ func (s *Store) cloneFileOnce(ctx context.Context, starter cloneTxStarter, userI
 	if err := tx.QueryRow(ctx, `SELECT COALESCE(f.workspace_id, ''), COALESCE(w.user_id, f.user_id),
 			workspace_item_visible(f.hidden, f.workspace_id, $2) FROM files f
 		LEFT JOIN workspaces w ON w.id=f.workspace_id
-		WHERE f.id=$1 AND f.trashed_at IS NULL`, fileID, userID).
+		WHERE f.id=$1 AND f.trashed_at IS NULL AND f.bank_question_id IS NULL`, fileID, userID).
 		Scan(&sourceWorkspaceID, &sourceOwnerID, &visible); isNoRows(err) {
 		return "", nil, ErrNotFound
 	} else if err != nil {
@@ -2306,12 +2329,13 @@ func (s *Store) materialFilmCopiesTx(
 		return links, nil, 0, nil
 	}
 	type film struct {
-		id, workspaceID, payer, owner string
-		hidden                        bool
+		linkedFilm
+		owner string
 	}
 	rows, err := tx.Query(ctx, `SELECT f.id, COALESCE(f.workspace_id,''), f.user_id, COALESCE(w.user_id, f.user_id), f.hidden
 		FROM files f LEFT JOIN workspaces w ON w.id=f.workspace_id
-		WHERE f.id=ANY($1) AND f.kind='film' AND f.trashed_at IS NULL AND f.submission_position IS NULL`, ids)
+		WHERE f.id=ANY($1) AND f.kind='film' AND f.trashed_at IS NULL AND f.submission_position IS NULL
+			AND f.bank_question_id IS NULL`, ids)
 	if err != nil {
 		return nil, nil, 0, err
 	}
@@ -2335,19 +2359,11 @@ func (s *Store) materialFilmCopiesTx(
 			links[f.id] = f.id
 			continue
 		}
-		reads := (src.WorkspaceID == "" && f.owner == src.OwnerUserID) || (f.workspaceID == "" && f.payer == actorID)
-		if !reads && f.workspaceID != "" {
-			role, seen := roles[f.workspaceID]
-			if !seen {
-				_, role, err = workspaceRoles(ctx, tx, actorID, f.workspaceID)
-				if err != nil && !errors.Is(err, ErrNotFound) {
-					return nil, nil, 0, err
-				}
-				roles[f.workspaceID] = role
+		reads := src.WorkspaceID == "" && f.owner == src.OwnerUserID
+		if !reads {
+			if reads, err = s.filmReadableTx(ctx, tx, actorID, f.linkedFilm, roles); err != nil {
+				return nil, nil, 0, err
 			}
-			// FileEffectiveRole's rule: hidden from members, a film is its
-			// editors' alone.
-			reads = role != "" && (!f.hidden || RoleCanEdit(role))
 		}
 		if reads {
 			readable = append(readable, f.id)

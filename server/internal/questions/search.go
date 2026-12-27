@@ -2,6 +2,36 @@ package questions
 
 import "strings"
 
+// Line is a question's first text, as its card names it in the app
+// (questionLine), without its bold, italic and underline markers; "" for one
+// that only shows figures.
+func Line(q map[string]any) string {
+	first := func(raw any) string {
+		blocks, _ := raw.([]any)
+		for _, block := range blocks {
+			b, _ := block.(map[string]any)
+			if text, _ := b["text"].(string); b["type"] == "text" && strings.TrimSpace(text) != "" {
+				return strings.TrimSpace(StripMarks(text))
+			}
+		}
+		return ""
+	}
+	if line := first(q["stem"]); line != "" {
+		return line
+	}
+	parts, _ := q["parts"].([]any)
+	for _, raw := range parts {
+		part, _ := raw.(map[string]any)
+		if line := first(any(GroupBlocks(q, part))); line != "" {
+			return line
+		}
+		if line := first(part["blocks"]); line != "" {
+			return line
+		}
+	}
+	return ""
+}
+
 // SearchText is a question's words for an item bank's Search, lowercased: its
 // stem, groups, parts and worked solutions, and its answers' options, accepted
 // answers, items and pairs (Canvas searches stems and answer choices). Text

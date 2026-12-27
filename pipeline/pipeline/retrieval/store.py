@@ -1720,7 +1720,7 @@ WITH scoped AS (
     SELECT f.id, 'file', f.name, NULL, NULL, fc.content_id
     FROM files f LEFT JOIN rag_file_contents fc ON fc.file_id = f.id
     WHERE f.workspace_id IS NULL AND f.user_id = %(me)s AND f.trashed_at IS NULL
-      AND f.submission_position IS NULL
+      AND f.submission_position IS NULL AND f.bank_question_id IS NULL
     UNION ALL
     SELECT m.id, 'material', m.title, m.workspace_id, m.topic_id, mc.content_id
     FROM materials m LEFT JOIN rag_material_contents mc ON mc.material_id = m.id

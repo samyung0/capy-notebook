@@ -40,4 +40,4 @@ Replace FILE_ID with the real ID. The link follows the file, so keep the origina
 
 - Flashcards: save_flashcards accepts `{"front":"What moves?","back":"The circle.","film":"FILE_ID"}`. Use backFilm for the reverse. Each face holds one image or film. Omit a visual to keep it, or send null to remove it.
 - Workspace canvases: edit_canvas accepts a material card with `{"type":"material","materialId":"FILE_ID","x":0,"y":0,"w":480,"h":308}` (get_guide canvas-cards).
-- Quizzes: save_questions accepts `{"type":"film","fileId":"FILE_ID"}` in the stem, group blocks or part blocks. Keep films out of solutions, drawing boards and learner answers.
+- Quizzes: save_questions accepts `{"type":"film","fileId":"FILE_ID"}` in the stem, group blocks or part blocks, in a quiz or a question bank (a bank keeps its own copy of any film you can open). Keep films out of solutions, drawing boards and learner answers.

@@ -292,7 +292,7 @@ same reason. The stored answer value stays `{"drawing": id}`, as do the
 
 Teachers may paste an editable copy from a readable canvas into a question
 or drawn sample (Epo 2026-12-13). The picker lists omissions before applying
-a single undoable edit. Samples allow no new pictures. Quiz question stems, groups and part blocks can show a playable Manim film by file ID. Question banks, solutions and learner answers exclude films: an item bank refuses a question holding one with "Bank questions can't hold a film" (the route, MCP `save_bank`, the bank's dialog and the quiz's Add to bank alike, never stripping it; [films](films.md)). Both types of drawing board omit live film
+a single undoable edit. Samples allow no new pictures. Quiz question stems, groups and part blocks can show a playable Manim film by file ID. Item bank questions hold films as a quiz's do, each its own file ([films](films.md#question-banks), Epo 2026-12-22); the shared exam bank, solutions and learner answers exclude them. Both types of drawing board omit live film
 cards, including video films. Students have no picker. See **Use existing
 canvas** in [the editor guide](frontend/plate-editor.md).
 
@@ -1123,7 +1123,7 @@ Signed-in practice uses the viewer, quiz, part and browser run number for readin
 
 An agent's write may keep a calculated part only with its template's first example as its text and explanation: a figure, film or other text put in that part would never show, so `CheckCalculatedParts` refuses it and points at the opening text (stem), on the chat's and MCP's quiz writes (`replace_question`, `add_question`, a new quiz) and on bank writes (`checkBankQuestion` on the item bank routes and MCP's bank writes, Epo 2026-12-21).
 
-Item banks take calculated templates as a quiz does: the quiz's Add to bank, `POST`/`PUT` bank questions and MCP `save_bank` check them with the quiz's rules (one part, matching answer type), the bank's question dialog edits one with the quiz's calculated fields, and the bank page's cards and Explore show the first example computed from the template. A card, row or opened question whose template the app cannot compute says "This calculated question can't be shown." as plain text (`calc_cannot_show`, no alert) instead of the stored example (`firstExample` returns null, Epo 2026-12-21); the editor keeps `calc_invalid`. A refused Add to bank says the question could not be saved, with the bank's own words under it only for a rule the bank holds, such as no film (`refusalWords`). A practice quiz made from bank picks copies the template and resolves as any quiz.
+Item banks take calculated templates as a quiz does: the quiz's Add to bank, `POST`/`PUT` bank questions and MCP `save_bank` check them with the quiz's rules (one part, matching answer type), the bank's question dialog edits one with the quiz's calculated fields, and the bank page's cards and Explore show the first example computed from the template. A card, row or opened question whose template the app cannot compute says "This calculated question can't be shown." as plain text (`calc_cannot_show`, no alert) instead of the stored example (`firstExample` returns null, Epo 2026-12-21); the editor keeps `calc_invalid`. A practice quiz made from bank picks copies the template and resolves as any quiz.
 
 ### Coding questions
 
@@ -1985,9 +1985,10 @@ or drawn sample becomes a new `editor_assets` row of the quiz (`material_id`)
 sharing the stored object, charged to the caller after the storage gate
 (uploader pays). An image no longer there or not ready (its payer's account
 was purged, or they deleted it from their Files page, where a bank question's
-images are listed) is dropped as a re-save drops it (Epo 2026-11-14), and only
-a part left with nothing in it, or an image over the caller's plan cap, fails
-the copy (422). So a bank edit never reaches a quiz.
+images are listed) is dropped as a re-save drops it (Epo 2026-11-14). A
+question left with an empty part is left out whole, and only a copy with no
+question left, or an image over the caller's plan cap, fails (422; Epo
+2026-12-23). So a bank edit never reaches a quiz.
 
 The quiz editor's add bar (`QuestionPane`: beside the open card, at the bottom
 on narrow panes, spread across a phone, and the empty quiz's bar) has **From
@@ -2016,18 +2017,23 @@ after the quiz's last stored question and each next after the one before, as
 the exam bank's `/api/bank/copy` writes them: `bankAppendCommands`,
 `insertBankCopies`; a room puts an insert with no anchor first). It checks the quiz owner's account
 (`editErr`, with `HideOtherAccountLock`) and `StorageFullErr` before copying
-any image, and when the authority refuses the edit (the whole quiz past its
-bounds, a 409) it deletes the image copies it just made
-(`DeleteEditorAsset`, so their bytes are released at once) and passes the
+any image or film, and when the authority refuses the edit (the whole quiz past
+its bounds, a 409) it deletes the copies it just made (`DeleteEditorAsset`,
+`DiscardFilmCopies`, so their bytes are released at once) and passes the
 refusal on.
 
-**Dropped images are named** (Epo 2026-11-18, no silent deletes). The bank
+**Dropped images and films are named** (Epo 2026-11-18, no silent deletes). The bank
 question writes (`POST`/`PUT …/questions`), `…/questions/copy`,
 `…/duplicate`, `…/quizzes` and `/api/quizzes/{id}/bank-questions` answer
-`droppedAssets`, `[{questionId, assetId}]`: the images a write could not adopt
+`droppedAssets`, `[{questionId, assetId, limitBytes?, question?}]`, a film's `assetId` its file id: the
+images and films a write could not adopt
 (`writeBankQuestionTx`) or a copy left out (`quizCopies`,
-`copyBankQuestionsTx`), each with the question written or copied. The app's
-dialogs do not show them yet; MCP passes them on as `images_dropped`.
+`copyBankQuestionsTx`), each with the question written or copied. `limitBytes`
+marks a film a copy left out as over the caller's per-file cap, and `question`
+(its first text) a question left out whole because a part held nothing else;
+the app's copies, duplicates and quizzes say both in a toast (Epo 2026-12-23),
+and nothing for the rest, whose question already shows them as gone. MCP passes
+them all on as `images_dropped` (`limit_bytes`, `question_left_out`).
 
 Images and drawn samples are editor assets. A write keeps the question's own
 (`editor_assets.bank_question_id`), copies any other asset the caller may read
@@ -2035,9 +2041,10 @@ Images and drawn samples are editor assets. A write keeps the question's own
 caller after the storage gate (uploader pays), drops the rest
 (`RewriteAssetIDs`), and deletes the question's images it no longer names.
 Deleting the question, or its bank, deletes its images; they resolve for the
-bank's viewers and up. In Files they show as a question bank's, with nothing to
-open. The bank dialog has no image upload of its own yet (`uploadAsset` is not
-passed), so new images come from a quiz, a canvas or MCP.
+bank's viewers and up. In Files they show as a question bank's, films too, with
+nothing to open. The bank dialog has no image upload of its own yet (`uploadAsset` is not
+passed), so new images come from a quiz, a canvas or MCP. Films follow the
+same rules as files of the question's own ([films](films.md#question-banks)).
 
 **Canvases** (Epo 2026-12-08, S1). An item bank dialog (`QuestionDialog` with
 `bankId`) draws canvases and drawn samples as a quiz's editor does

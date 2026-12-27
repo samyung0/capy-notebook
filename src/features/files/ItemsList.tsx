@@ -99,10 +99,13 @@ export function deleteCopy(targets: Item[]): { title: string; body: string } {
   const [only] = targets;
   if (targets.length === 1 && only.type === 'embed')
     return {
-      // A cover image is no note's: its item loses the image.
+      // A cover image is no note's: its item loses the image. A bank's
+      // picture or film is its question's.
       body: only.embed.coverOf
         ? m.files_cover_delete_body({ name: only.embed.name })
-        : m.files_lost_media_delete_body({ name: only.embed.name }),
+        : only.embed.bank
+          ? m.files_bank_media_delete_body({ name: only.embed.name })
+          : m.files_lost_media_delete_body({ name: only.embed.name }),
       title: m.trash_delete_confirm_title(),
     };
   if (targets.length === 1 && only.type === 'submission')

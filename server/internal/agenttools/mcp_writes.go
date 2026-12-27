@@ -179,10 +179,10 @@ func mcpWriteDefinitions() []Definition {
 				"edit (workspace_id and quiz_name, filed in topic_id when given). A new quiz starts hidden " +
 				"from members. With duplicate instead of question_ids, copy the whole bank, its description " +
 				"included, into a new bank of the user's named name or \"<name> copy\". Every copy is its " +
-				"own: later edits to the bank never reach it. Images are copied too and count against the " +
-				"user's storage. An image Capy cannot copy is left out and named in images_dropped, except " +
-				"that a move, and a copy into a quiz of an image over the user's plan's image size, is " +
-				"refused instead. At most 150 questions go into a quiz, within a quiz's limits. Refused " +
+				"own: later edits to the bank never reach it. Images and films are copied too and count against the " +
+				"user's storage; a quiz links a film its workspace already holds. An image or film Capy cannot copy, a film over the user's plan's file size included, is left out and " +
+				"named in images_dropped, with the whole question when a part of it held nothing else, except that a move, and a copy into a quiz of an image over the user's plan's image " +
+				"size, is refused instead. At most 150 questions go into a quiz, within a quiz's limits. Refused " +
 				"when the target bank is full for its owner's plan, past the user's bank limit for a " +
 				"duplicate, or past their storage. To put a quiz's questions into a bank, fetch the quiz " +
 				"and save them with save_questions and bank_id. Returns how many were copied and where.",

@@ -67,8 +67,6 @@ export function questionCanvases(question: Question): number {
 export type QuestionPolicy = {
   bank?: boolean;
   bankAssetsUrl?: string;
-  /** An item bank's question: a quiz's, holding no film (Epo 2026-12-21). */
-  itemBank?: boolean;
   snapshot?: boolean;
 };
 /** A cap as one validator takes it (Epo 2026-11-22, "Yes, A everywhere"):
@@ -1098,7 +1096,7 @@ export function ruleIssues(
         issues.push({ block: { index, section }, group, message, part, rule });
       if (!(policy.bank || descriptionFits(block)))
         fail('description', m.question_validation_text_too_long());
-      if (block.type === 'film' && (policy.bank || policy.itemBank))
+      if (block.type === 'film' && policy.bank)
         fail('film-place', m.question_validation_bank_film());
       else if (block.type === 'film' && section === 'solution')
         fail('film-place', m.question_validation_film_place());

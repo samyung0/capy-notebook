@@ -17,9 +17,7 @@ import {
 import { userToast } from '@/components/ui/userToast';
 import { withTopics } from '@/features/questions/TopicField';
 import { withoutBlanks } from '@/features/questions/types';
-import { validateQuestion } from '@/features/questions/validation';
 import { m } from '@/i18n';
-import { CopyError } from '@/lib/errors';
 import { BankFormDialog } from './BankFormDialog';
 import { bankName, writableBanks } from './bankText';
 
@@ -34,13 +32,6 @@ export const topicTag = (name: string) => {
   }
   return tag.trim();
 };
-
-/** The words under a refused Add to bank's "Could not save question": a rule
- * the bank holds, such as no film, in its own words; any other failure has
- * none (Epo 2026-12-21, "Editor messages"). */
-export function refusalWords(failure: unknown): string | undefined {
-  return failure instanceof CopyError ? failure.message : undefined;
-}
 
 /** The copy a bank takes (Epo 2026-12-03): a bank knows no class's topics, so
  * each topic the question counts toward becomes a plain tag of its name,
@@ -82,24 +73,10 @@ export function AddToBankItem({
   const { mutateAsync: save } = useSaveItemBankQuestion();
   const [open, setOpen] = useState(false);
   const [creating, setCreating] = useState(false);
-  const add = (bank: ItemBank) => {
-    const copy = bankCopy(question, topics);
-    // A bank holds no film yet (Epo 2026-12-21): refused in the bank's words,
-    // never stripped.
-    try {
-      validateQuestion(copy.question, { itemBank: true });
-    } catch (failure) {
-      userToast({
-        description: refusalWords(failure),
-        title: m.question_ui_could_not_save_question(),
-        variant: 'error',
-      });
-      return;
-    }
-    void save({ bankId: bank.id, ...copy }).then(() =>
+  const add = (bank: ItemBank) =>
+    void save({ bankId: bank.id, ...bankCopy(question, topics) }).then(() =>
       userToast({ title: m.bank_added({ bank: bankName(bank) }) })
     );
-  };
   const group = (label: string, list: ItemBank[]) =>
     list.length > 0 && (
       <ToolbarPopoverGroup label={label}>

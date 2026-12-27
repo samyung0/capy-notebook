@@ -11,8 +11,9 @@ import { formatFileSize } from './fileUtils';
 
 /** An image or audio clip the caller pays for (M16) in the Files page's list,
  * named by its block (note, quiz or set), or as a question bank's when its
- * question sits in one (Epo 2026-11-14, nothing to open), and drawn as the image's thumbnail,
- * else the image or audio icon. A cover image (Epo 2026-12-05) is named by
+ * question sits in one (Epo 2026-11-14, nothing to open), as its film is (Epo
+ * 2026-12-23), and drawn as the image's or film's thumbnail, else its kind's
+ * icon. A cover image (Epo 2026-12-05) is named by
  * its item ("Cover of …": workspace, bank, quiz or set) and drawn as the
  * image icon. One whose block, workspace or bank the caller can open opens
  * it.
@@ -33,7 +34,7 @@ export const EmbedItem = memo(function EmbedItem({
   view: ListView;
   workspaceIconSrc?: string;
 }) {
-  const kind = item.purpose === 'audio' ? 'audio' : 'image';
+  const kind = item.purpose === 'cover' ? 'image' : item.purpose;
   // A cover image's item; a quiz's or set's is its material.
   const cover = item.coverOf;
   const open = !item.lostAccess && item.materialId;
@@ -55,7 +56,7 @@ export const EmbedItem = memo(function EmbedItem({
         />
       }
       details={`${fileKindLabel(kind)} · ${formatFileSize(item.sizeBytes)}`}
-      icon={kind}
+      icon={kind === 'film' ? 'video' : kind}
       link={
         open
           ? // A canvas has no page of its own: its image opens its workspace's

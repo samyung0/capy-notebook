@@ -38,6 +38,46 @@ describe('frontend error normalization', () => {
     expect(errorCopy(error, 'fallback')).toBe(m.error_upload_incomplete());
   });
 
+  // A bank question's save or move with a film over the caller's file limit
+  // (Epo 2026-12-23); an upload's refusal names no film.
+  it('names the film over the file limit', () => {
+    const refused = (name?: string) =>
+      new ApiError(400, 'Bad Request', undefined, {
+        code: 'file_too_large',
+        maxBytes: 10 << 20,
+        name,
+      });
+    expect(describeError(refused('wave.cmv'))).toEqual({
+      description: m.error_film_too_large_body({ mb: 10, name: 'wave.cmv' }),
+      title: m.error_film_too_large_title(),
+    });
+    expect(describeError(refused()).title).not.toBe(
+      m.error_film_too_large_title()
+    );
+  });
+
+  // A bank copy with no question left to make (Epo 2026-12-23).
+  it('names the question a refused copy would have emptied', () => {
+    const film = {
+      assetId: 'f_1',
+      limitBytes: 10 << 20,
+      question: 'Watch the wave',
+      questionId: 'bq_1',
+    };
+    const error = new ApiError(422, 'Unprocessable Entity', undefined, {
+      code: 'bank_questions_emptied',
+      droppedAssets: [film],
+    });
+    expect(describeError(error)).toEqual({
+      description: `Nothing was copied. ${m.bank_question_left_out_large({
+        mb: 10,
+        names: '"Watch the wave"',
+      })}`,
+      title: m.error_questions_not_copied_title(),
+    });
+    expect(unexpectedErrorId(error)).toBeNull();
+  });
+
   it.each([
     ['grading_limit', 429, m.error_grading_limit_title()],
     ['invite_recently_sent', 429, m.error_invite_recently_sent_title()],

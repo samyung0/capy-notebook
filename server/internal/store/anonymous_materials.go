@@ -556,14 +556,15 @@ func cardsShowFilm(cards []materialdoc.Card, fileID string) bool {
 }
 
 // anonymousFilm reads a ready, untrashed film owned by the still visible
-// material's owner, never a member's submission. As in a file clone, a
-// workspace file's owner is the workspace owner, not its payer.
+// material's owner, never a member's submission or a bank question's film. As
+// in a file clone, a workspace file's owner is the workspace owner, not its
+// payer.
 func (s *Store) anonymousFilm(ctx context.Context, materialID, kind, fileID string) (AnonymousFilmFile, error) {
 	var film AnonymousFilmFile
 	err := s.pool.QueryRow(ctx, `SELECT f.blob_path, f.film_display, COALESCE(f.thumbnail_key,'')
 		FROM files f LEFT JOIN workspaces w ON w.id=f.workspace_id
 		WHERE f.id=$3 AND f.kind='film' AND f.status='ready' AND f.trashed_at IS NULL
-		AND f.submission_position IS NULL AND COALESCE(f.blob_path,'') <> ''
+		AND f.submission_position IS NULL AND f.bank_question_id IS NULL AND COALESCE(f.blob_path,'') <> ''
 		AND EXISTS (SELECT 1`+anonymousMaterialFrom+`
 			AND m.owner_user_id=COALESCE(w.user_id, f.user_id))`,
 		materialID, kind, fileID).Scan(&film.Path, &film.Display, &film.ThumbnailKey)

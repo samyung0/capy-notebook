@@ -137,7 +137,7 @@ func itemUnionSQL(all, canvases bool) string {
 			f.size_bytes AS size, f.kind::text AS kind, lower(` + fileWorkspaceNameSQL + `) AS ws_name,
 			NULLIF(f.workspace_id, '') AS workspace_id, f.topic_id
 		FROM files f LEFT JOIN workspaces w ON w.id=f.workspace_id
-		WHERE ` + scope + ` AND f.trashed_at IS NULL AND f.submission_position IS NULL`
+		WHERE ` + scope + ` AND f.trashed_at IS NULL AND f.submission_position IS NULL AND f.bank_question_id IS NULL`
 	}
 	materialBranch := func(scope string) string {
 		return `SELECT 'material', m.id, 'material:' || m.id, m.created_at, lower(m.title),
@@ -196,6 +196,10 @@ func itemUnionSQL(all, canvases bool) string {
 	SELECT 'embed', a.id, 'embed:' || a.id, a.created_at, '', a.size_bytes, a.purpose::text, '', NULL, NULL
 		FROM editor_assets a JOIN item_bank_questions q ON q.id=a.bank_question_id
 		WHERE a.user_id=$1 AND a.status='ready' AND a.trashed_at IS NULL AND a.purpose IN ('image','audio')
+	UNION ALL
+	-- A bank question's film, listed as its images are (Epo 2026-12-23).
+	SELECT 'embed', f.id, 'embed:' || f.id, f.added_at, '', f.size_bytes, 'film', '', NULL, NULL
+		FROM files f WHERE f.user_id=$1 AND f.bank_question_id IS NOT NULL
 	UNION ALL
 	-- A workspace's or bank's cover image, named after its item.
 	SELECT 'embed', a.id, 'embed:' || a.id, a.created_at,

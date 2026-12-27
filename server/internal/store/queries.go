@@ -130,7 +130,7 @@ func (s *Store) Search(ctx context.Context, userID, q string) ([]SearchResult, e
 		JOIN users owner ON owner.id=COALESCE(w.user_id, f.user_id)
 		WHERE (f.workspace_id IN (`+visibleWorkspacesSQL("$2")+`) OR (f.workspace_id IS NULL AND f.user_id=$2))
 			AND owner.deleted_at IS NULL AND owner.deletion_requested_at IS NULL AND owner.suspended_at IS NULL
-			AND f.trashed_at IS NULL AND f.submission_position IS NULL AND `+searchMatch("f.name")+`
+			AND f.trashed_at IS NULL AND f.submission_position IS NULL AND f.bank_question_id IS NULL AND `+searchMatch("f.name")+`
 			AND workspace_item_visible(f.hidden, f.workspace_id, $2)
 		ORDER BY `+searchRank("f.name")+`
 		LIMIT `+strconv.Itoa(searchSectionLimit), like, userID, strings.ToLower(q))
@@ -1356,7 +1356,7 @@ func (s *Store) UpdateFile(ctx context.Context, actorID, id string, p FilePatch)
 	var wsID, payerID string
 	// A submission keeps its name as handed in (Epo 2026-11-25).
 	if err := tx.QueryRow(ctx, `SELECT COALESCE(workspace_id, ''), user_id FROM files
-		WHERE id=$1 AND trashed_at IS NULL AND submission_position IS NULL`, id).
+		WHERE id=$1 AND trashed_at IS NULL AND submission_position IS NULL AND bank_question_id IS NULL`, id).
 		Scan(&wsID, &payerID); err != nil {
 		if isNoRows(err) {
 			return File{}, ErrNotFound

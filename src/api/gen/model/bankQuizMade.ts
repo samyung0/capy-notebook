@@ -32,7 +32,7 @@ export interface BankQuizMade {
   cover?: Cover;
   createdAt: string;
   description?: string;
-  /** Images the copies left out, by the bank question copied: not ready, or no longer there */
+  /** Images and films the copies left out, by the bank question copied: not ready, no longer there, or a film over the caller's per-file plan cap */
   droppedAssets: DroppedAsset[];
   embedCredits?: BankQuizMadeEmbedCredits;
   hidden?: boolean;
@@ -48,7 +48,7 @@ export interface BankQuizMade {
   position: number;
   privacy: Privacy;
   provenance?: Provenance;
-  /** The new quiz's question ids, in the order of questionIds */
+  /** The new quiz's question ids, in the order of questionIds, without a question left out (droppedAssets) */
   questionIds: string[];
   /** @nullable */
   removedAssetIds?: string[] | null;

@@ -94,7 +94,8 @@ export const mockImageAssets = (materialId: string) =>
     .map(([id]) => id);
 
 /** The viewer's images and audio (M16) as GET /api/items lists them: one in a
- * set it can open, one in a note it can no longer open, and a cover image.
+ * set it can open, one in a note it can no longer open, a bank question's film
+ * and a cover image.
  * Deletes splice it. */
 export const embeds: EditorAssetItem[] = [
   {
@@ -120,6 +121,18 @@ export const embeds: EditorAssetItem[] = [
     purpose: 'image',
     sizeBytes: 482_000,
     workspaceName: 'Study group',
+  },
+  {
+    assetId: 'f_mock_bank_film',
+    bank: true,
+    createdAt: new Date(Date.now() - 5 * 86_400_000).toISOString(),
+    lostAccess: false,
+    materialKind: 'quiz',
+    materialTitle: '',
+    name: 'Mitosis stages.cmv',
+    purpose: 'film',
+    sizeBytes: 148_000,
+    workspaceName: '',
   },
   coverEmbed,
 ];

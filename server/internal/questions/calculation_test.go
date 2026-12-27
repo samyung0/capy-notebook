@@ -240,9 +240,9 @@ func TestAgentCalculatedPartHoldsItsExample(t *testing.T) {
 	}
 }
 
-// Item banks take calculated templates as a quiz does and refuse films in
-// Rust's words (Epo 2026-12-21).
-func TestItemBankTakesTemplatesAndNoFilms(t *testing.T) {
+// An item bank's question is a quiz's: a calculated template (Epo 2026-12-21),
+// films included (Epo 2026-12-22). Only the shared bank refuses a film.
+func TestItemBankTakesTemplatesAndFilms(t *testing.T) {
 	q, err := ResolveCalculation(calculatedQuestion(gardenSpec), "", 0)
 	if err != nil {
 		t.Fatal(err)
@@ -252,11 +252,11 @@ func TestItemBankTakesTemplatesAndNoFilms(t *testing.T) {
 	part["calculation"] = gardenSpec
 	delete(part["answer"].(map[string]any), "shuffle")
 	q["parts"] = []any{part}
-	if err := Validate(q, Policy{ItemBank: true}); err != nil {
+	q["stem"] = []any{map[string]any{"type": "film", "fileId": "f1"}}
+	if err := Validate(q, Policy{}); err != nil {
 		t.Fatal(err)
 	}
-	q["stem"] = []any{map[string]any{"type": "film", "fileId": "f1"}}
-	if err := Validate(q, Policy{ItemBank: true}); err == nil || !strings.Contains(err.Error(), "bank questions can't hold a film") {
+	if err := Validate(q, Policy{Bank: true}); err == nil || !strings.Contains(err.Error(), "bank questions can't hold a film") {
 		t.Fatal(err)
 	}
 }

@@ -143,6 +143,7 @@ overrides:
   "ws@>=8 <8.23.0": 8.23.0
   "css-what@<8.1.0": 8.1.0
   "mammoth@<1.12.3": 1.12.3
+  "es-toolkit@<1.53.1": 1.53.1
   "hast-util-raw@<9.2.2": 9.2.2
   "hast-util-from-html@<2.1.0": 2.1.0
   "parse5@>=7 <8.1.1": 8.1.1
@@ -164,3 +165,15 @@ auditConfig:
     # input reaches it (Epo 2026-11-06). html-to-text and ultracite also pull it in,
     # as dev tools.
     - GHSA-gcqx-w48m-w2h4
+    # domutils <=4.0.2 slow or overflowing walks of deeply nested documents; fixed
+    # in 4.1.0, ESM only and up to three majors past what asks for it. The app runs
+    # it in the browser alone: juice > cheerio, for note paste and Word export, so
+    # at worst the user's own tab hangs. html-to-vdom's htmlparser2 names it and
+    # never calls it, and the diagram worker's linkedom/worker bundles its own copy,
+    # under the draw's time limit. Recheck 2027-01-05 (Epo 2026-12-23).
+    - GHSA-42h4-gpjh-8xhf
+    - GHSA-67qx-9g9r-35qr
+    - GHSA-5pwf-qwq7-cwxj
+    - GHSA-f3vc-4w2g-4762
+    - GHSA-pvqx-4ghw-x6gp
+    - GHSA-qx47-vpjg-465w

@@ -12,4 +12,5 @@ export const EditorAssetItemPurpose = {
   image: 'image',
   audio: 'audio',
   cover: 'cover',
+  film: 'film',
 } as const;

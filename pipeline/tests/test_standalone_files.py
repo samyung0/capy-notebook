@@ -435,3 +435,36 @@ async def test_a_donor_stays_within_its_owners_standalone_files(owner):
 
     assert donor is not None and donor["id"] == association["content_id"]
     assert from_workspace is None
+
+
+@pytest.mark.integration
+async def test_account_chat_finds_no_bank_questions_film(owner):
+    """A bank question's film is a file of the question's own (Epo 2026-12-22):
+    no search by name shows it, unlike its owner's other standalone files."""
+    from pipeline.retrieval import store
+
+    film = f"f_{secrets.token_hex(6)}"
+    question = f"bq_{secrets.token_hex(6)}"
+    with psycopg.connect(owner["dsn"], autocommit=True) as conn:
+        conn.execute(
+            """
+            INSERT INTO item_bank_questions (id, bank_id, question)
+            SELECT %s, id, '{}' FROM item_banks WHERE user_id = %s AND is_default
+            """,
+            (question, owner["id"]),
+        )
+        conn.execute(
+            """
+            INSERT INTO files (id, user_id, name, kind, size_bytes, status,
+                               blob_path, bank_question_id)
+            VALUES (%s, %s, 'deck film.cmv', 'film', 1024, 'ready', %s, %s)
+            """,
+            (film, owner["id"], f"films/{film}", question),
+        )
+
+    hits = await store.summary_search(
+        user_id=owner["id"], workspace_ids=[], query="deck", limit=10
+    )
+
+    files = owner["files"]
+    assert {hit["id"] for hit in hits} == {files["first"], files["second"]}

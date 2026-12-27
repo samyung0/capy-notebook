@@ -11,7 +11,7 @@ export interface ItemBankQuestionWrite {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   createdAt: string;
-  /** Images the question named that were left out: the caller cannot read them, they are not ready, a cover, over the caller's plan cap, or no image */
+  /** Images and films (by file id) the question named that were left out: the caller cannot read them, they are not ready, a cover, an image over the caller's plan cap, or neither */
   droppedAssets: DroppedAsset[];
   id: string;
   question: ItemBankQuestionWriteQuestion;

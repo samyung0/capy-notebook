@@ -3,6 +3,7 @@ package httpapi
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"image"
@@ -472,8 +473,9 @@ func TestMCPItemBankSaveQuestions(t *testing.T) {
 	}
 }
 
-// A member's agent naming an image of a graded quiz live for them is refused
-// (D33), and nothing is written.
+// A member's agent naming an image or a film of a graded quiz live for them is
+// refused (D33; Epo 2026-12-23), nothing is written, and the film does not
+// download, until they submit.
 func TestMCPItemBankHoldsBackLiveQuizImages(t *testing.T) {
 	f := newMCPClass(t)
 	ctx := context.Background()
@@ -497,10 +499,44 @@ func TestMCPItemBankHoldsBackLiveQuizImages(t *testing.T) {
 	if !isErr || text != "Image "+image+" is part of a graded quiz the user has not submitted yet, so it cannot be copied into a bank. Nothing was saved." || n != 0 {
 		t.Fatalf("a live quiz's image = %s, %d written", text, n)
 	}
+
+	film := "f_" + rand.Text()
+	if _, _, err := f.blobs.Put("films/"+film, strings.NewReader("film")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.Pool().Exec(ctx, `INSERT INTO files (id, workspace_id, user_id, name, kind, status, size_bytes, blob_path, hidden)
+		VALUES ($1,$2,$3,'exam.cmv','film','ready',500,'films/'||$1,true)`, film, f.class.ID, f.user); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.Pool().Exec(ctx, `UPDATE assignments SET questions=jsonb_set(questions, '{0,stem}',
+		jsonb_build_array(jsonb_build_object('type','film','fileId',$2::text))) WHERE id=$1`, made.Assignment.ID, film); err != nil {
+		t.Fatal(err)
+	}
+	withFilm := mcpBankQuestion("Copied")
+	withFilm["stem"] = []any{map[string]any{"type": "film", "fileId": film}}
+	save := func() (string, bool) {
+		return callMCPTool(t, f.writeSession(t, f.member), "save_questions", map[string]any{"bank_id": bank.ID, "questions": []any{withFilm}}, nil)
+	}
+	text, isErr = save()
+	_ = f.st.Pool().QueryRow(ctx, `SELECT count(*) FROM item_bank_questions WHERE bank_id=$1`, bank.ID).Scan(&n)
+	if !isErr || !strings.HasPrefix(text, "Film "+film+" is part of a graded quiz") || n != 0 {
+		t.Fatalf("a live quiz's film = %s, %d written", text, n)
+	}
+	download := map[string]any{"file_id": film}
+	if text := mcpRefusal(t, f, f.member, "download_file", download); !strings.Contains(text, "graded quiz the user has not submitted yet") {
+		t.Fatalf("a live quiz's film downloads = %s", text)
+	}
+	if text, isErr := callMCPTool(t, f.writeSession(t, f.user), "download_file", download, nil); isErr {
+		t.Fatalf("the teacher's download = %s", text)
+	}
+	f.app(t, f.member, http.MethodPost, "/api/assignment-attempts/"+started.ID+"/submit", map[string]any{"answers": map[string]any{}}, nil)
+	if text, isErr := callMCPTool(t, f.writeSession(t, f.member), "download_file", download, nil); isErr {
+		t.Fatalf("once submitted, the download = %s", text)
+	}
 }
 
-// An insert that fails before its edit is sent deletes the image copies the
-// request made, and their storage with them. The route cannot reach this
+// An insert that fails before its edit is sent deletes the image and film
+// copies the request made, and their storage with them. The route cannot reach this
 // today (the store holds copies to a stricter check first), so the copies
 // are made up here.
 func TestBankInsertDiscardsCopiesBeforeTheEdit(t *testing.T) {
@@ -513,14 +549,19 @@ func TestBankInsertDiscardsCopiesBeforeTheEdit(t *testing.T) {
 	}
 	quiz := f.makeQuiz(t)
 	before := used()
-	copied := f.seedImage(t, quiz.ID, f.user)
-	copies := store.BankQuizCopies{Questions: []map[string]any{{"id": "q1", "layout": "bogus"}}, AssetIDs: []string{copied}}
+	copied, film := f.seedImage(t, quiz.ID, f.user), "f_"+rand.Text()
+	if _, err := f.st.Pool().Exec(ctx, `INSERT INTO files (id, user_id, name, kind, status, size_bytes, blob_path)
+		VALUES ($1,$2,'wave.cmv','film','ready',500,'films/'||$1)`, film, f.user); err != nil {
+		t.Fatal(err)
+	}
+	copies := store.BankQuizCopies{Questions: []map[string]any{{"id": "q1", "layout": "bogus"}}, AssetIDs: []string{copied}, FilmIDs: []string{film}}
 	err := (&api{s: f.st}).insertBankCopies(auth.WithUserID(ctx, f.user), quiz, copies)
 	if err == nil || !strings.Contains(err.Error(), "invalid question") {
 		t.Fatalf("insert = %v", err)
 	}
 	var left int
-	if err := f.st.Pool().QueryRow(ctx, `SELECT count(*) FROM editor_assets WHERE id=$1`, copied).Scan(&left); err != nil ||
+	if err := f.st.Pool().QueryRow(ctx, `SELECT (SELECT count(*) FROM editor_assets WHERE id=$1)
+		+ (SELECT count(*) FROM files WHERE id=$2)`, copied, film).Scan(&left); err != nil ||
 		left != 0 || used() != before {
 		t.Fatalf("after: %d copies left, %d bytes used (was %d), %v", left, used(), before, err)
 	}
@@ -586,6 +627,8 @@ func TestMCPItemBankCopy(t *testing.T) {
 		ImagesDropped []struct {
 			QuestionID string `json:"question_id"`
 			AssetID    string `json:"asset_id"`
+			LimitBytes int64  `json:"limit_bytes"`
+			LeftOut    bool   `json:"question_left_out"`
 		} `json:"images_dropped"`
 	}
 	// Each copy's text, by the ids a copy returned.
@@ -678,6 +721,57 @@ func TestMCPItemBankCopy(t *testing.T) {
 	if out.Bank == nil || out.Bank.Name != "Source copy" || out.Copied != 2 ||
 		!slices.Equal(texts(out.Bank.ID, out.QuestionIDs), []string{"Question 1", "Question 0"}) {
 		t.Fatalf("duplicate = %+v", out)
+	}
+
+	// A question holding only a film over the plan's file size is left out and
+	// named with the cap; alone, or moved, it is refused naming the reason, and
+	// so is a move of one that holds more (Epo 2026-12-23).
+	limits, err := f.st.PayerPlanLimits(ctx, f.user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	filmed := func(bare bool) (string, string) {
+		t.Helper()
+		film := "f_" + rand.Text()
+		if _, err := f.st.Pool().Exec(ctx, `INSERT INTO files (id, user_id, name, kind, status, size_bytes, blob_path)
+			VALUES ($1,$2,'wave.cmv','film','ready',500,'films/'||$1)`, film, f.user); err != nil {
+			t.Fatal(err)
+		}
+		q := mcpBankQuestion("Watch")
+		block := map[string]any{"type": "film", "fileId": film}
+		if bare {
+			q["parts"].([]any)[0].(map[string]any)["blocks"] = []any{block}
+		} else {
+			q["stem"] = []any{block}
+		}
+		made, err := f.st.CreateItemBankQuestion(ctx, f.user, source.ID, q, []string{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var own string
+		if err := f.st.Pool().QueryRow(ctx, `UPDATE files SET size_bytes=$2 WHERE bank_question_id=$1 RETURNING id`, made.ID, limits.SourceFileBytes+1).Scan(&own); err != nil {
+			t.Fatal(err)
+		}
+		return made.ID, own
+	}
+	bare, bareFilm := filmed(true)
+	texted, _ := filmed(false)
+	out = copyOut{}
+	callMCPTool(t, s, "copy_bank_questions", map[string]any{"bank_id": source.ID, "question_ids": []string{bare, ids[1]}, "target_bank_id": target.ID}, &out)
+	if out.Copied != 1 || !slices.Equal(texts(target.ID, out.QuestionIDs), []string{"Question 1"}) || len(out.ImagesDropped) != 1 ||
+		out.ImagesDropped[0].QuestionID != bare || out.ImagesDropped[0].AssetID != bareFilm ||
+		out.ImagesDropped[0].LimitBytes != limits.SourceFileBytes || !out.ImagesDropped[0].LeftOut {
+		t.Fatalf("a question left out = %+v", out)
+	}
+	for _, move := range []bool{false, true} {
+		if text, isErr := callMCPTool(t, s, "copy_bank_questions", map[string]any{"bank_id": source.ID, "question_ids": []string{bare}, "target_bank_id": target.ID, "move": move}, nil); !isErr ||
+			!strings.Contains(text, "file limit of") {
+			t.Fatalf("nothing left, move %v = %s", move, text)
+		}
+	}
+	if text, isErr := callMCPTool(t, s, "copy_bank_questions", map[string]any{"bank_id": source.ID, "question_ids": []string{texted}, "target_bank_id": target.ID, "move": true}, nil); !isErr ||
+		!strings.Contains(text, `the film "wave.cmv" is over`) {
+		t.Fatalf("a move losing a film = %s", text)
 	}
 
 	// The pictured question's image is unfinished: a copy into a bank leaves

@@ -185,15 +185,15 @@ describe('copied bank figures in a quiz', () => {
   });
 });
 
-// An item bank's question is a quiz's but holds no film (Epo 2026-12-21), in
-// Go's and Rust's words.
-it('keeps films out of item bank questions', () => {
+// Only the shared bank refuses a film, in Go's and Rust's words: an item bank's
+// question is a quiz's (Epo 2026-12-22).
+it('keeps films out of shared bank questions', () => {
   const question = {
     ...exampleQuestion('q'),
     stem: [{ fileId: 'f1', type: 'film' as const }],
   };
   expect(() => validateQuestion(question)).not.toThrow();
-  expect(() => validateQuestion(question, { itemBank: true })).toThrow(
+  expect(() => validateQuestion(question, { bank: true })).toThrow(
     "Bank questions can't hold a film."
   );
 });

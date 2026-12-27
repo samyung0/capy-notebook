@@ -29,6 +29,7 @@ import {
   bankName,
   bankSharing,
   questionCount,
+  toastLeftOut,
 } from '@/features/itemBanks/bankText';
 import { dayMonth } from '@/features/study/assignments/assignmentText';
 import { m } from '@/i18n';
@@ -302,11 +303,13 @@ export default function ItemBankPage() {
                   iconLeft="copy"
                   onClick={() =>
                     duplicate(bank.id, {
-                      onSuccess: (copy) =>
+                      onSuccess: (copy) => {
+                        toastLeftOut(copy.droppedAssets);
                         void navigate({
                           params: { bankId: copy.id },
                           to: '/question-banks/$bankId',
-                        }),
+                        });
+                      },
                     })
                   }
                   variant="outline"
