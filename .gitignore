@@ -118,7 +118,6 @@ e2e/uat/journey-runs/
 
 # --- Repository review evidence ---
 review-results/
-strix_runs/
 
 plate-playground-template
 .cursor-export/

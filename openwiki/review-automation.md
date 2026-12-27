@@ -2,7 +2,7 @@
 type: Guide
 title: "Repository review automation"
 description: "Where deterministic checks and agent-driven scans run, how local scan results reach GitHub, and what production promotion requires."
-tags: [security, review, uat, strix, codex, playwright, ci]
+tags: [security, review, uat, codex, playwright, ci]
 ---
 
 # Repository review automation
@@ -18,13 +18,11 @@ nothing deploys on push.
 | `ci.yml`: lint, types, unit, Go/Postgres, pipeline, Playwright, boundary contract            | `$review-repository` skill: reviewer lanes, challenger, report                                            |
 | `audit.yml`: dependency advisories per ecosystem on push and daily, daily image scan (Trivy) |                                                                                                           |
 | `uat-quality.yml`: smoke, release SHA, authorization and lifecycle checks                    | Codex Security source scan, `scripts/review/codex-security-scan.sh`, posts `source/codex-security`        |
-| `perf.yml`: editor budgets plus warn-only delta table                                        | Strix dynamic UAT scan, `scripts/review/strix-scan.sh`, posts `uat/strix`                                 |
+| `perf.yml`: editor budgets plus warn-only delta table                                        |                                                                                                           |
 | `agent-visibility.yml`: the Agent visibility lane on the e2e stack (no provider call)        |                                                                                                           |
 | `promote-production.yml`: reruns the three gates, then deploys                               | Ingest capacity benchmarks in `bench/parsers` against the ingest host (UAT is capped at one slice/worker) |
 
-GitHub holds no LLM key and no scanner instructions. Strix is
-`uv tool install strix-agent==1.5.3` plus Docker on the developer machine;
-Codex Security is the `codex-security` plugin of the Codex CLI.
+GitHub holds no LLM key and no scanner instructions. Codex Security is the `codex-security` plugin of the Codex CLI.
 
 Manual account and infrastructure setup is in
 [`deployment-runbook.md`](deployment-runbook.md#12-uat-review-environment-and-external-service-sandboxes).
@@ -42,8 +40,8 @@ that exact SHA:
    agents' read paths (Q531; the lane in
    [test-catalog.md](test-catalog.md#agent-visibility-lane-pipelineteststack)).
 
-Local scans post `source/codex-security` and `uat/strix` commit statuses as
-evidence, but promotion does not read them.
+The local scan posts a `source/codex-security` commit status as evidence, but
+promotion does not read it.
 
 Then the protected `production` environment approval is the release action.
 `deploy-uat.yml` is manual dispatch only: every UAT staging plus its gate is a
@@ -67,16 +65,6 @@ validates with `scripts/review/validate-codex-scan.mjs`: manifest sealed as
 `deep` repeats independent Standard scans for hours; use it only when a
 release review asks for it.
 
-`pnpm review:uat:strix [quick|standard|deep] [budget-usd]` reads
-`deploy/.env.uat`, requires `UAT_TARGET_AUTHORIZED=true`, secure schemes, and
-hosts listed in `UAT_ALLOWED_HOSTS`, then scans the UAT SPA, gateway, and
-`openapi.yaml` with `review/strix-uat.md` as rules of engagement.
-`STRIX_UAT_AUTH_INSTRUCTIONS`, if set, is appended to a mode-0600 temp file
-deleted at exit. Validation always enforces findings: high or critical fails,
-an incomplete run fails, and spend at 95% of the budget fails because coverage
-may have stopped at the cap. The status lands on the SHA the UAT gateway
-reports in `X-Capy-Release`, not on the local checkout.
-
 Other local commands:
 
 | Command                                    | Purpose                                                                   |
@@ -84,14 +72,13 @@ Other local commands:
 | `scripts/review/preflight.sh local`        | Check local review prerequisites.                                         |
 | `scripts/review/preflight.sh source`       | Check `codex` and `gh` before a source scan.                              |
 | `scripts/review/preflight.sh uat`          | Validate exact UAT authorization and allowed hosts.                       |
-| `scripts/review/preflight.sh uat-security` | Also require `strix`, `STRIX_LLM`, `LLM_API_KEY`.                         |
 | `scripts/review/run-local-tests.sh --list` | Print the local deterministic matrix.                                     |
 | `pnpm review:local` / `review:local:full`  | Fast static/unit/offline matrix; `full` adds Go, pipeline, browser, perf. |
 | `node scripts/review/source-snapshot.mjs`  | Record revision and source-tree metadata under `review-results/`.         |
 | `pnpm review:uat:smoke`                    | Probe the authorized UAT SPA, gateway, collab, and the ops Access gate.   |
 | `pnpm e2e:uat`                             | Clerk-backed authorization checks against UAT.                            |
 | `pnpm review:validate-boundaries`          | Prove no workflow is scheduled, runs a scanner, or stages UAT on push.    |
-| `pnpm review:validate-scanners`            | Test the Strix and Codex result validators.                               |
+| `pnpm review:validate-scanners`            | Test the Codex result validator.                                         |
 
 `deploy/.env.uat.example` documents the values; copy it to the ignored
 `deploy/.env.uat` or run `scripts/review/setup-uat.sh`.
@@ -112,7 +99,7 @@ when it was unavailable or not run, and a clean report without a scan is
 when any workflow other than `audit.yml` and `agent-visibility.yml`
 declares `schedule`, when any
 workflow contains a scanner invocation
-(`strix-scan.sh`, `strix-agent`, `codex-security-scan.sh`, `codex exec`), when
+(`codex-security-scan.sh`, `codex exec`), when
 `uat-quality.yml`, `perf.yml` or `agent-visibility.yml` stops being both
 dispatchable and callable,
 when `deploy-uat.yml` has any trigger besides `workflow_dispatch`, or when

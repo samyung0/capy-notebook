@@ -32,10 +32,10 @@ This repository defines deployment as follows:
    to UAT and re-runs the deterministic UAT gate and the editor perf budgets;
    all must pass. Only then does it reach the protected `production` GitHub
    environment. Approving that environment is the release action.
-3. **Code review and agent scans:** `$review-repository`, the Codex Security
-   source scan, and the Strix UAT scan run only on a developer machine when a
-   person starts them. Their commit statuses are evidence for the releaser;
-   no workflow reads them. See `review-automation.md`.
+3. **Code review and agent scans:** `$review-repository` and the Codex Security
+   source scan run only on a developer machine when a person starts them. The
+   scan's commit status is evidence for the releaser; no workflow reads it. See
+   `review-automation.md`.
 
 Configure `main` branch protection to require `CI`. Configure the `uat`
 environment without a reviewer so post-CI deployment can run unattended.
@@ -3825,8 +3825,8 @@ ssh -i ~/.ssh/id_ed25519_capy_uat root@159.195.250.206 \
 This section is the manual counterpart to the repository's review automation.
 There is no deployed UAT system yet, so complete it only when rapid local
 development has settled enough to keep an environment running. Until then,
-source review and local tests work normally; remote smoke, authenticated
-authorization tests, and Strix UAT scans must remain disabled.
+source review and local tests work normally; remote smoke and
+authenticated authorization tests must remain disabled.
 
 Start the guided setup from the repository root:
 
@@ -3856,7 +3856,6 @@ never mounts that volume.
 | Stripe              | `Capy Notebook Dev` sandbox, `stripe listen` | named UAT sandbox with a registered endpoint                                             | live mode                                       |
 | Product mail        | log backend, no credentials          | Cloudflare Email Service from `uat.capynotebook.com`; journey inbox on `inbox.uat`          | Cloudflare Email Service on the production domain |
 | Users and content   | developer fixtures                   | synthetic accounts and fixtures only                                                        | real users and content                          |
-| Scanner credentials | local only                           | GitHub `uat` environment                                                                    | never supplied to scanners                      |
 
 Do not clone a production database, user table, object bucket, Clerk users, API
 keys, or webhook secrets into UAT. Never set `AUTH_DISABLED`,
@@ -4156,7 +4155,7 @@ first production release.
 
 Stripe credentials are GitHub environment deployment secrets. Keep the matching
 sandbox values in ignored `deploy/.env.uat` and upload through `env:push`; each
-deploy renders them into the app host's env file. Scanner-only credentials remain local.
+deploy renders them into the app host's env file.
 
 Leaving the gateway's Stripe secret, webhook secret, and Pro price blank keeps
 billing disabled. If either `STRIPE_WEBHOOK_SECRET` or `STRIPE_PRICE_PRO` is
@@ -4187,7 +4186,7 @@ nothing; share and comment mentions are in-app only.
 
 | Template | Sent when | Opt-out |
 | --- | --- | --- |
-| `welcome` | the starter workspace is provisioned, once per account; skipped for Clerk test addresses (`+clerk_test@`, the UAT journey actors and seeds) | none |
+| `welcome` | the starter workspace is provisioned, once per account; skipped for Clerk test addresses (`+clerk_test@`, the UAT journey actors) | none |
 | `workspace-invite` | an owner invites someone (an acceptance tells the owner in-app only) | workspace invitations |
 | `subscription-started` | a Pro subscription first entitles, once per subscription | billing |
 | `subscription-cancelled` | cancel-at-period-end turns on, once per period end | billing |
@@ -4293,8 +4292,8 @@ cleanup.
 
 Create GitHub environments `uat` and `production`, restricted to `main`. Keep
 UAT without a reviewer for post-CI deployment and retain production's release
-approval protection. Codex Security and Strix still run locally; Actions checks
-their commit statuses and never receives local scanner credentials.
+approval protection. Codex Security still runs locally; Actions
+never receives local scanner credentials.
 
 `deploy/env-manifest.json` classifies each supported input as a GitHub variable
 or secret and names its deployment targets. Both complete examples include
@@ -4343,8 +4342,7 @@ pnpm env:push --file deploy/.env.uat --environment uat --repo samyung0/capy-note
 The uploader needs `gh auth login` with repository/environment administration
 access. It sends secrets through stdin, rejects unknown/duplicate keys, and
 does no shell expansion. An explicit blank deletes that key in GitHub; omitted
-keys are left alone. Review-only `STRIX_*`, `LLM_API_KEY`, tunnel/dev controls,
-and derived release values remain local. Double-quoted `\n` escapes can hold
+keys are left alone. Tunnel/dev controls and derived release values remain local. Double-quoted `\n` escapes can hold
 an SSH private key. Do not put actual multiline shell fragments in the file.
 
 Every deployment reads GitHub's environment values afresh and renders private
@@ -4442,8 +4440,8 @@ UAT merely to fill a missing input.
 
 Deterministic quality URLs, authorization flag, synthetic account emails and
 fixture IDs belong in the GitHub `uat` environment and use the same upload
-path. The local scanner authorization flag still requires explicit permission
-to scan that UAT target.
+path. The authorization flag still requires explicit permission
+to test that UAT target.
 
 Use **Deploy UAT** for the app/backend/site release, **Deploy ingest** for the
 ingest host against an already matching backend SHA — leave its `revision` blank
@@ -4536,12 +4534,11 @@ first. Roll back compatible Ops changes by selecting a previous passing SHA.
 3. Dispatch **Performance** (`perf.yml`) once so later runs have a baseline to diff. No
    workflow has a schedule and no workflow stages UAT on push.
 4. Before a promotion, on the developer machine with `gh auth login` done:
-   run `pnpm review:source:codex` on the clean candidate checkout, and
-   `pnpm review:uat:strix` while UAT serves that SHA. Each posts its commit
-   status (`source/codex-security`, `uat/strix`) on the SHA as evidence for
-   the releaser. Triage candidates rather than suppressing unexplained results.
+   run `pnpm review:source:codex` on the clean candidate checkout. It posts its
+   commit status (`source/codex-security`) on the SHA as evidence for the
+   releaser. Triage candidates rather than suppressing unexplained results.
    When the release warrants the full review, invoke `$review-repository` in
-   `release` mode; it runs both scans as part of its procedure.
+   `release` mode; it runs that scan as part of its procedure.
 5. Perform the manual Stripe sandbox sequence in §12.4 plus the release checks
    for over-quota/suspension, ingest/index/search, cleanup, reconciliation,
    collaboration revocation, and recovery until dedicated synthetic fixtures
@@ -4581,7 +4578,8 @@ creating accounts. The ignored environment file must select the UAT URLs and
 contain the UAT Clerk backend key. The script also verifies the key's primary
 Clerk domain before changing accounts.
 
-The approved emails are `capy-uat-{owner,editor,viewer,other}+clerk_test@stablestudio.org`.
+The approved emails are `capy-uat-{owner,editor,viewer,other}@stablestudio.org`.
+`+clerk_test` addresses are for the journeys' disposable accounts only.
 Missing users are created through Clerk's backend API with verified email
 addresses and no password or invitation. Existing users must remain active with
 the matching verified primary email. UAT browser tests use short-lived sign-in
@@ -4596,10 +4594,10 @@ restores deleted data or overwrites existing note content. Storage is accounted
 through the normal database triggers.
 
 Every run, including `--accounts-only`, also keeps two plan test accounts for
-manual testing outside the fixture: `capy-uat-free+clerk_test@stablestudio.org`
-and `capy-uat-pro+clerk_test@stablestudio.org`. Clerk's `user.created` webhook
+manual testing outside the fixture: `capy-uat-free@stablestudio.org`
+and `capy-uat-pro@stablestudio.org`. Clerk's `user.created` webhook
 gives each its application user and default workspace. The pro account is kept
-on one live Stripe sandbox Pro subscription (customer with `metadata.user_id`,
+on one live Stripe sandbox Pro subscription (customer found by `metadata.user_id`,
 Stripe's 4242 test card, `STRIPE_PRICE_PRO`) that renews monthly on that card;
 the app's subscription webhook makes the account Pro. A rerun reuses a live
 subscription and subscribes again only after it lapsed. The run that first
@@ -4609,8 +4607,9 @@ The environment file needs a `sk_test_` `STRIPE_SECRET_KEY` for
 `UAT_STRIPE_ACCOUNT_ID`. The free account never subscribes.
 
 Sign in to any seeded account at `https://uat.capynotebook.com` with its
-email and Clerk's fixed test code `424242` (no mail is sent). Automated journeys
-do not use these long-lived accounts; they create their own per run.
+email and the code Clerk mails to it. The `stablestudio.org` catch-all mailbox
+receives that code and the accounts' app mail. Automated journeys do not use
+these long-lived accounts; they create their own per run.
 
 To prepare or verify only the Clerk accounts while the backend is unavailable:
 

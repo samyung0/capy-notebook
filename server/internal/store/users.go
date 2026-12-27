@@ -356,7 +356,7 @@ func (s *Store) CreateDefaultWorkspace(ctx context.Context, userID string) (Star
 	}
 	// Provisioning runs once per account on the server, so it is where the
 	// welcome mail starts; onboarding's Confirm and Skip are client-only.
-	// Clerk test addresses (UAT journeys and seeds) get none, saving quota.
+	// Clerk test addresses (UAT journeys) get none, saving quota.
 	toEmail := ""
 	if email != nil && !strings.Contains(strings.ToLower(*email), "+clerk_test@") {
 		toEmail = *email
