@@ -2,8 +2,9 @@
 // third-party actions pinned by commit, a limited token per workflow, no token
 // left in git config after checkout, no expression expanded inside a run
 // script, secrets only on the steps that use them and each by name, a
-// vulnerability job per ecosystem on every push and daily, an image scan, and
-// no workers.dev or preview URL for any Worker.
+// vulnerability job per ecosystem on every push and daily, an image scan, no
+// workers.dev or preview URL for any Worker, and no browser recording in the
+// public artifacts of the signed-in UAT suite.
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -304,4 +305,34 @@ test('no Worker publishes a workers.dev or preview URL, with or without --env', 
       assert.equal(target.preview_urls, false, `${file} ${name}`);
     }
   }
+});
+
+test('the signed-in UAT suite records nothing in CI, whose artifacts are public', () => {
+  const config = read('e2e/uat/playwright.uat.config.ts');
+  for (const recording of ['screenshot', 'trace', 'video']) {
+    assert.match(
+      config,
+      new RegExp(`^ +${recording}: process\\.env\\.CI \\? 'off' : `, 'm'),
+      recording
+    );
+  }
+});
+
+// The suites run from the deployed revision, so the upload steps, which come
+// from main, must keep recordings out whatever that revision's config does.
+test('the UAT quality uploads leave recordings out', () => {
+  const { jobs } = parse(read('.github/workflows/uat-quality.yml'));
+  const uploaded = (job) =>
+    jobs[job].steps
+      .filter((step) => step.uses?.startsWith('actions/upload-artifact@'))
+      .map((step) => step.with.path.trim().split('\n'));
+  assert.deepEqual(uploaded('authenticated_browser'), [
+    [
+      'e2e/uat/report/index.html',
+      'e2e/uat/report/data/*.md',
+      'e2e/uat/test-results/**/error-context.md',
+    ],
+  ]);
+  const run = `e2e/uat/journey-runs/${EXPRESSION} env.UAT_RUN_ID }}/`;
+  assert.deepEqual(uploaded('critical_paths'), [[run, `!${run}**/*.zip`]]);
 });

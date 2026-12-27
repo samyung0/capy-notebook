@@ -146,8 +146,9 @@ the status and `cf-cache-status`, `age` and the `cf-ray` colo of its
 response, and under `marks` the product's `capy:office:*` marks from every
 realm with their details, a worker's stages as its frame marked them) and `office-load-<format>-<size>-<open>.zip`,
 the Playwright trace with screenshots (`npx playwright show-trace <zip>`;
-its screencast costs every open alike). Traces keep the run's short-lived
-session headers; cleanup deletes the accounts before the upload.
+its screencast costs every open alike). The repository's
+artifacts are public, so the upload leaves traces out: run the measurement
+locally for one.
 
 All times are milliseconds after the tab's navigation start:
 

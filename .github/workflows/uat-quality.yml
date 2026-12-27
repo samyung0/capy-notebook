@@ -126,6 +126,8 @@ jobs:
           UAT_TARGET_AUTHORIZED: ${{ vars.UAT_TARGET_AUTHORIZED }}
           UAT_VIEWER_EMAIL: ${{ vars.UAT_VIEWER_EMAIL }}
         run: pnpm e2e:uat
+      # Artifacts are public: only the report's text is named here, whatever the
+      # deployed revision's config records.
       - name: Upload Playwright evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -133,8 +135,9 @@ jobs:
           if-no-files-found: ignore
           name: deterministic-uat-quality-${{ github.run_id }}
           path: |
-            e2e/uat/report/
-            e2e/uat/test-results/
+            e2e/uat/report/index.html
+            e2e/uat/report/data/*.md
+            e2e/uat/test-results/**/error-context.md
           retention-days: 30
 
   critical_paths:
@@ -263,11 +266,14 @@ jobs:
       - name: Close the database tunnel
         if: always()
         run: scripts/uat/journey-tunnel.sh stop
+      # Artifacts are public: the Office load traces (zip) stay out.
       - name: Upload sanitized journey evidence and cleanup report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           if-no-files-found: ignore
           name: uat-journeys-${{ env.UAT_RUN_ID }}
-          path: e2e/uat/journey-runs/${{ env.UAT_RUN_ID }}/
+          path: |
+            e2e/uat/journey-runs/${{ env.UAT_RUN_ID }}/
+            !e2e/uat/journey-runs/${{ env.UAT_RUN_ID }}/**/*.zip
           retention-days: 30

@@ -76,9 +76,10 @@ export default defineConfig({
   timeout: 60_000,
   use: {
     baseURL: process.env.UAT_APP_URL,
-    screenshot: 'only-on-failure',
-    trace: 'retain-on-failure',
-    video: 'retain-on-failure',
+    // CI artifacts are public, so recordings stay on local machines.
+    screenshot: process.env.CI ? 'off' : 'only-on-failure',
+    trace: process.env.CI ? 'off' : 'retain-on-failure',
+    video: process.env.CI ? 'off' : 'retain-on-failure',
   },
   workers: 1,
 });
