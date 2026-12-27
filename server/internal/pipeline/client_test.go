@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -81,5 +83,37 @@ func TestPostRawConnRefused(t *testing.T) {
 	c := New("http://127.0.0.1:1", "")
 	if _, err := c.PostRaw(context.Background(), "/x", map[string]any{"a": 1}); err == nil {
 		t.Errorf("expected connection error")
+	}
+}
+
+// net/http keeps a request until its answer's body is closed: a stream that
+// runs on for minutes keeps none of the JSON it was asked with.
+func TestPostStreamLetsItsRequestGo(t *testing.T) {
+	const size = 32 << 20
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if n, _ := io.Copy(io.Discard, r.Body); n != r.ContentLength || n < size {
+			t.Errorf("read %d bytes of %d", n, r.ContentLength)
+		}
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+	held := func() int64 {
+		var m runtime.MemStats
+		// encoding/json pools its buffer, which goes on the second.
+		runtime.GC()
+		runtime.GC()
+		runtime.ReadMemStats(&m)
+		return int64(m.HeapAlloc)
+	}
+	before := held()
+	stream, err := New(srv.URL, "").PostStream(context.Background(), "/extract",
+		map[string]string{"image": strings.Repeat("A", size)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	if grown := held() - before; grown > size/4 {
+		t.Errorf("an open stream holds %d MiB", grown>>20)
 	}
 }

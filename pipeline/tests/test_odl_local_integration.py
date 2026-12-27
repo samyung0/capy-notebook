@@ -21,6 +21,7 @@ import uuid
 import zipfile
 from dataclasses import asdict
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.parse import urlsplit
 
 import pymupdf
@@ -115,7 +116,6 @@ async def test_local_parser_index_capture_citations(workspace, monkeypatch, tmp_
     monkeypatch.setattr(cfg, "parser_token", "")
     monkeypatch.setattr(cfg, "parser_timeout", 180)
     monkeypatch.setattr(cfg, "b2_bucket", "")
-    monkeypatch.setattr(cfg, "capture_cache_dir", str(evidence / "capture-cache"))
     monkeypatch.setattr(cfg, "capture_max_edge", 800)
     health_response = await asyncio.to_thread(
         requests.get, base_url + "/healthz", timeout=10
@@ -266,7 +266,6 @@ async def test_local_parser_index_capture_citations(workspace, monkeypatch, tmp_
 
     monkeypatch.setattr(models, "embed", embed)
     monkeypatch.setattr(indexing, "summarize_file", summarize)
-    blob_key = f"sources/{file_id}"
     with workspace._connect() as connection:
         connection.execute(
             "UPDATE files SET kind='pdf', size_bytes=%s, parse_mode='fast' WHERE id=%s",
@@ -320,34 +319,37 @@ async def test_local_parser_index_capture_citations(workspace, monkeypatch, tmp_
         {"table": asdict(table_hit), "scan": asdict(scan_hit)},
     )
 
-    downloads = []
+    drawn = []
 
-    def download(key, target, max_bytes):
-        assert key == blob_key and source.stat().st_size <= max_bytes
-        shutil.copyfile(source, target)
-        downloads.append(key)
-        return source.stat().st_size, digest
+    async def draw(_call_id, drawn_id, page, bbox, max_edge):
+        """The user's browser, which draws a page the chat looks at."""
+        assert drawn_id == file_id
+        drawn.append(page)
+        jpeg, _box, size = capture.render(source, page, bbox, max_edge)
+        return jpeg, size
 
-    monkeypatch.setattr(capture.blobstore, "download_file", download)
     ctx = tools.ToolContext(
-        workspace_id=workspace.id, file_ids=[file_id], operations=contract.OPERATIONS
+        workspace_id=workspace.id,
+        file_ids=[file_id],
+        operations=contract.OPERATIONS,
+        pages=SimpleNamespace(draw=draw),
     )
     tools.assign_citations(ctx, [table_hit])
     refused = await tools.run("capture_page", {"file_id": file_id, "page": 2}, ctx)
-    assert refused.refused and not downloads and not ctx.pending_images
+    assert refused.refused and not drawn and not ctx.pending_images
     assert "Retrieve a passage" in refused.text()
     tools.assign_citations(ctx, [scan_hit])
     missing = await tools.run(
         "capture_page", {"file_id": "missing-file", "page": 1}, ctx
     )
-    assert missing.refused and not downloads
+    assert missing.refused and not drawn
     capture_result = await tools.run(
         "capture_page",
         {"file_id": file_id, "page": 2, "_tool_call_id": "scan-capture"},
         ctx,
     )
     assert not capture_result.refused and not capture_result.passages
-    assert len(ctx.citations) == 2 and len(downloads) == 1
+    assert len(ctx.citations) == 2 and drawn == [2]
     assert "already in the evidence as [2]" in capture_result.text()
     image_url = ctx.pending_images["scan-capture"][1]
     jpeg = base64.b64decode(image_url.split(",", 1)[1], validate=True)

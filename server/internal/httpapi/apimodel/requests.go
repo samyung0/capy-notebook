@@ -359,13 +359,14 @@ type ConfirmExtractionReq struct {
 }
 
 // ExtractionFile is one file of a run and the pages picked in it, counted from 1; an
-// image is page 1, and a text file goes whole with none. A Word or PowerPoint file
-// has no stored pages: the browser draws them (Epo 2026-11-05) and sends each picked
-// page here as a base64 JPEG, in Pages' order.
+// image is page 1, and a text file goes whole with none. The browser draws a PDF's, Word
+// file's or PowerPoint file's pages (Epo 2026-11-05) and sends each picked page here as a
+// base64 JPEG, in Pages' order; for a PDF, Layers says what each is.
 type ExtractionFile struct {
 	FileID string   `json:"fileId" minLength:"1"`
 	Pages  []int    `json:"pages,omitempty" nullable:"false"`
 	Images []string `json:"images,omitempty" nullable:"false"`
+	Layers []string `json:"layers,omitempty" nullable:"false" enum:"born_digital,scan,blank" doc:"What each of a PDF's pages is, in the order of pages: a typed page's indexed text is read with its image"`
 }
 
 // CreateSourceUploadReq is a streamed source upload's metadata part (see
@@ -648,4 +649,11 @@ type ReportEditIncidentReq struct {
 	// The bytes at risk: the drafts involved, or what the device held unsaved.
 	// 1 GiB is far above the 100 MB source state cap.
 	SizeBytes *int64 `json:"sizeBytes,omitempty" minimum:"0" maximum:"1073741824"`
+}
+
+// ChatPageReq is a PDF page a running turn asked its browser for (the stream's
+// page_request event).
+type ChatPageReq struct {
+	CallID string `json:"callId" minLength:"1" maxLength:"256"`
+	JPEG   string `json:"jpeg,omitempty" doc:"The drawn page, a base64 JPEG; absent when the browser couldn't draw it"`
 }

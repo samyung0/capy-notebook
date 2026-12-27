@@ -30,6 +30,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import run as bench  # noqa: E402
+import pdf_pages  # noqa: E402
 
 OUT = bench.RESULTS / "selections"
 FILES = bench.RESULTS / "answerfiles" / "files"
@@ -255,7 +256,7 @@ def _pages(job: Job, args, detections, cfg, capture, extraction, layout) -> tupl
 
         async def crop(number, box, source=pdf):
             jpeg, _b, size = capture.render(
-                source, number, box, cfg.capture_max_edge, page_edge=extraction.FIGURE_PAGE_EDGE
+                source, number, box, cfg.capture_max_edge, page_edge=pdf_pages.FIGURE_PAGE_EDGE
             )
             return jpeg, size
 
@@ -263,7 +264,7 @@ def _pages(job: Job, args, detections, cfg, capture, extraction, layout) -> tupl
 
         with pymupdf.open(pdf) as doc:
             texts = {n: doc[n - 1].get_text() for n in numbers}
-        layers = extraction.page_layers(pdf, texts)
+        layers = pdf_pages.page_layers(pdf, texts)
         for number in numbers:
             pages.append(
                 extraction.Page(
@@ -300,7 +301,7 @@ def _answers(job: Job, args, extraction, capture, cfg) -> list:
     pdf = Path(args.refs) / job.answers
     with pymupdf.open(pdf) as doc:
         texts = {n + 1: doc[n].get_text() for n in range(len(doc))}
-    layers = extraction.page_layers(pdf, texts)
+    layers = pdf_pages.page_layers(pdf, texts)
     if extraction._text_goes(layers):
         return [extraction.AnswerFile(pdf.name, "\n\n".join(texts.values()))]
 

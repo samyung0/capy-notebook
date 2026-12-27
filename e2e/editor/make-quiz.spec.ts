@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
-import { pickExtract } from '../helpers/makeQuiz';
+import { keepRunRequests, pickExtract, sentRuns } from '../helpers/makeQuiz';
 import { m } from '../i18n';
 
 // Make a quiz on the mock (one dialog from the files to the questions found, then the
@@ -56,6 +56,7 @@ test('a paper and its mark scheme become a hidden quiz, open in its editor', asy
 }) => {
   // The whole flow over the mock's latency, and its run.
   test.slow();
+  await keepRunRequests(page);
   await page.goto('/workspaces/ws_bio');
   await page
     .getByRole('button', { name: m.dashboard_make_quiz() })
@@ -115,6 +116,19 @@ test('a paper and its mark scheme become a hidden quiz, open in its editor', asy
   await expect(
     page.getByRole('heading', { name: m.make_quiz_reading_title() })
   ).toBeVisible();
+  // The PDFs' picked pages go as the browser drew them: a JPEG each.
+  const [run] = await sentRuns(page);
+  const sent = [...run!.paper, ...run!.answers];
+  expect(sent.map(({ pages }) => pages)).toEqual([[2, 3], [1]]);
+  // The mark scheme's cover says too little to count as typed.
+  expect(sent.map(({ layers }) => layers)).toEqual([
+    ['born_digital', 'born_digital'],
+    ['blank'],
+  ]);
+  for (const { images, pages } of sent)
+    expect(images?.map((image) => image.slice(0, 4))).toEqual(
+      pages.map(() => '/9j/')
+    );
   await expect(
     page.getByRole('heading', { name: m.make_quiz_found_title({ count: 12 }) })
   ).toBeVisible({ timeout: 30_000 });
@@ -142,6 +156,41 @@ test('a paper and its mark scheme become a hidden quiz, open in its editor', asy
   await expect(
     page.locator('[data-question-open]').getByText('Metaphase', { exact: true })
   ).toBeVisible();
+});
+
+test("a phone's Back to the file list lets the picked pages finish drawing", async ({
+  page,
+}) => {
+  test.slow();
+  await page.goto('/workspaces/ws_bio');
+  await page
+    .getByRole('button', { name: m.dashboard_make_quiz() })
+    .click({ timeout: 30_000 });
+  await pickExtract(page);
+  for (const [box, file] of [
+    ['first', /Past paper 2025 P1\.pdf/],
+    ['last', /mark scheme/],
+  ] as const) {
+    await dialog(page)
+      .getByRole('button', { name: m.file_choose() })
+      [box]()
+      .click();
+    await page.getByRole('option', { name: file }).click();
+    await page.keyboard.press('Escape');
+  }
+  await dialog(page).getByRole('button', { name: m.action_continue() }).click();
+  // The wide step shows the first file; a phone lists them.
+  await pickPages(page, 2);
+  await dialog(page)
+    .getByRole('button', { name: /mark scheme/ })
+    .click();
+  await page.setViewportSize({ height: 740, width: 360 });
+  await pickPages(page, 1, 2, 3, 4);
+  await dialog(page).getByRole('button', { name: m.action_back() }).click();
+  await expect(pageSheet(page, 1)).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: m.make_quiz_extract() })
+  ).toBeEnabled({ timeout: 30_000 });
 });
 
 test("the browser's Back walks the dialog's steps", async ({ page }) => {

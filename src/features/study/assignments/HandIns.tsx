@@ -17,6 +17,7 @@ import { Avatar } from '@/components/ui/Avatar';
 import { Button } from '@/components/ui/Button';
 import { FileIcon } from '@/components/ui/FileIcon';
 import { IconButton } from '@/components/ui/IconButton';
+import { ProgressBar } from '@/components/ui/ProgressBar';
 import { userToast } from '@/components/ui/userToast';
 import { formatPoints } from '@/features/quizzes/grade';
 import { m } from '@/i18n';
@@ -27,7 +28,10 @@ import { type FileCard, FileCards } from './AssignmentFiles';
 import { dayLabel } from './assignmentText';
 import { LateBadge } from './LateBadge';
 import { SubmissionFileDialog } from './SubmissionFilePane';
-import type { SubmissionFiles } from './useAddSubmissionFiles';
+import type {
+  SubmissionFiles,
+  SubmissionUpload,
+} from './useAddSubmissionFiles';
 
 // Hand-ins (Epo 2026-11-08, mocks S3 and T2): an unmarked assignment that
 // takes files. The member adds their work and hands it in; staff read it on
@@ -95,7 +99,13 @@ export function YourWork({
       {files.length === 0 && uploading.length === 0 && open && (
         <p className="mt-2 text-fg-muted">{m.assignment_hand_in_empty()}</p>
       )}
-      <UploadingLines names={uploading} />
+      {uploading.length > 0 && (
+        <ul className="mt-2">
+          {uploading.map((upload) => (
+            <UploadingRow key={upload.id} upload={upload} />
+          ))}
+        </ul>
+      )}
       {viewing && (
         <SubmissionFileDialog
           file={viewing}
@@ -137,20 +147,28 @@ export function paperFileCards(
   }));
 }
 
-/** Files still uploading, a line each, under the files. */
-export function UploadingLines({ names }: { names: readonly string[] }) {
-  if (names.length === 0) return null;
+/** A file on its way, under the files: its name over its bar, as the uploads
+ * panel's rows (SourceTransferPanel). */
+function UploadingRow({ upload }: { upload: SubmissionUpload }) {
   return (
-    <ul className="mt-2">
-      {names.map((name) => (
-        <li
-          className="t-meta flex min-h-10 items-center border-divider border-b text-fg-secondary"
-          key={name}
-        >
-          {m.assignment_paper_uploading({ name })}
-        </li>
-      ))}
-    </ul>
+    <li className="flex flex-col gap-1 border-divider border-b py-2">
+      <div className="flex items-center gap-2">
+        <FileIcon className="size-4 shrink-0" name={fileIconName(upload)} />
+        <span className="min-w-0 flex-1 truncate font-semibold">
+          {upload.name}
+        </span>
+      </div>
+      <div className="flex h-5 items-center pl-6">
+        <ProgressBar className="flex-1" height={4} value={upload.pct} />
+        <span className="t-meta w-18 shrink-0 text-right text-fg-muted">
+          {upload.stage === 'waiting'
+            ? m.source_transfer_waiting()
+            : upload.stage === 'preparing'
+              ? m.assignment_paper_preparing()
+              : m.source_transfer_uploading()}
+        </span>
+      </div>
+    </li>
   );
 }
 
@@ -177,7 +195,7 @@ export function SubmissionFileList({
   /** Absent once it takes no changes. */
   onRemove?: (file: PaperFile) => void;
   removing: boolean;
-  uploading: readonly string[];
+  uploading: readonly SubmissionUpload[];
 }) {
   return (
     <ul className={className}>
@@ -239,13 +257,8 @@ export function SubmissionFileList({
           )}
         </li>
       ))}
-      {uploading.map((name) => (
-        <li
-          className="t-meta flex min-h-10 items-center border-divider border-b text-fg-secondary"
-          key={name}
-        >
-          {m.assignment_paper_uploading({ name })}
-        </li>
+      {uploading.map((upload) => (
+        <UploadingRow key={upload.id} upload={upload} />
       ))}
     </ul>
   );

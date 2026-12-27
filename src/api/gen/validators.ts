@@ -3222,6 +3222,7 @@ export const ListMessagesResponseItem = zod.object({
 })).nullish(),
   "siteName": zod.string().optional(),
   "snippet": zod.string(),
+  "snippetEnd": zod.string().optional(),
   "url": zod.string().optional(),
   "workspaceId": zod.string().optional(),
   "workspaceName": zod.string().optional()
@@ -3239,6 +3240,26 @@ export const ListMessagesResponseItem = zod.object({
   "status": zod.string()
 })
 export const ListMessagesResponse = zod.array(ListMessagesResponseItem)
+
+
+/**
+ * @summary Give a running turn the PDF page it asked its browser to draw
+ */
+export const SendChatPageParams = zod.object({
+  "id": zod.string().describe('Conversation id'),
+  "messageId": zod.string().describe('The turn\'s assistant message id')
+})
+
+export const sendChatPageBodyCallIdMax = 256;
+
+
+
+export const SendChatPageBody = zod.object({
+  "callId": zod.string().min(1).max(sendChatPageBodyCallIdMax),
+  "jpeg": zod.string().optional().describe('The drawn page, a base64 JPEG; absent when the browser couldn\'t draw it')
+})
+
+export const SendChatPageResponse = zod.void()
 
 
 /**
@@ -12619,6 +12640,7 @@ export const CreateExtractionBody = zod.object({
   "answers": zod.array(zod.object({
   "fileId": zod.string().min(1),
   "images": zod.array(zod.string()).optional(),
+  "layers": zod.array(zod.enum(['born_digital', 'scan', 'blank'])).optional().describe('What each of a PDF\'s pages is, in the order of pages: a typed page\'s indexed text is read with its image'),
   "pages": zod.array(zod.int()).optional()
 })).optional(),
   "gradedQuiz": zod.object({
@@ -12651,6 +12673,7 @@ export const CreateExtractionBody = zod.object({
   "paper": zod.array(zod.object({
   "fileId": zod.string().min(1),
   "images": zod.array(zod.string()).optional(),
+  "layers": zod.array(zod.enum(['born_digital', 'scan', 'blank'])).optional().describe('What each of a PDF\'s pages is, in the order of pages: a typed page\'s indexed text is read with its image'),
   "pages": zod.array(zod.int()).optional()
 })).min(1),
   "title": zod.string().min(1).max(createExtractionBodyTitleMax)

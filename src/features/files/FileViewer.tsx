@@ -6,6 +6,7 @@ import {
   Suspense,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -235,13 +236,16 @@ export function UnsupportedPreview({
 }
 
 interface FileViewerProps {
-  citation?: OfficeCitation;
+  citation?: OfficeCitation & {
+    /** A cut quote's last characters. */
+    quoteEnd?: string;
+  };
   file: SourceFile | null;
   imageZoom?: number;
   onImageZoomChange?: (next: number) => void;
   /** 1-based page to scroll to in a paginated citation preview. */
   page?: number;
-  /** Parser coordinates to highlight in read-only paginated previews. */
+  /** The parser's boxes around the cited text in a PDF. */
   regions?: Region[];
 }
 
@@ -379,6 +383,7 @@ function FileViewerContent({
       annotationsReadOnly={trashed || frozen || !!links.storageFull}
       canEdit={canEdit}
       canEditMetadata={canEditMetadata}
+      citation={citation}
       file={{ ...file, sha: links.sourceSHA256, url: links.url }}
       imageZoom={imageZoom}
       onImageZoomChange={onImageZoomChange}
@@ -537,6 +542,7 @@ function ResolvedFileView({
   annotationsReadOnly,
   canEdit,
   canEditMetadata,
+  citation,
   file,
   imageZoom,
   onImageZoomChange,
@@ -544,7 +550,7 @@ function ResolvedFileView({
   page,
   regions,
   storageFull,
-}: Omit<FileViewerProps, 'citation' | 'file' | 'imageZoom'> & {
+}: Omit<FileViewerProps, 'file' | 'imageZoom'> & {
   /** PDF marks are open to every reader but not to a frozen account or while
    * the file's payer is at its storage limit. */
   annotationsReadOnly: boolean;
@@ -570,6 +576,10 @@ function ResolvedFileView({
   else if (file.kind === 'film')
     drawCard = () => filmCard(() => filmRoot.current);
   useCardCapture(file, drawCard);
+  const cited = useMemo(
+    () => citation && { end: citation.quoteEnd, start: citation.quote },
+    [citation]
+  );
   const retryPreview = async () => {
     await onRetryLinks();
     // Restart even when the signer returns the same URL. Keep source editors mounted.
@@ -582,6 +592,7 @@ function ResolvedFileView({
       <PdfView
         annotationFile={file}
         annotationsReadOnly={annotationsReadOnly}
+        cited={cited}
         onDocument={setPdfDocument}
         onRetry={onRetryLinks}
         page={page}

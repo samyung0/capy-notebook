@@ -458,8 +458,8 @@ async def _fetch_file(c: Call, row: dict[str, Any], start: int) -> dict[str, Any
         raise Refused(
             "This file has no text to read yet: it may still be processing "
             "(list_files shows its status) or hold no text. download_file gets its "
-            "bytes to read yourself; view_pages shows a PDF's or an image's pages to "
-            "a client that cannot download."
+            "bytes to read yourself; view_pages shows an uploaded image file to a "
+            "client that cannot download."
         )
     out: dict[str, Any] = {
         "id": rid,
@@ -738,24 +738,22 @@ async def _source(c: Call, rid: str) -> tuple[dict[str, Any], dict[str, Any]]:
 
 
 async def _view_pages(args: dict[str, Any], c: Call) -> dict[str, Any]:
-    """Up to four pages of a PDF or an image file as JPEGs, any page (D6, §5
-    row 5); Office files have no page view, so nothing here starts
-    LibreOffice."""
+    """An uploaded image as a JPEG (D6, §5 row 5). No other file has a page
+    view: the server draws no PDF or Office file (Epo 2026-12-23)."""
     rid = str(args["file_id"])
     row, source = await _source(c, rid)
-    if capture.is_office(source):
+    if source.get("kind") != "image":
         raise Refused(
-            "view_pages: a Word, Excel or PowerPoint file has no page view: "
-            "download it with download_file and read it yourself, or read its "
-            "text with fetch",
+            "view_pages: only an uploaded image has a page view: download this "
+            "file with download_file and read it yourself, or read its text with "
+            "fetch",
             code="unsupported_format",
         )
     where = row.get("workspaceId") or None
     shown = []
-    # One page after another: the first downloads the PDF the rest render from.
     for page in args["pages"]:
         try:
-            jpeg, _box, (width, height) = await capture.render_file(
+            jpeg, _box, (width, height) = await capture.render_image(
                 where, rid, page, None, cfg.capture_max_edge
             )
         except capture.CaptureUnavailable as exc:

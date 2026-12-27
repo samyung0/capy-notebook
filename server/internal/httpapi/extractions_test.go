@@ -442,6 +442,23 @@ func TestDrawnPagesAreHeldToTheirPixels(t *testing.T) {
 	}
 }
 
+func TestAPDFSendsItsDrawnPagesAndWhatEachIs(t *testing.T) {
+	file := store.File{Name: "paper.pdf", Kind: store.FilePDF}
+	drawn := []string{drawnPage(t, 1568)}
+	if err := checkPickedPages(file, apimodel.ExtractionFile{Pages: []int{1}, Images: drawn, Layers: []string{"scan"}}); err != nil {
+		t.Fatalf("a drawn page: %v", err)
+	}
+	for name, picked := range map[string]apimodel.ExtractionFile{
+		"not drawn": {Pages: []int{1}, Layers: []string{"scan"}},
+		"no layer":  {Pages: []int{1}, Images: drawn},
+		"no page":   {},
+	} {
+		if err := checkPickedPages(file, picked); err == nil {
+			t.Errorf("%s was taken", name)
+		}
+	}
+}
+
 // The wait can outlast the role that started the run: confirming checks it again, and
 // the run stays waiting, so its starter can still cancel.
 func TestARemovedEditorCannotConfirmARun(t *testing.T) {

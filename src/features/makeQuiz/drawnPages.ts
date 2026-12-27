@@ -1,24 +1,61 @@
+import type { PdfPageLayer } from '@/features/files/pdfPageLayer';
+import { drawPdfPages } from '@/features/files/pdfPages';
 import { m } from '@/i18n';
+import { bytesToBase64 } from '@/lib/base64';
 
-/** The long side of a page sent to a run, as the server renders a PDF page. */
+/** The long side of an Office page sent to a run: what the model reads. */
 const PAGE_EDGE = 1568;
+/** A PDF page's: figures are cut out of it, so it is sent sharper than the model
+ * reads it. */
+const PDF_PAGE_EDGE = 2200;
 /** Go takes a drawn page of at most 1 MiB. */
 const PAGE_BYTES = 1 << 20;
 const QUALITIES = [0.8, 0.6, 0.4];
 
-export interface DrawnPage {
-  height: number;
+/** A page as a run is sent it. */
+export interface SentPage {
   jpegBase64: string;
+  /** What a PDF page is: a typed one's indexed text goes too. */
+  layer?: PdfPageLayer;
+}
+
+export interface DrawnPage extends SentPage {
+  height: number;
   url: string;
   width: number;
 }
 
-async function base64Of(blob: Blob) {
-  const bytes = new Uint8Array(await blob.arrayBuffer());
-  let text = '';
-  for (let at = 0; at < bytes.length; at += 0x80_00)
-    text += String.fromCharCode(...bytes.subarray(at, at + 0x80_00));
-  return btoa(text);
+const base64Of = async (blob: Blob) =>
+  bytesToBase64(new Uint8Array(await blob.arrayBuffer()));
+
+/** Draws pages of the PDF at `url`, giving each to `onDrawn` as it is done. */
+export async function pdfRunPages(
+  url: string,
+  pages: readonly number[],
+  onDrawn: (page: number, sent: SentPage) => void,
+  signal: AbortSignal
+) {
+  const sent: Promise<void>[] = [];
+  try {
+    await drawPdfPages(
+      {
+        edge: PDF_PAGE_EDGE,
+        layers: true,
+        maxBytes: PAGE_BYTES,
+        pages,
+        source: { url },
+      },
+      signal,
+      ({ jpeg, layer, number }) =>
+        sent.push(
+          base64Of(jpeg).then((jpegBase64) =>
+            onDrawn(number, { jpegBase64, layer })
+          )
+        )
+    );
+  } finally {
+    await Promise.all(sent);
+  }
 }
 
 /** A page the Office runtime drew as a PNG, as the JPEG a run is sent: at most

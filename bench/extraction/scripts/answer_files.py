@@ -55,6 +55,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import run as bench  # noqa: E402
+import pdf_pages  # noqa: E402
 
 OUT = bench.RESULTS / "answerfiles"
 FILES = OUT / "files"
@@ -706,7 +707,7 @@ async def one_job(job: dict, args, validate, model, detections: dict) -> dict:
                 cut.save(buffer, "JPEG", quality=capture.JPEG_QUALITY)
                 return buffer.getvalue(), cut.size
         jpeg, _box, size = capture.render(
-            pdf, number, box, cfg.capture_max_edge, page_edge=extraction.FIGURE_PAGE_EDGE
+            pdf, number, box, cfg.capture_max_edge, page_edge=pdf_pages.FIGURE_PAGE_EDGE
         )
         return jpeg, size
 
@@ -714,7 +715,7 @@ async def one_job(job: dict, args, validate, model, detections: dict) -> dict:
     layers = (
         {number: extraction.SCAN for number in numbers}
         if photo
-        else extraction.page_layers(pdf, {n: "" for n in numbers})
+        else pdf_pages.page_layers(pdf, {n: "" for n in numbers})
     )
     pages = [
         extraction.Page(

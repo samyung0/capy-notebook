@@ -59,6 +59,7 @@ from types import SimpleNamespace
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import run as bench  # noqa: E402
+import pdf_pages  # noqa: E402
 
 OUT = bench.RESULTS / "long"
 BOOK = bench.ROOT / "bench/parsers/fixtures/budget/waterworks-math.pdf"
@@ -487,7 +488,7 @@ def install() -> None:
 
 def _pages(cfg, capture, extraction) -> list:
     texts = _texts(QUESTION_PAGES)
-    layers = extraction.page_layers(BOOK, texts)
+    layers = pdf_pages.page_layers(BOOK, texts)
 
     async def image(number):
         jpeg, _b, _s = await asyncio.to_thread(
@@ -502,7 +503,7 @@ def _pages(cfg, capture, extraction) -> list:
             number,
             box,
             cfg.capture_max_edge,
-            page_edge=extraction.FIGURE_PAGE_EDGE,
+            page_edge=pdf_pages.FIGURE_PAGE_EDGE,
         )
         return jpeg, size
 
@@ -524,7 +525,7 @@ def _answers(extraction, numbers: list[int] | None = None) -> list:
     if not numbers:
         return []
     texts = _texts(numbers)
-    layers = extraction.page_layers(BOOK, texts)
+    layers = pdf_pages.page_layers(BOOK, texts)
     assert extraction._text_goes(layers), "the answer pages would go as images"
     return [extraction.AnswerFile(BOOK.name, "\n\n".join(texts[n] for n in numbers))]
 
@@ -590,7 +591,7 @@ def _scan_renderers(cfg, capture, extraction, pdf: Path):
             number,
             box,
             cfg.capture_max_edge,
-            page_edge=extraction.FIGURE_PAGE_EDGE,
+            page_edge=pdf_pages.FIGURE_PAGE_EDGE,
         )
         return jpeg, size
 
@@ -605,7 +606,7 @@ def _exam_pages(cfg, capture, extraction) -> list:
         pdf = _refs() / f"{paper}.pdf"
         image, crop = _scan_renderers(cfg, capture, extraction, pdf)
         texts = {n: _page_read(paper, n) for n in numbers}
-        layers = extraction.page_layers(pdf, texts)
+        layers = pdf_pages.page_layers(pdf, texts)
         pages += [
             extraction.Page(
                 n,
@@ -634,7 +635,7 @@ def _exam_answers(cfg, capture, extraction, *, images: bool) -> list:
         texts = {n: _page_read(scheme, n) for n in numbers}
         if images:
             image, _crop = _scan_renderers(cfg, capture, extraction, pdf)
-            layers = extraction.page_layers(pdf, texts)
+            layers = pdf_pages.page_layers(pdf, texts)
             files.append(
                 extraction.AnswerFile(
                     pdf.name,

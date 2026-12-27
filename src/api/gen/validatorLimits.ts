@@ -95,6 +95,7 @@ export const listAccountConversationsQueryLimitDefault = 50;
 export const listAccountConversationsQueryLimitMax = 100;
 export const createAccountConversationBodyTitleMax = 60;
 export const updateConversationBodyTitleMax = 60;
+export const sendChatPageBodyCallIdMax = 256;
 export const createMaterialCommentBodyTextMax = 3000;
 export const listDrawingsQueryLimitDefault = 50;
 export const listDrawingsQueryLimitMax = 100;

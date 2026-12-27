@@ -118,7 +118,6 @@ def ready(monkeypatch):
     monkeypatch.setattr(tools.cfg, "gateway_url", "http://gateway")
     monkeypatch.setattr(tools.cfg, "pipeline_secret", "secret")
     monkeypatch.setattr(tools.cfg, "library_dsn", "postgresql://library")
-    monkeypatch.setattr(tools.cfg, "knowledge_base_b2_bucket", "kb")
 
 
 def _ctx(**kw: Any) -> ToolContext:
@@ -287,7 +286,6 @@ def test_the_account_profile_offers_the_account_tools():
         "search_library",
         "search_images",
         "read_library",
-        "capture_library_page",
         "search_web",
         "read_skill",
         "create_material",
@@ -1542,11 +1540,6 @@ def test_chat_schemas_list_what_a_call_needs_before_what_it_may_add(account):
     ]
     question = schemas["add_questions"]["properties"]["questions"]["items"]
     assert list(question["properties"])[:3] == ["question", "options", "correct"]
-    assert list(schemas["capture_library_page"]["properties"]) == [
-        "excerpt_id",
-        "page",
-        "bbox",
-    ]
     assert list(schemas["read_library"]["properties"]) == [
         "excerpt_id",
         "start",

@@ -21,8 +21,10 @@ import (
 )
 
 type sseEvent struct {
-	Type, Status, CallID string
-	UndoPayloads         []json.RawMessage
+	Type, Status, CallID, FileID string
+	Page, Edge                   int
+	Bbox                         []float64
+	UndoPayloads                 []json.RawMessage
 }
 
 // resume opens the turn's GET stream as userID on a real server, so its

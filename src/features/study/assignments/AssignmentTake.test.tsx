@@ -70,7 +70,9 @@ vi.mock('@/components/ui/Dialog', () => ({
     ),
 }));
 // Your paper's uploads, as the page holds them (finding 6).
-const uploads = vi.hoisted(() => ({ uploading: [] as string[] }));
+const uploads = vi.hoisted(() => ({
+  uploading: [] as import('./useAddSubmissionFiles').SubmissionUpload[],
+}));
 vi.mock('./useAddSubmissionFiles', () => ({
   useAddSubmissionFiles: () => ({
     add: vi.fn(),
@@ -78,7 +80,13 @@ vi.mock('./useAddSubmissionFiles', () => ({
     uploading: uploads.uploading,
   }),
 }));
-vi.mock('./LazyPaper', () => ({ PaperPane: () => null }));
+vi.mock('./LazyPaper', () => ({
+  PaperPane: ({ ended }: { ended: boolean }) => (
+    <button disabled={ended} type="button">
+      {m.assignment_paper_add()}
+    </button>
+  ),
+}));
 vi.mock('@/features/quizzes/QuestionRunner', () => ({
   QuestionRunner: ({
     onChange,
@@ -308,27 +316,44 @@ it('rereads when republished, and drops an answer whose option moved', async () 
   expect(api.save).toHaveBeenLastCalledWith('at1', {});
 });
 
-// Finding 6: Submit waits while a file of the paper uploads; the clock's own
-// submit at zero does not wait.
-it('holds Submit while a paper file uploads, and submits at zero anyway', async () => {
-  uploads.uploading = ['page.pdf'];
-  const now = new Date();
-  await show(
-    attempt({
+// Finding 6: Submit waits while a file of the paper uploads. At zero the page
+// waits for it up to 10 s and takes no more files (Epo 2026-12-27).
+it.each([
+  ['once it is stored', 4],
+  ['after 10 s without it', 10],
+])(
+  'holds Submit while a paper file uploads, and past zero submits %s',
+  async (_, submitsAt) => {
+    uploads.uploading = [
+      { id: 'u1', kind: 'pdf', name: 'page.pdf', pct: 40, stage: 'uploading' },
+    ];
+    const now = new Date();
+    const paper = attempt({
       deadlineAt: new Date(now.getTime() + 60 * 1000).toISOString(),
       now: now.toISOString(),
       paper: 'upload',
-    })
-  );
-  const submitButtons = () =>
-    [...host.querySelectorAll('button')].filter(
-      (item) => item.textContent === m.assignment_submit()
+    });
+    await show(paper);
+    const button = (label: string) =>
+      [...host.querySelectorAll('button')].find(
+        (item) => item.textContent === label
+      );
+    expect(button(m.assignment_submit())?.hasAttribute('disabled')).toBe(true);
+    expect(button(m.assignment_paper_add())?.hasAttribute('disabled')).toBe(
+      false
     );
-  expect(submitButtons().length).toBeGreaterThan(0);
-  for (const button of submitButtons())
-    expect(button.hasAttribute('disabled')).toBe(true);
-  expect(api.submit).not.toHaveBeenCalled();
-  await wait(61 * 1000);
-  expect(api.submit).toHaveBeenCalledTimes(1);
-  uploads.uploading = [];
-});
+    await wait(60 * 1000);
+    expect(button(m.assignment_submitting())?.hasAttribute('disabled')).toBe(
+      true
+    );
+    expect(button(m.assignment_paper_add())?.hasAttribute('disabled')).toBe(
+      true
+    );
+    await wait((submitsAt - 1) * 1000);
+    expect(api.submit).not.toHaveBeenCalled();
+    if (submitsAt < 10) uploads.uploading = [];
+    await wait(1000);
+    expect(api.submit).toHaveBeenCalledTimes(1);
+    uploads.uploading = [];
+  }
+);

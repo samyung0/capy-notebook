@@ -2319,17 +2319,16 @@ developer PC holds a key that can write.
 
    To rotate (and when moving from the former single writable key): create the
    new key, push it, redeploy retrieval in UAT and production, confirm a
-   library page capture works, then delete the old key in B2.
+   library figure shows in a chat answer, then delete the old key in B2.
 3. Endpoint `https://s3.eu-central-003.backblazeb2.com`, region
    `eu-central-003`.
 4. No CORS rules and no lifecycle rule. The browser never touches this bucket:
-   `capture_library_page` renders a page server-side, Go proxies a figure's
-   stored crop, and the books are permanent. Stale crops (a box moved at a
+   Go proxies a figure's stored crop, and the books are permanent. Stale crops (a box moved at a
    republish, or a figure hidden later) stay unreachable; `crops --verify` in
    the loader lists them.
 5. The five variables are **all or none**, enforced at import of
-   `pipeline.config`: set all five and `capture_library_page` is offered;
-   set none and the tool is simply unoffered. A **partial set raises while the
+   `pipeline.config`: set all five and library figures work;
+   set none and they are unavailable. A **partial set raises while the
    module is imported**, so the retrieval service — the only service that
    declares these five, under `retrieval` in both Compose files — fails to
    start, which stops chat and generate in that environment. The ingest

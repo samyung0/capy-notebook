@@ -20,7 +20,13 @@ from .. import registry
 from ..config import cfg
 from ..prompts.sources import source_block
 from . import models, store
-from .chunking import AUDIO_SPACE, NOTE_BLOCK_SPACE, QueryTerms, search_query_terms
+from .chunking import (
+    AUDIO_SPACE,
+    BBOX_SPACE,
+    NOTE_BLOCK_SPACE,
+    QueryTerms,
+    search_query_terms,
+)
 from .lang import UND
 
 log = logging.getLogger("capy.search")
@@ -29,6 +35,9 @@ log = logging.getLogger("capy.search")
 # 20 scored as well as 40 on the library study at about half the latency
 # (bench/rag/rerank/reports/2026-09-25-library-rerank.md).
 RERANK_CANDIDATES = 20
+# What a citation carries of its passage: the start, and the end when that cuts it.
+SNIPPET_CHARS = 400
+SNIPPET_END_CHARS = 80
 
 
 @dataclass
@@ -197,7 +206,7 @@ class Passage:
                 "url": self.file_id,
                 "siteName": self.section_path,
                 "published": self.published,
-                "snippet": (self.hit_text or self.text)[:400],
+                "snippet": (self.hit_text or self.text)[:SNIPPET_CHARS],
             }
         if self.kind == "library":
             # Shown as the book and its pages; it opens nothing (Epo 2026-10-30).
@@ -207,7 +216,7 @@ class Passage:
                 "excerptId": self.file_id,
                 "chunkId": self.chunk_id,
                 "fileName": self.file_name,
-                "snippet": (self.hit_text or self.text)[:400],
+                "snippet": (self.hit_text or self.text)[:SNIPPET_CHARS],
             }
             if self.page_start:
                 citation["pageStart"] = self.page_start
@@ -217,7 +226,7 @@ class Passage:
             "fileId": "" if self.kind == "material" else self.file_id,
             "chunkId": self.chunk_id,
             "fileName": self.file_name,
-            "snippet": (self.hit_text or self.text)[:400],
+            "snippet": (self.hit_text or self.text)[:SNIPPET_CHARS],
         }
         if self.kind == "material":
             citation["kind"] = "material"
@@ -237,6 +246,11 @@ class Passage:
             citation["pageEnd"] = self.page_end or self.page_start
         if self.regions and self.kind != "material":
             citation["regions"] = self.regions[:12]
+            cited = self.hit_text or self.text
+            if len(cited) > SNIPPET_CHARS and self.regions[0]["space"] == BBOX_SPACE:
+                # The PDF viewer finds the cited lines between the two ends
+                # (src/features/files/citedText.ts).
+                citation["snippetEnd"] = cited[-SNIPPET_END_CHARS:]
         return citation
 
 

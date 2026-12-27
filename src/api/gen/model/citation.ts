@@ -23,6 +23,7 @@ export interface Citation {
   regions?: Region[] | null;
   siteName?: string;
   snippet: string;
+  snippetEnd?: string;
   url?: string;
   workspaceId?: string;
   workspaceName?: string;

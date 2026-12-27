@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -169,6 +170,47 @@ func startPaperWithFile(t *testing.T, h http.Handler, st *store.Store, id string
 		t.Fatal(err)
 	}
 	return attempt.ID
+}
+
+// A read paper's PDF is its pages' pictures, drawn in the member's browser: any
+// other is refused at its complete, and neither it nor a photo is ingested. A
+// file's graded quiz, which nothing reads, takes the member's own PDF.
+func TestPaperTakesPDFsOfPagePicturesOnly(t *testing.T) {
+	th := openThumbnailHarnessWith(t, blob.NewServedMemory())
+	assignmentID := paperAssignment(t, th.h, "manual", 0)
+	run := doReq(t, th.h, http.MethodPost, "/api/assignments/"+assignmentID+"/start", "u_viewer", map[string]any{"upload": true})
+	expectStatus(t, run, http.StatusOK, "start")
+	var attempt struct{ ID string }
+	_ = json.Unmarshal(run.Body.Bytes(), &attempt)
+	t.Cleanup(func() {
+		_, _ = th.st.Pool().Exec(context.Background(), `DELETE FROM upload_sessions WHERE attempt_id=$1`, attempt.ID)
+	})
+	pictures, err := os.ReadFile("../../../pipeline/tests/fixtures/picture_pages.pdf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	upload := func(name, contentType string, body []byte) *httptest.ResponseRecorder {
+		meta := sourceMeta(name, contentType, len(body))
+		delete(meta, "parseMode")
+		meta["attemptId"] = attempt.ID
+		return postUpload(t, th.h, "/api/sources/uploads", "u_viewer", meta, contentType, body)
+	}
+	own := []byte("%PDF-1.7 a PDF as the member has it")
+	expectStatus(t, upload("own.pdf", "application/pdf", own), http.StatusBadRequest, "a PDF as picked")
+	for name, rec := range map[string]*httptest.ResponseRecorder{
+		"pictures": upload("paper.pdf", "application/pdf", pictures),
+		"photo":    upload("page.png", "image/png", testPNG(64)),
+	} {
+		expectStatus(t, rec, http.StatusCreated, name)
+		var file store.File
+		if err := json.Unmarshal(rec.Body.Bytes(), &file); err != nil || file.Status != store.FileReady {
+			t.Fatalf("%s: status %q, err %v; want ready with no ingest", name, file.Status, err)
+		}
+	}
+	if _, err := th.st.Pool().Exec(context.Background(), `UPDATE assignments SET paper_file=true, upload_only=true WHERE id=$1`, assignmentID); err != nil {
+		t.Fatal(err)
+	}
+	expectStatus(t, upload("own.pdf", "application/pdf", own), http.StatusCreated, "a PDF for a file's graded quiz")
 }
 
 func waitForPaper(t *testing.T, st *store.Store, attemptID, want string) store.AssignmentAttempt {

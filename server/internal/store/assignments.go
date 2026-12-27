@@ -34,8 +34,9 @@ const (
 	AssignmentUnmarked = "unmarked"
 
 	// assignmentGrace is how long past its time or its closing an attempt still
-	// takes a save or a submit: the browser submits at zero or on hearing it
-	// closed, and the request takes a moment.
+	// takes a save, a paper's file or a submit: the browser submits at zero or on
+	// hearing it closed, a paper up to 10 s past zero while files picked before it
+	// upload (Epo 2026-12-27), and the request takes a moment.
 	assignmentGrace = 15 * time.Second
 	// assignmentHardClose: this long after its bill lands an assignment closes
 	// for good, late work stopping and Reopen refused, so a full maker's storage
@@ -2753,11 +2754,15 @@ func (s *Store) SubmitAssignmentAttempt(ctx context.Context, userID, attemptID s
 		if r.submitted != nil {
 			return nil
 		}
-		sent, auto := answers, false
+		sent, auto, at := answers, false, now
 		if r.expired(now) {
 			sent, auto = nil, r.timedOut(now)
+		} else if r.deadline != nil && now.After(*r.deadline) {
+			// The page waits for a paper's last files past its time (UPLOAD_WAIT_MS),
+			// which must not carry it over a due date: it counts from its time's end.
+			at = *r.deadline
 		}
-		if err := s.finishAttemptTx(ctx, tx, r, sent, auto, now); err != nil {
+		if err := s.finishAttemptTx(ctx, tx, r, sent, auto, at); err != nil {
 			return err
 		}
 		// A paper is read under every marking (Q716); typed answers go to the AI

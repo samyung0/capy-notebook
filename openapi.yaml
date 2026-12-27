@@ -2449,6 +2449,25 @@ components:
       required:
         - assetId
       type: object
+    ChatPageReq:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          example: https://example.com/schemas/ChatPageReq.json
+          format: uri
+          readOnly: true
+          type: string
+        callId:
+          maxLength: 256
+          minLength: 1
+          type: string
+        jpeg:
+          description: The drawn page, a base64 JPEG; absent when the browser couldn't draw it
+          type: string
+      required:
+        - callId
+      type: object
     CheckBankQuestionReq:
       additionalProperties: false
       properties:
@@ -2563,6 +2582,8 @@ components:
         siteName:
           type: string
         snippet:
+          type: string
+        snippetEnd:
           type: string
         url:
           type: string
@@ -4194,6 +4215,15 @@ components:
           type: string
         images:
           items:
+            type: string
+          type: array
+        layers:
+          description: "What each of a PDF's pages is, in the order of pages: a typed page's indexed text is read with its image"
+          items:
+            enum:
+              - born_digital
+              - scan
+              - blank
             type: string
           type: array
         pages:
@@ -13495,6 +13525,42 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: Load a conversation's message history
+      tags:
+        - Chat
+  /api/conversations/{id}/messages/{messageId}/page:
+    post:
+      operationId: sendChatPage
+      parameters:
+        - description: Conversation id
+          in: path
+          name: id
+          required: true
+          schema:
+            description: Conversation id
+            type: string
+        - description: The turn's assistant message id
+          in: path
+          name: messageId
+          required: true
+          schema:
+            description: The turn's assistant message id
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatPageReq"
+        required: true
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Give a running turn the PDF page it asked its browser to draw
       tags:
         - Chat
   /api/conversations/{id}/messages/{messageId}/stop:

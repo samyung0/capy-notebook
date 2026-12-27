@@ -175,7 +175,10 @@ import (
 // annotations where the chat's do not fit), and MCP-only tools sit beside the
 // chat's (mcp.go). Nothing the chat agent is sent changes (D17).
 // v51: agents link uploaded films in notes, sets and quiz content.
-const ContractVersion = 51
+// v52: capture_library_page is gone; library books have no page view, and
+// MCP's view_pages shows images and papers answered by upload, no other PDF
+// (Epo 2026-12-23).
+const ContractVersion = 52
 
 // Scope is the kind of chat a tool is offered in: a workspace's, or the
 // account's across the user's own files (Epo 2026-10-27). A conversation keeps
@@ -885,7 +888,7 @@ func deckExcerpts() map[string]any {
 	return excerptIDs("Library excerpts this was written from; they become the PowerPoint's Sources slide.")
 }
 
-// bboxSchema is the optional zoom region of the page-capture tools.
+// bboxSchema is the optional zoom region of capture_page.
 func bboxSchema() map[string]any {
 	return map[string]any{
 		"type":        "array",
@@ -1116,20 +1119,6 @@ func Definitions() []Definition {
 				"Place one by its id in a chat answer, a note or a quiz question.",
 			InputSchema:        obj(map[string]any{"query": str("What the image should show.")}, "query"),
 			UsesEmbedding:      true,
-			Concurrency:        "read",
-			RequiredOperations: []Operation{OpLibraryRead},
-		}),
-		chatTool(Definition{
-			Name:      "capture_library_page",
-			Scopes:    both,
-			Retention: RetainNone,
-			Description: "Render a printed page an excerpt covers, or a region of it, as an " +
-				"image you read directly.",
-			InputSchema: obj(map[string]any{
-				"excerpt_id": str(""),
-				"page":       map[string]any{"type": "integer", "minimum": 1},
-				"bbox":       bboxSchema(),
-			}, "excerpt_id", "page"),
 			Concurrency:        "read",
 			RequiredOperations: []Operation{OpLibraryRead},
 		}),

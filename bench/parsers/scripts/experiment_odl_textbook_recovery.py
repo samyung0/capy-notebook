@@ -631,7 +631,7 @@ def validate(output):
     """Score citation/excerpt contracts on retained runs; no generation calls."""
     sys.path.insert(0, str(ROOT / "bench/rag/scripts"))
     from knowledge_base_pilot import build_excerpts
-    from pipeline.retrieval.citation_regions import resolve
+    from citation_regions import resolve
     from pipeline.retrieval.search import Passage
 
     dest = output / "validation.json"

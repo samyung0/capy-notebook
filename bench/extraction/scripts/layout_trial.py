@@ -44,6 +44,7 @@ sys.path.insert(0, str(HERE))
 import figure_matching as fm  # noqa: E402
 import layout_score as ls  # noqa: E402
 import run as bench  # noqa: E402  (puts the pipeline on the path)
+import pdf_pages  # noqa: E402
 
 OUT = bench.RESULTS / "trial"
 GROUPS = {
@@ -325,11 +326,11 @@ async def run_job(job: dict, args, out_dir: Path) -> None:
 
     async def crop(number: int, box: list[float]):
         jpeg, _box, size = capture.render(
-            pdf, number, box, cfg.capture_max_edge, extraction.FIGURE_PAGE_EDGE
+            pdf, number, box, cfg.capture_max_edge, pdf_pages.FIGURE_PAGE_EDGE
         )
         return jpeg, size
 
-    layers = extraction.page_layers(pdf, {n: texts[n] for n in numbers})
+    layers = pdf_pages.page_layers(pdf, {n: texts[n] for n in numbers})
     pages = [
         extraction.Page(
             n,

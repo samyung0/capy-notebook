@@ -2,7 +2,7 @@
 model calls in flight take call slots, one per call and not per turn, and wait
 for one in arrival order with the waiting status (inner-turn slots); past the
 turns-in-progress ceiling a chat waits in arrival order (Q268) and a generate
-answers provider_busy; page renders run on the render pool instead of the
+answers provider_busy; image captures run on the render pool instead of the
 default executor every model call's admission uses."""
 
 from __future__ import annotations
@@ -76,32 +76,23 @@ def test_generate_answers_busy_past_the_turn_ceiling(monkeypatch):
     assert limits.TURN_SLOTS.used == 1
 
 
-async def test_page_renders_run_on_the_render_pool(monkeypatch, tmp_path):
-    """(security regression: rate-limit audit M13) PDF and image captures run
-    on the bounded render pool, never on the default executor."""
+async def test_image_captures_run_on_the_render_pool(monkeypatch):
+    """(security regression: rate-limit audit M13) An image capture runs on the
+    bounded render pool, never on the default executor."""
     threads: list[str] = []
 
     def rendered(*_args):
         threads.append(threading.current_thread().name)
         return b"\xff\xd8", [0.0, 0.0, 1000.0, 1000.0], (1, 1)
 
-    async def pdf_path(_workspace_id, _file_id) -> Path:
-        return tmp_path / "source.pdf"
-
-    rows = iter([{"kind": "pdf"}, {"kind": "image", "blob_path": "objects/f_2"}])
-
     async def row(_workspace_id, _file_id):
-        return next(rows)
+        return {"kind": "image", "blob_path": "objects/f_1"}
 
     monkeypatch.setattr(capture.store, "file_page_source", row)
-    monkeypatch.setattr(capture, "pdf_path", pdf_path)
-    monkeypatch.setattr(capture, "render", rendered)
     monkeypatch.setattr(capture, "_image_capture", rendered)
 
-    await capture.render_file("ws_1", "f_1", 1, None, 64)
-    await capture.render_file("ws_1", "f_2", 1, None, 64)
-    assert len(threads) == 2
-    assert all(name.startswith("capy-render") for name in threads)
+    await capture.render_image("ws_1", "f_1", 1, None, 64)
+    assert len(threads) == 1 and threads[0].startswith("capy-render")
     assert limits._render_pool._max_workers == limits.RENDER_THREADS
 
 

@@ -386,6 +386,11 @@ func (a *api) verifySourceUpload(ctx context.Context, u store.UploadSession) (st
 	if err != nil {
 		return store.File{}, err
 	}
+	if u.ReadPaper && u.Kind == string(store.FilePDF) {
+		if err := checkPaperPDF(ctx, a.blob, u.FinalPath); err != nil {
+			return store.File{}, err
+		}
+	}
 	var sha string
 	if sourceReadBack(u.Name, u.Kind) {
 		spool, sum, err := readBackUpload(ctx, a.blob, u.ID, u.FinalPath, u.DeclaredSize)

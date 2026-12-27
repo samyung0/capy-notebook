@@ -60,6 +60,9 @@ type UploadSession struct {
 	Status       string
 	FileID       *string
 	ExpiresAt    time.Time
+	// ReadPaper: the file goes in a paper that marking reads (a graded quiz's
+	// answered by upload; a file's graded quiz is marked by hand).
+	ReadPaper bool
 }
 
 type NewUploadSession struct {
@@ -459,12 +462,14 @@ func scanUploadSession(row interface{ Scan(...any) error }) (UploadSession, erro
 	var u UploadSession
 	err := row.Scan(&u.ID, &u.WorkspaceID, &u.UserID, &u.CreatedBy, &u.TopicID, &u.TopicName, &u.Hidden, &u.ObjectPath, &u.FinalPath,
 		&u.Name, &u.Kind, &u.ContentType, &u.DeclaredSize, &u.ParseMode,
-		&u.Status, &u.FileID, &u.ExpiresAt, &u.FilmDisplay)
+		&u.Status, &u.FileID, &u.ExpiresAt, &u.FilmDisplay, &u.ReadPaper)
 	return u, err
 }
 
 const uploadSessionCols = `id, COALESCE(workspace_id, ''), user_id, created_by, topic_id, topic_name, hidden, object_path, final_path,
-	name, kind, content_type, declared_size, parse_mode, status, file_id, expires_at, film_display`
+	name, kind, content_type, declared_size, parse_mode, status, file_id, expires_at, film_display,
+	EXISTS(SELECT 1 FROM attempts t JOIN assignments a ON a.id=t.assignment_id
+		WHERE t.id=upload_sessions.attempt_id AND NOT a.paper_file)`
 
 // uploadSessionFrom restricts the shared table to the source flow, so an
 // editor-asset upload id can never be driven through the file finalize path.
@@ -604,8 +609,10 @@ func (s *Store) finalizeUploadSessionTx(
 		return File{}, err
 	}
 	// Nothing reads a hand-in's files, nor a paper's on a file's graded quiz
-	// (handInPaperTx): they are stored, never parsed (nor converted).
-	ready := processingPlan.Route == sourceupload.RouteStoreOnly || handIn || unread
+	// (handInPaperTx): they are stored, never parsed (nor converted). Marking
+	// reads any paper's PDFs and images as pictures.
+	pictures := paper && (u.Kind == string(FilePDF) || u.Kind == string(FileImage))
+	ready := processingPlan.Route == sourceupload.RouteStoreOnly || handIn || unread || pictures
 	status := "pending"
 	if ready {
 		status = "ready"

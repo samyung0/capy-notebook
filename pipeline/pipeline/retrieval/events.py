@@ -40,6 +40,21 @@ def tool_start(
     }
 
 
+def page_request(
+    call_id: str, file_id: str, page: int, bbox: list[float] | None, edge: int
+) -> dict[str, Any]:
+    """A running capture_page asks the browser to draw a PDF's page, or the
+    ``bbox`` on it (0-1000), its long side ``edge`` pixels (browser_pages.py)."""
+    return {
+        "type": "page_request",
+        "callId": call_id,
+        "fileId": file_id,
+        "page": page,
+        **({"bbox": bbox} if bbox else {}),
+        "edge": edge,
+    }
+
+
 def tool_progress(call_id: str, applied: int, total: int) -> dict[str, Any]:
     """How many of a running call's commands are applied, out of how many: a
     call sends any number of these between its tool_start and tool_end. An

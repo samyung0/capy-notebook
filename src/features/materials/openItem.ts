@@ -38,7 +38,11 @@ export type OpenItem =
     };
 
 /** A note citation: the blocks it came from, and its text for one without. */
-export type NoteCitationTarget = OfficeCitation & { blockIds?: string[] };
+export type NoteCitationTarget = OfficeCitation & {
+  blockIds?: string[];
+  /** A cut quote's last characters. */
+  quoteEnd?: string;
+};
 
 /** The page a URL can't name otherwise (Epo 2026-11-14: Files and Chat are
  * pages, no panel state in the URL): Files with nothing open, the chat list

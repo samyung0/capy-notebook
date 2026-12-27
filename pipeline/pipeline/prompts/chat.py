@@ -129,7 +129,7 @@ ALL_SOURCES_RULES = """All sources mode (when Workspace only is off):
 - A search result is a selection aid, not a read: read an excerpt with read_library before using it. Its scope says where it applies and when linked source context is needed.
 - Distinguish incidental examples from necessary tools, populations, professions, periods or method variants, and keep applicability explicit. Unreviewed scope is unknown, not unrestricted. Related material is not coverage of the request; explain the supported scope and any gaps in the material itself.
 - Subject tags are imperfect. If a subject search misses, search again without subject while keeping the learner's constraints. Counts show searchable passages, not proof of coverage.
-- If calculations, numbers or formulas look wrong or corrupted, inspect the page image with capture_library_page. If it is unavailable or illegible, state the limitation instead of guessing.
+- If calculations, numbers or formulas look wrong or corrupted, state the limitation instead of guessing.
 - `[Diagram description: ...]` in excerpt text is a reviewer's description of a figure, not the book's wording: use it to understand the figure and never quote it as the book's text.
 - If the library has nothing in the requested scope, say so plainly."""
 
@@ -146,8 +146,8 @@ CAPTURE_RULE = (
     "details while keeping the labels and context needed to interpret them. The "
     "captured image is the source of truth. If capture is unavailable or the "
     "detail is illegible, say it could not be verified instead of guessing. "
-    "Uploaded images are one page each; for a library page, see the all sources "
-    "rules. capture_page is the costly view of PDF pages and image files: capture "
+    "Uploaded images are one page each; library books have no pages to capture. "
+    "capture_page is the costly view of PDF pages and image files: capture "
     "a PDF figure or table by its region (bbox). A Word, Excel or PowerPoint file "
     + (
         "has no pages to capture, and inspect_office_document "

@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import base64
+import io
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from PIL import Image
 
-from pipeline.retrieval import capture, extraction, grading, paper, store
+from pipeline.retrieval import capture, extraction, grading, paper, picture_pdf, store
 
 ITEMS = [{"text": "Names the mitochondrion", "marks": 1.0}]
 
@@ -38,23 +42,25 @@ def graded(*ids, choice="full"):
 
 @pytest.fixture
 def pdf(monkeypatch):
-    """A paper file of `pages.count` PDF pages, rendered as a fake JPEG."""
+    """A paper file of `pages.count` page pictures, each shrunk to a fake JPEG."""
     pages = SimpleNamespace(count=3, rendered=[])
 
     async def source(workspace_id, file_id):
-        return {"kind": "pdf"}
+        return {"kind": "pdf", "id": file_id}
 
-    async def pdf_path(workspace_id, file_id):
-        return file_id
-
-    async def render(workspace_id, file_id, page, bbox, edge):
-        pages.rendered.append((file_id, page, edge))
+    def shrink(picture, bbox, edge, max_side):
+        file_id, number = picture.read().decode().split(":")
+        pages.rendered.append((file_id, int(number), edge))
         return b"jpeg", [0, 0, 1000, 1000], (edge, edge)
 
     monkeypatch.setattr(store, "file_page_source", source)
-    monkeypatch.setattr(capture, "pdf_path", pdf_path)
-    monkeypatch.setattr(capture, "render_file", render)
-    monkeypatch.setattr(extraction, "_page_count", lambda path: pages.count)
+    monkeypatch.setattr(capture, "stored_bytes", lambda row: row["id"])
+    monkeypatch.setattr(
+        picture_pdf,
+        "jpegs",
+        lambda file_id: [f"{file_id}:{n + 1}".encode() for n in range(pages.count)],
+    )
+    monkeypatch.setattr(capture, "image_jpeg", shrink)
     return pages
 
 
@@ -197,18 +203,14 @@ def test_the_route_refuses_too_many_pages(monkeypatch, pdf):
     assert refused.json()["detail"]["code"] == "too_many_pages"
 
 
-async def test_a_pdf_that_will_not_open_is_unreadable(monkeypatch, pdf):
+async def test_a_pdf_of_anything_but_page_pictures_is_unreadable(monkeypatch):
     """Q730: Go shows Can't read file for this refusal, on every part."""
 
-    def broken(path):
-        raise RuntimeError("cannot open broken document")
+    async def source(workspace_id, file_id):
+        return {"kind": "pdf"}
 
-    monkeypatch.setattr(extraction, "_page_count", broken)
-    with pytest.raises(extraction.ExtractionRefused) as refused:
-        await paper.mark(FILES, [part("1", "open", ITEMS)], None, model=None)
-    assert refused.value.code == paper.UNREADABLE
-    pdf.count = 0
-    monkeypatch.setattr(extraction, "_page_count", lambda path: pdf.count)
+    monkeypatch.setattr(store, "file_page_source", source)
+    monkeypatch.setattr(capture, "stored_bytes", lambda row: b"%PDF-1.7\n%other")
     with pytest.raises(extraction.ExtractionRefused) as refused:
         await paper.mark(FILES, [part("1", "open", ITEMS)], None, model=None)
     assert refused.value.code == paper.UNREADABLE
@@ -315,3 +317,24 @@ def test_the_pages_route_shows_a_papers_pages(monkeypatch, pdf):
     )
     assert past.status_code == 422
     assert past.json()["detail"]["code"] == "page_out_of_range"
+
+
+async def test_an_agent_sees_a_papers_own_page_pictures(monkeypatch):
+    """The stored PDF's pictures, read back and shrunk to the grader's size with
+    no PDF engine; a PDF that isn't page pictures names the download instead."""
+    stored = Path(__file__).parent / "fixtures" / "picture_pages.pdf"
+
+    async def source(*_args):
+        return {"kind": "pdf"}
+
+    monkeypatch.setattr(store, "file_page_source", source)
+    monkeypatch.setattr(capture, "stored_bytes", lambda _row: stored.read_bytes())
+    files = [{"fileId": "f1", "name": "answers.pdf"}]
+    [page] = await paper.show(files, [2])
+    jpeg = base64.b64decode(page.images[paper.GRADE_EDGE].split(",", 1)[1])
+    assert Image.open(io.BytesIO(jpeg)).size == (28, 20)
+
+    monkeypatch.setattr(capture, "stored_bytes", lambda _row: b"%PDF-1.7\n%other")
+    with pytest.raises(extraction.ExtractionRefused, match="download_file") as refused:
+        await paper.show(files, [1])
+    assert refused.value.code == paper.UNREADABLE

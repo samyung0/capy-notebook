@@ -17,17 +17,12 @@ import { cn } from '@/lib/cn';
 import { fileIconName } from '@/lib/fileIcons';
 import { SubmissionFileList, useOpenSubmissionFile } from './HandIns';
 import { SectionLabel } from './todoParts';
-import type { SubmissionFiles } from './useAddSubmissionFiles';
+import { PAPER_MAX_PAGES, type SubmissionFiles } from './useAddSubmissionFiles';
 
 pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
 /** A page yet to be measured takes a4's shape. */
 const SHEET_RATIO = 210 / 297;
-
-/** The read's page cap (`PAPER_MAX_PAGES` in pipeline/retrieval/paper.py,
- * Epo's 15, held): checked as files are picked so the member hears it then,
- * not as every part's Grade Error once marked (finding 7). */
-const PAPER_MAX_PAGES = 15;
 
 /** A picked file's pages as the read numbers them: a PDF's each, anything
  * else one. A PDF the browser cannot open counts none: the upload refuses it
@@ -254,14 +249,18 @@ function PageCount({
  * waits for them (finding 6). */
 export function PaperPane({
   attemptId,
+  ended,
   files,
   uploads,
 }: {
   attemptId: string;
+  /** Its time ran out: nothing is added or removed. */
+  ended: boolean;
   files: readonly PaperFile[];
   uploads: SubmissionFiles;
 }) {
-  const { ready, uploading } = uploads;
+  const { uploading } = uploads;
+  const ready = uploads.ready && !ended;
   const { mutate: remove, isPending: removing } = useRemovePaperFile(attemptId);
   const of = { attemptId };
   const openFile = useOpenSubmissionFile(of);
@@ -271,35 +270,40 @@ export function PaperPane({
       prev[fileId] === pages ? prev : { ...prev, [fileId]: pages }
     )
   ).current;
-  // A PDF's pages as picked, until its stored copy counts them.
-  const picked = useRef(new Map<string, number>());
   // Pages of picks still uploading.
   const flying = useRef(0);
-  const pagesOf = (f: PaperFile) =>
-    counts[f.id] ?? picked.current.get(`${f.name}:${f.sizeBytes}`) ?? 1;
+  const pagesOf = (f: PaperFile) => counts[f.id] ?? 1;
   const held = files.reduce((n, f) => n + pagesOf(f), 0);
   const add = async (list: FileList | null) => {
-    if (!list?.length) return;
+    // A picker opened before the end can answer after it.
+    if (!(ready && list?.length)) return;
     const chosen = [...list];
-    const pages = await Promise.all(chosen.map(pickedPages));
-    const adding = pages.reduce((n, p) => n + p, 0);
-    if (held + flying.current + adding > PAPER_MAX_PAGES) {
-      userToast({
-        title: m.assignment_paper_too_many_pages({
-          max: PAPER_MAX_PAGES,
-          pages: held + flying.current + adding,
-        }),
-        variant: 'error',
-      });
-      return;
-    }
-    chosen.forEach((file, i) => {
-      if (pages[i]! > 1)
-        picked.current.set(`${file.name}:${file.size}`, pages[i]!);
-    });
-    flying.current += adding;
+    let pages: number[] = [];
+    let adding = 0;
+    const fits = async () => {
+      pages = await Promise.all(chosen.map(pickedPages));
+      const count = pages.reduce((n, p) => n + p, 0);
+      const total = held + flying.current + count;
+      if (total > PAPER_MAX_PAGES) {
+        userToast({
+          title: m.assignment_paper_too_many_pages({
+            max: PAPER_MAX_PAGES,
+            pages: total,
+          }),
+          variant: 'error',
+        });
+        return false;
+      }
+      adding = count;
+      flying.current += count;
+      return true;
+    };
     try {
-      await uploads.add(chosen, files);
+      await uploads.add(chosen, files, {
+        fits,
+        onStored: (file, fileId) =>
+          onCount(fileId, pages[chosen.indexOf(file)]!),
+      });
     } finally {
       flying.current -= adding;
     }
@@ -387,7 +391,7 @@ export function PaperPane({
             : formatFileSize(file.sizeBytes)
         }
         onOpen={(file) => void openFile(file)}
-        onRemove={(file) => remove(file.id)}
+        onRemove={ended ? undefined : (file) => remove(file.id)}
         removing={removing}
         uploading={uploading}
       />

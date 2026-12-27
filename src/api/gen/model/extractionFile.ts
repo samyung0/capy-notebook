@@ -4,10 +4,13 @@
  * Capy Notebook API
  * OpenAPI spec version: 0.1.0
  */
+import type { ExtractionFileLayersItem } from './extractionFileLayersItem.ts';
 
 export interface ExtractionFile {
   /** @minLength 1 */
   fileId: string;
   images?: string[];
+  /** What each of a PDF's pages is, in the order of pages: a typed page's indexed text is read with its image */
+  layers?: ExtractionFileLayersItem[];
   pages?: number[];
 }

@@ -2,15 +2,12 @@ package httpapi
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/samyung0/capy-notebook/server/internal/imagecheck"
 	"io"
 	"net/http"
 	"path/filepath"
@@ -58,10 +55,10 @@ type confirmExtractionInput struct {
 	Body apimodel.ConfirmExtractionReq
 }
 
-// extractionBodyDeadline gives a request of 40 drawn pages time to arrive on a
-// slow connection: Huma's default is 5 s.
+// extractionBodyDeadline gives a request of 30 drawn pages, 10 to 23 MB, time to
+// arrive on a slow connection: Huma's default is 5 s.
 func extractionBodyDeadline(op *huma.Operation) {
-	op.BodyReadTimeout = 60 * time.Second
+	op.BodyReadTimeout = 3 * time.Minute
 }
 
 func (a *api) registerExtractions(api huma.API) {
@@ -131,12 +128,8 @@ func (a *api) extractionLLM(ctx context.Context, userID string) (resolvedLLM, er
 	return out, nil
 }
 
-// A browser-drawn page: at most this many bytes of JPEG, and a request's body holds
-// a run's worth of them in base64.
-const (
-	extractionImageBytes = 1 << 20
-	extractionMaxBody    = fieldlimits.ExtractionPages*extractionImageBytes*4/3 + 1<<20
-)
+// A request's body holds a run's worth of browser-drawn pages in base64.
+const extractionMaxBody = fieldlimits.ExtractionPages*drawnPageBytes*4/3 + 1<<20
 
 // extractionFile is a file as the retrieval service reads it.
 type extractionFile struct {
@@ -144,38 +137,38 @@ type extractionFile struct {
 	Name   string   `json:"name"`
 	Pages  []int    `json:"pages,omitempty"`
 	Images []string `json:"images,omitempty"`
+	Layers []string `json:"layers,omitempty"`
 }
 
-// checkDrawnPages holds a Word or PowerPoint file's browser-drawn pages: one JPEG a
-// picked page.
+// checkDrawnPages holds a file's browser-drawn pages: one JPEG a picked page.
 func checkDrawnPages(f store.File, p apimodel.ExtractionFile) error {
 	if len(p.Pages) == 0 || len(p.Images) != len(p.Pages) {
 		return huma.Error400BadRequest(fmt.Sprintf("%s: each selected page needs its drawn image.", f.Name))
 	}
 	for i, image := range p.Images {
-		data, err := base64.StdEncoding.DecodeString(image)
-		// The pixels too: a flat page small in bytes can be huge once decoded.
-		if err != nil || len(data) > extractionImageBytes || imagecheck.Format(data) != "jpeg" ||
-			imagecheck.CheckSourceImage(bytes.NewReader(data)) != nil {
+		if _, _, ok := drawnPageSize(image); !ok {
 			return huma.Error400BadRequest(fmt.Sprintf("%s: page %d's drawn image is not a JPEG of at most 1 MB and 5 megapixels.", f.Name, p.Pages[i]))
 		}
 	}
 	return nil
 }
 
-// checkPickedPages holds a file to what its kind picks: a PDF any of its pages, an
-// image its one, a Word or PowerPoint file its drawn pages, and anything else nothing,
-// since it goes whole.
+// checkPickedPages holds a file to what its kind picks: a PDF, Word or PowerPoint file
+// its drawn pages, a PDF's each with its layer, an image its one, and anything else
+// nothing, since it goes whole.
 func checkPickedPages(f store.File, p apimodel.ExtractionFile) error {
 	switch format := store.SourceEditFormat(f.Name, string(f.Kind)); {
+	case f.Kind == store.FilePDF:
+		if len(p.Layers) != len(p.Pages) {
+			return huma.Error400BadRequest(fmt.Sprintf("%s: each selected page needs its layer.", f.Name))
+		}
+		return checkDrawnPages(f, p)
+	case len(p.Layers) > 0:
+		return huma.Error400BadRequest(fmt.Sprintf("%s: only a PDF's pages have layers.", f.Name))
 	case format == "docx" || format == "pptx":
 		return checkDrawnPages(f, p)
 	case len(p.Images) > 0:
-		return huma.Error400BadRequest(fmt.Sprintf("%s: only a Word or PowerPoint file sends drawn pages.", f.Name))
-	case f.Kind == store.FilePDF:
-		if len(p.Pages) == 0 {
-			return huma.Error400BadRequest(fmt.Sprintf("%s: pick at least one page.", f.Name))
-		}
+		return huma.Error400BadRequest(fmt.Sprintf("%s: only a PDF, Word or PowerPoint file sends drawn pages.", f.Name))
 	case f.Kind == store.FileImage:
 		if !slices.Equal(p.Pages, []int{1}) {
 			return huma.Error400BadRequest(fmt.Sprintf("%s is an image: its one page is page 1.", f.Name))
@@ -220,7 +213,7 @@ func (a *api) extractionFiles(ctx context.Context, wsID string, req apimodel.Cre
 		if err := checkPickedPages(f, p); err != nil {
 			return nil, nil, nil, err
 		}
-		paper = append(paper, extractionFile{FileID: f.ID, Name: f.Name, Pages: p.Pages, Images: p.Images})
+		paper = append(paper, extractionFile{FileID: f.ID, Name: f.Name, Pages: p.Pages, Images: p.Images, Layers: p.Layers})
 	}
 	for _, p := range req.Answers {
 		f, err := read(p.FileID)
@@ -237,7 +230,7 @@ func (a *api) extractionFiles(ctx context.Context, wsID string, req apimodel.Cre
 		if err := checkPickedPages(f, p); err != nil {
 			return nil, nil, nil, err
 		}
-		answers = append(answers, extractionFile{FileID: f.ID, Name: f.Name, Pages: p.Pages, Images: p.Images})
+		answers = append(answers, extractionFile{FileID: f.ID, Name: f.Name, Pages: p.Pages, Images: p.Images, Layers: p.Layers})
 	}
 	return paper, answers, unread, nil
 }
@@ -386,7 +379,7 @@ func (a *api) getExtraction(ctx context.Context, in *getExtractionInput) (*extra
 }
 
 // pipelineExtractionError maps the retrieval service's refusal of a request it
-// cannot read (a page past the file's end, a file with no page view) to a 400
+// cannot read (a file no longer there, more text than a run reads) to a 400
 // carrying its code and message.
 func pipelineExtractionError(err error) error {
 	var pe *pipeline.Error

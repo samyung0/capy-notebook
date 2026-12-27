@@ -75,7 +75,9 @@ vi.mock('@/components/ui/Dialog', async (importOriginal) => ({
   ),
 }));
 // Your work's uploads, as the page holds them.
-const uploads = vi.hoisted(() => ({ uploading: [] as string[] }));
+const uploads = vi.hoisted(() => ({
+  uploading: [] as import('./useAddSubmissionFiles').SubmissionUpload[],
+}));
 vi.mock('./useAddSubmissionFiles', () => ({
   useAddSubmissionFiles: () => ({
     add: vi.fn(),
@@ -248,7 +250,9 @@ it("hands in an unmarked assignment's work after asking, and shows it handed in 
 
 // Hand in waits while a file of the work uploads, as Submit does.
 it('holds Hand in while a file uploads', async () => {
-  uploads.uploading = ['page.jpg'];
+  uploads.uploading = [
+    { id: 'u1', kind: 'image', name: 'page.jpg', pct: 40, stage: 'uploading' },
+  ];
   const lab = {
     allowUploads: true,
     files: [],
@@ -273,8 +277,11 @@ it('holds Hand in while a file uploads', async () => {
   );
   expect(handIn?.hasAttribute('disabled')).toBe(true);
   expect(host.textContent).toContain(
-    m.assignment_paper_uploading({ name: 'page.jpg' })
+    `page.jpg${m.source_transfer_uploading()}`
   );
+  expect(
+    host.querySelector('[style*="width"]')?.getAttribute('style')
+  ).toContain('40%');
   uploads.uploading = [];
   act(() => root.unmount());
 });

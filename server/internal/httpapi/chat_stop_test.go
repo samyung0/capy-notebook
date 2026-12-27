@@ -30,7 +30,7 @@ const (
 
 // stopPipe is a fake retrieval service for one turn. Its stream sends first,
 // then waits until the test releases it (or Go hangs up) and sends what late
-// writes; /chat/stop answers stopStatus.
+// writes; /chat/stop answers stopStatus, and /chat/page keeps its body.
 type stopPipe struct {
 	first      []string
 	late       func(w io.Writer, msgID string)
@@ -43,6 +43,7 @@ type stopPipe struct {
 	mu             sync.Mutex
 	msgID, spendID string
 	history        json.RawMessage // the last request's
+	page           map[string]any  // the last /chat/page
 }
 
 func newStopPipe(late func(w io.Writer, msgID string)) *stopPipe {
@@ -64,6 +65,12 @@ func (p *stopPipe) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/chat/stop" {
 		p.stops.Add(1)
 		w.WriteHeader(p.stopStatus)
+		return
+	}
+	if r.URL.Path == "/chat/page" {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		_ = json.NewDecoder(r.Body).Decode(&p.page)
 		return
 	}
 	var body struct {

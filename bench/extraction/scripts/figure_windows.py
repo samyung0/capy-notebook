@@ -46,6 +46,7 @@ sys.path.insert(0, str(HERE))
 import figure_matching as fm  # noqa: E402
 import layout_score as ls  # noqa: E402
 import run as bench  # noqa: E402
+import pdf_pages  # noqa: E402
 
 OUT = bench.RESULTS / "windows"
 KATEX = Path("/Users/sam/web/capy-notebook/node_modules/katex")
@@ -474,7 +475,7 @@ async def run_job(job: dict, args, det: dict, spend: fm.Spend) -> None:
 
     async def crop(number: int, box: list[float]):
         jpeg, _box, size = capture.render(
-            pdf, number, box, cfg.capture_max_edge, extraction.FIGURE_PAGE_EDGE
+            pdf, number, box, cfg.capture_max_edge, pdf_pages.FIGURE_PAGE_EDGE
         )
         return jpeg, size
 

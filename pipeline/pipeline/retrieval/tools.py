@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import functools
 import hashlib
 import io
 import itertools
@@ -60,6 +61,7 @@ from . import (
     store,
     websearch,
 )
+from .browser_pages import BrowserPages
 from .chunking import clip_to_tokens, estimate_tokens, strip_carried
 from .library_evidence import LibraryEvidence
 from .limits import TurnBudget
@@ -254,6 +256,8 @@ class ToolContext:
     # rag_search_events when the turn ends (agent.run_agent fills `cited`).
     search_events: list[dict[str, Any]] = field(default_factory=list)
     searches_recorded: bool = False
+    # Asks the user's browser for PDF pages; None in a turn with no browser.
+    pages: BrowserPages | None = None
     # capture_page records for the activity blocks, and the JPEGs (by tool
     # call id) the next model request carries. Both live for this turn only.
     captures: list[dict[str, Any]] = field(default_factory=list)
@@ -1337,16 +1341,16 @@ def _cites_page(passage: Passage, file_id: str, page: int) -> bool:
         return False
     if passage.page_start is None:
         # A page-less passage (an image's caption, a text file) cites page 1
-        # only; render_file knows whether that file has a page to show.
+        # only; chat_image knows whether that file has a page to show.
         return page == 1
     return passage.page_start <= page <= (passage.page_end or passage.page_start)
 
 
-# A user message attaches at most this many images, capture_page,
-# capture_library_page and resolve_source_change's image changes together, so
-# the images every request of the turn carries stay bounded (Epo 2026-10-21,
-# raised and shared 2026-10-22). Only a capture says the decided sentence; a
-# source change past the cap fails with its own reason.
+# A user message attaches at most this many images, capture_page and
+# resolve_source_change's image changes together, so the images every request
+# of the turn carries stay bounded (Epo 2026-10-21, raised and shared
+# 2026-10-22). Only a capture says the decided sentence; a source change past
+# the cap fails with its own reason.
 MAX_IMAGES = 16
 IMAGE_LIMIT = "capture_page limit reached, do not call capture_page anymore."
 # A turn's page captures and source-change images stay within this many image
@@ -1411,7 +1415,8 @@ def _imaged(ctx: ToolContext, text: str) -> ToolResult:
 
 
 async def _capture_page(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
-    """Render a cited page (or a box on it) and attach it to the next request.
+    """Attach a cited page (or a box on it) to the next request: a PDF's as the
+    user's browser draws it.
 
     Only pages a shown passage cites can be captured, so the model cannot
     browse the document by pixels, and a capture adds no citation of its own:
@@ -1451,10 +1456,16 @@ async def _capture_page(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
         return _refused(
             "Retrieve a passage that shows this page first, then capture it."
         )
+    call_id = str(args.get("_tool_call_id") or "")
     started = time.perf_counter()
     try:
-        jpeg, box, size = await capture.render_file(
-            where, file_id, page, bbox, cfg.capture_max_edge
+        jpeg, box, size = await capture.chat_image(
+            where,
+            file_id,
+            page,
+            bbox,
+            cfg.capture_max_edge,
+            functools.partial(ctx.pages.draw, call_id) if ctx.pages else None,
         )
     except capture.CaptureUnavailable as exc:
         return _refused(f"capture_page: {exc}", code=exc.code)
@@ -1464,7 +1475,6 @@ async def _capture_page(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
         return limit
     await ctx.pending_sources.load_item("source_file", file_id)
     changes = ctx.pending_sources.for_read(file_id)
-    call_id = str(args.get("_tool_call_id") or "")
     n = len(ctx.captures) + 1
     name = (
         ctx.citations[existing[0] - 1].file_name
@@ -1834,77 +1844,6 @@ async def _search_images(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
     )
 
 
-async def _capture_library_page(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
-    """Render a page of the book behind a library excerpt.
-
-    The excerpt is the unit the model works in, so only its own pages and the
-    pages of its figures can be captured, never a page the book withholds (a
-    reprinted text the library does not reproduce). Like ``capture_page`` it adds no
-    citation: the attribution lives on the material.
-    """
-    if (limit := _image_limit(ctx)) is not None:
-        return limit
-    excerpt_id, page, bbox = args["excerpt_id"], args["page"], args.get("bbox")
-    try:
-        target = await library.capture_target(excerpt_id)
-    except ValueError as exc:
-        return _refused(f"capture_library_page: {exc}")
-    if page in target.withheld_pages:
-        return _refused(
-            f"Page {page} of {target.book_title} is withheld from the library; "
-            "it cannot be captured."
-        )
-    if page not in target.pages:
-        pages = ", ".join(str(p) for p in target.pages) or "none"
-        return _refused(
-            f"Excerpt {excerpt_id} covers pages {pages}; capture one of those."
-        )
-    started = time.perf_counter()
-    try:
-        jpeg, box, size = await capture.render_knowledge(
-            target.object_key,
-            target.bytes,
-            page,
-            bbox,
-            cfg.capture_max_edge,
-            target.excluded.get(page, []),
-        )
-    except capture.CaptureUnavailable as exc:
-        return _refused(f"capture_library_page: {exc}", code=exc.code)
-    except ValueError as exc:
-        return _refused(f"capture_library_page: {exc}")
-    if (limit := _image_limit(ctx)) is not None:
-        return limit
-    call_id = str(args.get("_tool_call_id") or "")
-    n = len(ctx.captures) + 1
-    label = f"{target.book_title} page {page}" + (
-        f" region {[int(v) for v in box]}" if bbox else ""
-    )
-    ctx.captures.append(
-        capture.record(
-            call_id=call_id,
-            file_id=target.excerpt_id,
-            page=page,
-            box=box,
-            jpeg=jpeg,
-            size=size,
-            started=started,
-        )
-        # A deck slide embedding this crop credits the excerpt's book.
-        | {"excerptId": target.excerpt_id}
-    )
-    ctx.pending_images[call_id] = (
-        f"capture_library_page result {n}: {label}",
-        capture.data_url(jpeg),
-    )
-    ctx.budget_images.add(call_id)
-    return _imaged(
-        ctx,
-        f"Captured {label} as capture {n}. The rendered image is attached to the next "
-        "message; read it directly.",
-    )
-
-
 # ------------------------------------------------ web search
 
 # A user message allows 3 searches; an empty one counts and is free, a failed
@@ -1919,7 +1858,6 @@ OUTSIDE_TOOLS = frozenset(
         "search_library",
         "read_library",
         "search_images",
-        "capture_library_page",
         "search_web",
     }
 )
@@ -4543,13 +4481,7 @@ async def _write_slide(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
     svg, library_images, figure_books = placed
     args = {**args, "svg": svg}
     books = [*books, *figure_books]
-    problems, figures, excerpts = deck.turn_figures(ctx.captures, ctx.pending_images)
-    # A library crop on the slide credits its book, named in excerpt_ids or not.
-    cropped = sorted(
-        {excerpts[p] for p in deck.figure_pages(args["svg"]) if p in excerpts}
-    )
-    if cropped:
-        books = [*books, *await library.provenance(cropped)]
+    problems, figures = deck.turn_figures(ctx.captures, ctx.pending_images)
     project = Path(ctx.deck_dir) / rid
     problem = await limits.render_thread(
         deck.write, record, args, problems, figures, project, library_images
@@ -4621,7 +4553,6 @@ _register("read_library", _read_library)
 _register("search_images", _search_images)
 _register("search_web", _search_web)
 _register("read_skill", _read_skill)
-_register("capture_library_page", _capture_library_page)
 _register("list_sources", _list_sources)
 _register("search_files_summary", _search_files_summary)
 _register("search_files_content", _search_files_content)
@@ -4651,7 +4582,6 @@ if contract.FILES_EDITABLE:
 
 # Offered only with the Library switch on and a configured library.
 KNOWLEDGE_TOOLS = ("search_library", "read_library", "search_images")
-KNOWLEDGE_CAPTURE = "capture_library_page"
 # Offered with ppt-master installed (the retrieval image has it).
 DECK_TOOLS = ("create_deck", "write_slide")
 # Offered once the office_building skill is read (ToolContext.office_tools).
@@ -4690,9 +4620,6 @@ def _available(spec: ToolSpec, ctx: ToolContext) -> bool:
         return False
     if definition["mutates"] and not (_gateway_ready() and ctx.user_id):
         return False
-    if spec.name == KNOWLEDGE_CAPTURE:
-        # Without the knowledge-base bucket there is nothing to render.
-        return _library_ready(ctx) and bool(cfg.knowledge_base_b2_bucket)
     if spec.name in KNOWLEDGE_TOOLS:
         return _library_ready(ctx)
     if spec.name != "resolve_source_change":

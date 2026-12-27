@@ -55,6 +55,7 @@ import type {
   CanvasBody,
   CanvasPage,
   CanvasSnapshotBody,
+  ChatPageReq,
   CheckBankQuestionReq,
   CheckQuizQuestionParams,
   CheckQuizQuestionReq,
@@ -4589,6 +4590,73 @@ export const listMessages = async (id: string, options?: RequestInit): Promise<l
 
   const data: listMessagesResponse['data'] = body ? JSON.parse(body) : {}
   return { data, status: res.status, headers: res.headers } as listMessagesResponse
+}
+
+
+
+export type sendChatPageResponse204 = {
+  data: void
+  status: 204
+}
+
+export type sendChatPageResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type sendChatPageResponseSuccess = (sendChatPageResponse204) & {
+  headers: Headers;
+};
+export type sendChatPageResponseError = (sendChatPageResponseDefault) & {
+  headers: Headers;
+};
+
+export type sendChatPageResponse = (sendChatPageResponseSuccess | sendChatPageResponseError)
+
+export const getSendChatPageUrl = (id: string,
+    messageId: string,) => {
+
+
+
+
+  return `/api/conversations/${id}/messages/${messageId}/page`
+}
+
+/**
+ * @summary Give a running turn the PDF page it asked its browser to draw
+ */
+export const sendChatPage = async (id: string,
+    messageId: string,
+    chatPageReq: NonReadonly<ChatPageReq>, options?: RequestInit): Promise<sendChatPageResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+const res = await fetch(getSendChatPageUrl(id,messageId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(chatPageReq)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: sendChatPageResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as sendChatPageResponse
 }
 
 

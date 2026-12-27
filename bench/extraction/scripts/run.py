@@ -251,6 +251,7 @@ async def run(args) -> dict:
     from pipeline.config import cfg
     from pipeline.registry import bind_request_llm
     from pipeline.retrieval import capture, extraction, limits
+    import pdf_pages
 
     gold = json.loads((GOLD / f"{args.paper}.json").read_text())
     refs = Path(args.refs)
@@ -263,11 +264,11 @@ async def run(args) -> dict:
 
     async def crop(number: int, box: list[float]) -> tuple[bytes, tuple[int, int]]:
         jpeg, _box, size = capture.render(
-            pdf, number, box, cfg.capture_max_edge, page_edge=extraction.FIGURE_PAGE_EDGE
+            pdf, number, box, cfg.capture_max_edge, page_edge=pdf_pages.FIGURE_PAGE_EDGE
         )
         return jpeg, size
 
-    layers = extraction.page_layers(pdf, {n: texts[n] for n in gold["pages"]})
+    layers = pdf_pages.page_layers(pdf, {n: texts[n] for n in gold["pages"]})
     pages = [
         extraction.Page(
             number,

@@ -617,52 +617,6 @@ async def test_provenance_groups_excerpts_by_book_with_its_version(library_db):
         await library.provenance(["e_intro", "e_nope"])
 
 
-async def test_capture_target_covers_the_excerpt_and_its_figure_pages(library_db):
-    target = await library.capture_target("e_intro")
-    assert target.object_key == "books/sha.pdf" and target.bytes == 1024
-    assert target.book_title == "Advanced High School Statistics"
-    assert target.pages == [1, 7], "the excerpt's own page plus its figure's page"
-    assert (await library.capture_target("e_worked")).pages == [1]
-
-    with pytest.raises(ValueError):
-        await library.capture_target("e_missing")
-
-
-def _excluded_figure(library_db: str, figure_id: str, bbox: str) -> None:
-    with psycopg.connect(library_db, autocommit=True) as conn:
-        conn.execute(
-            "INSERT INTO library_figures VALUES(%s,%s,'ahss',7,%s,NULL,'page-1000-topleft','parser_image',0,'[]','[]','Ch 8',true,'[]',NULL,NULL)",
-            (CURRENT, figure_id, bbox),
-        )
-
-
-async def test_capture_target_lists_excluded_boxes_to_paint_white(library_db):
-    """Epo 2026-11-04 (Q10): a capture blanks the excluded figures' boxes on
-    its page."""
-    _excluded_figure(library_db, "fig_x", "{0,0,500,500}")
-    target = await library.capture_target("e_intro")
-    assert target.excluded == {7: [[0.0, 0.0, 500.0, 500.0]]}
-    assert target.pages == [1, 7]
-
-
-async def test_a_page_with_a_whole_page_excluded_figure_is_withheld(library_db):
-    """Epo 2026-11-04, option 1: a whole-page excluded record has no box to
-    blank, so its page is refused for captures as a withheld page is."""
-    _excluded_figure(library_db, "fig_p", "{0,0,1000,1000}")
-    target = await library.capture_target("e_intro")
-    assert target.pages == [1] and target.withheld_pages == [7]
-
-
-async def test_capture_target_drops_the_book_withheld_pages(library_db):
-    with psycopg.connect(library_db, autocommit=True) as conn:
-        conn.execute(
-            "UPDATE library_books SET withheld_pages = '{7}' WHERE id = 'ahss'"
-        )
-    target = await library.capture_target("e_intro")
-    assert target.pages == [1], "the figure's withheld page is dropped too"
-    assert target.withheld_pages == [7]
-
-
 # ------------------------------------------------------------------- loader
 #
 # The loader owns this schema, so the version moves it makes are checked

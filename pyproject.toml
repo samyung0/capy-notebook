@@ -16,7 +16,7 @@ dependencies = [
   "boto3>=1.34",
   "Pillow>=10.0",
   # Source-PDF text layer for heading retention and extraction confidence at
-  # ingest, and page rendering for capture_page. Pinned to the parser's version
+  # ingest, and the library loader's figure crops. Pinned to the parser's version
   # so both read the same glyphs.
   "pymupdf==1.28.2",
   "fastapi>=0.110",

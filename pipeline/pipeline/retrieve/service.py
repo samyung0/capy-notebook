@@ -9,6 +9,7 @@ Run: ``uvicorn pipeline.retrieve.service:app --host 0.0.0.0 --port 8001``
 from __future__ import annotations
 
 import asyncio
+import base64
 import functools
 import json
 import logging
@@ -16,6 +17,7 @@ import re
 import secrets
 import threading
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from typing import Annotated, Any, Literal
 
 from fastapi import FastAPI, Request
@@ -59,6 +61,7 @@ from ..retrieval.agent import (
     run_agent,
     with_turn_state,
 )
+from ..retrieval.browser_pages import BrowserPages
 from ..retrieval.chunking import estimate_tokens
 from ..retrieval.events import error as client_error
 from ..retrieval.events import phase
@@ -363,15 +366,17 @@ def healthz():
     return {"ok": True}
 
 
-async def _relay_until_disconnect(agen, client: ClientDrop):
-    """Write SSE until the agent ends. Never cancel the agent pump.
+async def _relay_until_disconnect(
+    agen, client: ClientDrop, queue: asyncio.Queue[object]
+):
+    """Write SSE until the agent ends. Never cancel the agent pump. ``queue``
+    carries the agent's events and those a running tool sends (page_request).
 
     There is no periodic disconnect check (Epo 2026-10-21): when Go hangs up,
     Starlette cancels this generator, the client is marked and the current
     provider call settles. The agent sees ``client.dropped`` and does not
     start another call.
     """
-    queue: asyncio.Queue[object] = asyncio.Queue()
 
     async def _pump() -> None:
         try:
@@ -399,9 +404,15 @@ async def _relay_until_disconnect(agen, client: ClientDrop):
             await asyncio.shield(pump)
 
 
-# The running turns' stop flags by assistant message id. The retrieval service
-# runs one process; several would need a shared channel for /chat/stop.
-_running: dict[str, ClientDrop] = {}
+@dataclass
+class _Turn:
+    client: ClientDrop
+    pages: BrowserPages
+
+
+# The running turns by assistant message id. The retrieval service runs one
+# process; several would need a shared channel for /chat/stop and /chat/page.
+_running: dict[str, _Turn] = {}
 
 
 class ChatStopReq(BaseModel):
@@ -412,11 +423,31 @@ class ChatStopReq(BaseModel):
 async def chat_stop(req: ChatStopReq):
     """The user pressed Stop (Epo 2026-10-21): the turn starts no further model
     or tool call and sends what its running calls did, then ends."""
-    client = _running.get(req.assistantMessageId)
-    if client is None:
+    turn = _running.get(req.assistantMessageId)
+    if turn is None:
         return JSONResponse({"code": "not_running"}, status_code=404)
-    client.stop()
+    turn.client.stop()
     return {"stopped": True}
+
+
+class ChatPageReq(BaseModel):
+    """A page a turn asked its user's browser to draw. Go checked the JPEG and
+    read its size from its header; "" is a browser that couldn't draw it."""
+
+    assistantMessageId: str
+    callId: str
+    jpeg: str = ""
+    width: int = 0
+    height: int = 0
+
+
+@app.post("/chat/page")
+async def chat_page(req: ChatPageReq):
+    turn = _running.get(req.assistantMessageId)
+    drawn = (base64.b64decode(req.jpeg), (req.width, req.height)) if req.jpeg else None
+    if turn is None or not turn.pages.answer(req.callId, drawn):
+        return JSONResponse({"code": "not_waiting"}, status_code=404)
+    return {"taken": True}
 
 
 async def _chat_events(req: ChatStreamReq):
@@ -457,6 +488,8 @@ async def _chat_events(req: ChatStreamReq):
     _bind_llm(req)
     accounting_token = None
     client = ClientDrop()
+    outgoing: asyncio.Queue[object] = asyncio.Queue()
+    pages = BrowserPages(outgoing.put_nowait, client.left)
     ctx = ToolContext(
         workspace_id=req.workspaceId or "",
         scope=AccountScope(
@@ -476,11 +509,13 @@ async def _chat_events(req: ChatStreamReq):
         study_preferences=dict(req.studyPreferences or {}),
         office_tools=req.officeTools,
         edit_tools=req.editTools,
+        pages=pages,
         **({"role": req.role} if req.role else {}),
     )
     turn_id = req.assistantMessageId or ""
+    turn = _Turn(client, pages)
     if turn_id:
-        _running[turn_id] = client
+        _running[turn_id] = turn
     # Hidden from members (Epo 2026-11-03): the turn reads hidden items only
     # in the workspaces its user edits.
     readers = (
@@ -508,7 +543,7 @@ async def _chat_events(req: ChatStreamReq):
             client=client,
             script=script,
         )
-        async for chunk in _relay_until_disconnect(agen, client):
+        async for chunk in _relay_until_disconnect(agen, client, outgoing):
             yield chunk
     except Exception as exc:
         log.exception("chat stream failed")
@@ -519,7 +554,7 @@ async def _chat_events(req: ChatStreamReq):
             yield _sse(with_turn_state(event, ctx))
     finally:
         store.reset_hidden_readers(hidden_token)
-        if _running.get(turn_id) is client:
+        if _running.get(turn_id) is turn:
             del _running[turn_id]
         if accounting_token is not None:
             accounting.reset(accounting_token)
@@ -800,9 +835,11 @@ class ExtractFile(BaseModel):
     name: str
     # A question paper's selected pages, counted from 1; empty for an answer file.
     pages: list[int] = Field(default_factory=list)
-    # A Word or PowerPoint paper's pages as the browser drew them, base64 JPEGs in
+    # A PDF, Word or PowerPoint file's pages as the browser drew them, base64 JPEGs in
     # pages' order.
     images: list[str] = Field(default_factory=list)
+    # What each page of a PDF is, in pages' order.
+    layers: list[Literal["born_digital", "scan", "blank"]] = Field(default_factory=list)
 
 
 # A drawing's marking image as Go sends it (drawings.go takes these three).
@@ -1090,11 +1127,11 @@ class ExtractReq(LLMPin):
 
 
 @app.post("/extract")
-async def extract(req: ExtractReq):
+async def extract(req: ExtractReq, request: Request):
     """Make a quiz (todo-study-tracking.md §8): read the selected pages into
     questions, with the answer files in the first message, as events: ``questions``
     after each copy batch, then ``done`` with the quiz and its report, or
-    ``error``. The request is checked first, so a page past its file's end
+    ``error``. The request is checked first, so a file no longer in the workspace
     is a 400 before the stream starts. The run holds a turn slot from then on
     (provider_busy at once when there is none, as for /generate); its model
     calls wait for a call slot as a chat's do."""
@@ -1109,6 +1146,13 @@ async def extract(req: ExtractReq):
         )
     finally:
         store.reset_hidden_readers(hidden_token)
+    # The pages hold their pictures decoded, and a run can wait ten minutes for
+    # its starter: the base64 goes now, from here and from the body and its JSON,
+    # which Starlette keeps on the request until the stream ends.
+    for file in (*req.paper, *req.answerFiles):
+        file.images.clear()
+    for cached in ("_body", "_json"):
+        request.__dict__.pop(cached, None)
     _take_turn_slot()
     slot = _ChatSlot()
     slot.held = True

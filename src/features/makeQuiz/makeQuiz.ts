@@ -16,13 +16,18 @@ import type {
 } from '@/api/types';
 import { fileExt } from '@/features/workspace/sourceUpload';
 import { m } from '@/i18n';
+import type { SentPage } from './drawnPages';
 
-/** The Office formats a paper's pages are drawn from in the browser (Epo
+/** The Office formats a paper's pages are drawn from by the Office runtime (Epo
  * 2026-11-05). A spreadsheet is no paper. */
 export function drawnPaperFormat(file: Pick<SourceFile, 'name'>) {
   const ext = fileExt(file.name);
   return ext === 'docx' || ext === 'pptx' ? ext : null;
 }
+
+/** A file whose picked pages are drawn here and sent as pictures. */
+export const drawsPages = (file: Pick<SourceFile, 'kind' | 'name'>) =>
+  file.kind === 'pdf' || !!drawnPaperFormat(file);
 
 /** A file Make a quiz can read, as a question paper or for its answers: anything that
  * is indexed, except a spreadsheet (Epo 2026-11-05) and audio. */
@@ -111,13 +116,20 @@ export function pickedPages(selected: ReadonlySet<string>, fileId: string) {
 function extractionFile(
   fileId: string,
   selected: ReadonlySet<string>,
-  drawn: ReadonlyMap<string, string>
+  drawn: ReadonlyMap<string, SentPage>
 ) {
   const pages = pickedPages(selected, fileId);
-  const images = pages.flatMap(
+  const sent = pages.flatMap(
     (page) => drawn.get(pageKey({ fileId, page })) ?? []
   );
-  return { fileId, pages, ...(images.length > 0 ? { images } : {}) };
+  const images = sent.map((page) => page.jpegBase64);
+  const layers = sent.flatMap((page) => page.layer ?? []);
+  return {
+    fileId,
+    pages,
+    ...(images.length > 0 ? { images } : {}),
+    ...(layers.length > 0 ? { layers } : {}),
+  };
 }
 
 /** The run's request: each file with its picked pages and any page the browser drew. */
@@ -128,8 +140,8 @@ export function extractionRequest(
   selected: ReadonlySet<string>,
   /** The dialog's switch: the quiz starts hidden from members. */
   hidden: boolean,
-  /** Each browser-drawn page's base64 JPEG, by its page key. */
-  drawn: ReadonlyMap<string, string> = new Map()
+  /** Each drawn page, by its page key. */
+  drawn: ReadonlyMap<string, SentPage> = new Map()
 ): CreateExtractionReq {
   return {
     answers: answerFileIds.map((fileId) =>

@@ -138,7 +138,7 @@ function Unmarked({ assignment }: { assignment: Assignment }) {
   const count = mine?.handIn?.length ?? 0;
   const [confirming, setConfirming] = useState(false);
   // Your work's uploads, held here: Hand in waits for them, as Submit does.
-  const uploads = useAddSubmissionFiles({ handInId: assignment.id });
+  const uploads = useAddSubmissionFiles({ handInId: assignment.id }, false);
   const uploading = uploads.uploading.length > 0;
   // Their own numbers where staff see everyone's (Epo 2026-11-25): when it was
   // handed in or done, and a graded one's grade once given and shown.

@@ -1,5 +1,5 @@
 {
-  "version": 51,
+  "version": 52,
   "operations": [
     "source.read",
     "material.read",
@@ -592,7 +592,7 @@
       "retention": "none",
       "mcp": {
         "name": "view_pages",
-        "description": "Only for a client that cannot download, such as a chat app: up to 4 pages of a PDF, or an uploaded image as page 1, as images; or with asset_ids alone, up to 4 images of notes, quizzes, flashcard sets and bank questions by the asset ids fetch or browse_bank shows. Wherever a URL can be fetched, download_file and reading the file yourself comes first; for a file's text, fetch. Heavy, rate limited with the other heavy calls and uploads. Any page of a file the user can open; with attempt_id or assignment_id, a file handed in for an assignment, as download_file takes them. Word, Excel and PowerPoint files have no pages here: download them, or read their text with fetch.",
+        "description": "Only for a client that cannot download, such as a chat app: an uploaded image, as page 1, or with attempt_id up to 4 pages of a paper answered by upload, as images; or with asset_ids alone, up to 4 images of notes, quizzes, flashcard sets and bank questions by the asset ids fetch or browse_bank shows. Wherever a URL can be fetched, download_file and reading the file yourself comes first; for a file's text, fetch. Heavy, rate limited with the other heavy calls and uploads. With assignment_id, an image handed in for an assignment, as download_file takes it. Any other PDF, and Word, Excel and PowerPoint files, have no pages here: download them, or read their text with fetch.",
         "inputSchema": {
           "additionalProperties": false,
           "properties": {
@@ -618,7 +618,7 @@
               "type": "string"
             },
             "file_id": {
-              "description": "A PDF or image file id, from list_files or search, or a handed-in file's id from get_assignment.",
+              "description": "An image file's id, from list_files or search, or a handed-in file's id from get_assignment.",
               "minLength": 1,
               "type": "string"
             },
@@ -773,54 +773,6 @@
         "library.read"
       ],
       "retention": "full"
-    },
-    {
-      "name": "capture_library_page",
-      "version": 1,
-      "description": "Render a printed page an excerpt covers, or a region of it, as an image you read directly.",
-      "inputSchema": {
-        "additionalProperties": false,
-        "properties": {
-          "bbox": {
-            "description": "[x0, y0, x1, y1] on a 0-1000 page grid, top-left origin, to zoom into a table, figure or formula.",
-            "items": {
-              "maximum": 1000,
-              "minimum": 0,
-              "type": "number"
-            },
-            "maxItems": 4,
-            "minItems": 4,
-            "type": "array"
-          },
-          "excerpt_id": {
-            "minLength": 1,
-            "type": "string"
-          },
-          "page": {
-            "minimum": 1,
-            "type": "integer"
-          }
-        },
-        "required": [
-          "excerpt_id",
-          "page"
-        ],
-        "type": "object"
-      },
-      "mutates": false,
-      "usesEmbedding": false,
-      "concurrency": "read",
-      "allowedSlots": [
-        "chat"
-      ],
-      "scopes": [
-        "workspace",
-        "account"
-      ],
-      "requiredOperations": [
-        "library.read"
-      ],
-      "retention": "none"
     },
     {
       "name": "search_web",

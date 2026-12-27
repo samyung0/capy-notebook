@@ -22,7 +22,6 @@ from pipeline.retrieval.deck import (  # noqa: F401  (the playground's names)
     complete,
     create,
     created_text,
-    figure_pages,
     outline_text,
     save,
     write,

@@ -41,9 +41,16 @@ export function keepRunRequests(page: Page) {
   });
 }
 
+interface SentFile {
+  fileId: string;
+  images?: string[];
+  layers?: string[];
+  pages: number[];
+}
+
 export interface SentRun {
-  answers: { fileId: string; images?: string[]; pages: number[] }[];
-  paper: { fileId: string; images?: string[]; pages: number[] }[];
+  answers: SentFile[];
+  paper: SentFile[];
   title: string;
 }
 

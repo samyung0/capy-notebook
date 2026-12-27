@@ -133,8 +133,8 @@ request needs.
 
 Decided and implemented 2026-09-17: `pipeline/retrieval/library.py` (reader
 pool, `search` with the verified-tag predicate inside the hybrid search
-statement and excerpt folding, `browse`, `read_excerpt`, `provenance`,
-`capture_target` and the schema the loader imports), `LIBRARY_DATABASE_URL` and
+statement and excerpt folding, `browse`, `read_excerpt`, `provenance`
+and the schema the loader imports), `LIBRARY_DATABASE_URL` and
 `CAPY_LIBRARY_TAG_MIN_CONFIDENCE` in the pipeline config, integration tests,
 and the module as a sixth arm of the experiment. Its topic and role columns are
 tautological (the labels were the predicates); what it established is that the

@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/samyung0/capy-notebook/server/internal/obs"
@@ -100,16 +101,21 @@ func (c *Client) applySecret(req *http.Request) {
 // PostStream posts body as JSON and returns the live response body for the
 // caller to stream. The caller MUST Close the returned ReadCloser. Unlike
 // PostRaw this uses a client without a read timeout so long token streams aren't
-// cut off; cancellation is driven by ctx.
+// cut off; cancellation is driven by ctx. The request's JSON, tens of MB for a
+// Make a quiz run, is let go once the answer starts.
 func (c *Client) PostStream(ctx context.Context, path string, body any) (io.ReadCloser, error) {
 	buf, err := json.Marshal(body)
 	if err != nil {
 		return nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+path, bytes.NewReader(buf))
+	sent := &sentBody{buf: buf}
+	defer sent.release()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+path, sent.reader())
 	if err != nil {
 		return nil, err
 	}
+	req.ContentLength = int64(len(buf))
+	req.GetBody = func() (io.ReadCloser, error) { return sent.reader(), nil }
 	c.applyHeaders(req)
 	req.Header.Set("Accept", "text/event-stream")
 	obs.Inject(ctx, req)
@@ -124,6 +130,39 @@ func (c *Client) PostStream(ctx context.Context, path string, body any) (io.Read
 	}
 	return res.Body, nil
 }
+
+// sentBody is a request's bytes. net/http holds the request until its answer's
+// body is closed, so a reader finds its bytes here, where release drops them.
+type sentBody struct {
+	mu  sync.Mutex
+	buf []byte
+}
+
+func (b *sentBody) release() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.buf = nil
+}
+
+func (b *sentBody) reader() io.ReadCloser { return &sentBodyReader{body: b} }
+
+type sentBodyReader struct {
+	body *sentBody
+	at   int
+}
+
+func (r *sentBodyReader) Read(p []byte) (int, error) {
+	r.body.mu.Lock()
+	defer r.body.mu.Unlock()
+	if r.at >= len(r.body.buf) {
+		return 0, io.EOF
+	}
+	n := copy(p, r.body.buf[r.at:])
+	r.at += n
+	return n, nil
+}
+
+func (r *sentBodyReader) Close() error { return nil }
 
 // streamHC returns a client with no overall timeout (streaming responses can run
 // far longer than the 90s sync budget); the request context governs its life.

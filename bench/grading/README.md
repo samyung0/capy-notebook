@@ -416,3 +416,12 @@ Parts may answer in the stem's or a group's canvas, so one marking image holds s
 - `canvas_answers.py … 1 cell,cycle,squares faint` re-checks own-canvas answers with the line.
 
 Findings are in [2026-11-23-canvas-levels.md](reports/2026-11-23-canvas-levels.md).
+
+## Uploaded papers on Muse Ember (2026-12-23)
+
+`scripts/paper_ember.py` writes labelled answers as scanned papers and marks them
+through production's paper prompts: DeepSeek 1017 from page pictures, Muse Ember
+from the same pictures and from the PDF itself. It needs macOS (its fonts) and an
+OpenRouter key; keep one pass at a time, since every call uploads the pages.
+
+Findings are in [2026-12-23-ember-papers.md](reports/2026-12-23-ember-papers.md).

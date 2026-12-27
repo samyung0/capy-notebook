@@ -82,8 +82,6 @@ serially.
    capture the turn's image budget has dropped, "no longer available", is
    refused; agentic-retrieval.md, Q349). Captures are numbered rather than
    named by page so page 4 of two sources cannot collide (Epo 2026-10-14).
-   A library capture has its excluded figures painted white (Epo
-   2026-11-04, Q10), so no slide can carry one and no refusal is needed.
    Then ppt-master's checker runs on
    the slide alone in a temporary project, and up to six of its errors come
    back as the refusal. A passing slide is kept (writing it again replaces it)
@@ -152,10 +150,8 @@ capture by its page; the JPEG comes from the capture's attached image
 (`ToolContext.pending_images`), and a later capture of the same page wins. The
 turn's image budget can drop an older capture mid-turn (Q349); a slide naming
 it is then refused as no longer available. A
-crop from `capture_library_page` carries its `excerptId`, so the slide credits
-that excerpt's book whether or not `excerpt_ids` named it. The library admits
-only CC BY, BY-SA, CC0 and public domain, so every crop may be redistributed
-with its credit; a BY-SA figure makes the deck BY-SA (Go computes the licence).
+library figure credits its book. The library admits only CC BY, BY-SA, CC0 and
+public domain, so every figure may be redistributed with its credit; a BY-SA figure makes the deck BY-SA (Go computes the licence).
 
 ## Storing: `POST /api/internal/files`
 

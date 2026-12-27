@@ -780,7 +780,11 @@ function WorkspaceOpen() {
     const regionPage = regions.find((region) => region.page > 0)?.page;
     setCitationTarget({
       citation: citation.snippet
-        ? { page: citation.pageStart ?? regionPage, quote: citation.snippet }
+        ? {
+            page: citation.pageStart ?? regionPage,
+            quote: citation.snippet,
+            quoteEnd: citation.snippetEnd,
+          }
         : undefined,
       fileId: citation.fileId,
       regions,

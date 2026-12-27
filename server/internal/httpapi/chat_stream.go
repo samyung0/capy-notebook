@@ -79,7 +79,7 @@ func chatQueryTooLong(text string) bool {
 
 // pipeChatEvent is one event line from the Python retrieval service.
 // Type is one of: phase | block_start | block_delta | block_end | tool_start |
-// tool_progress | tool_end | citations | checkpoint | turn_checkpoint |
+// tool_progress | tool_end | page_request | citations | checkpoint | turn_checkpoint |
 // pending_sources | done | error.
 type pipeChatEvent struct {
 	Type          string                      `json:"type"`
@@ -103,6 +103,10 @@ type pipeChatEvent struct {
 	EndedAt           string                `json:"endedAt,omitempty"`   // tool_end
 	Applied           *int                  `json:"applied,omitempty"`   // tool_progress; tool_end with commands unapplied
 	Total             *int                  `json:"total,omitempty"`     // pointers so 0 survives
+	FileID            string                `json:"fileId,omitempty"`    // page_request, with the three below
+	Page              int                   `json:"page,omitempty"`
+	Bbox              []float64             `json:"bbox,omitempty"`
+	Edge              int                   `json:"edge,omitempty"`
 	Citations         []store.Citation      `json:"citations,omitempty"`
 	Version           int                   `json:"version,omitempty"`
 	TokenCount        int                   `json:"tokenCount,omitempty"`

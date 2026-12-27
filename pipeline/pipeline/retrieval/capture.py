@@ -1,10 +1,9 @@
 """capture_page: render a cited source page, or a box on it, for the chat model.
 
-The pixels have to be inside the provider request the agent builds mid-turn,
-so the retrieval host keeps a size-bounded copy of each source PDF (keyed by
-the stored object's path) and renders with PyMuPDF. An uploaded image is its
-own one page, oriented and flattened with Pillow as captioning does (first
-frame only). Word, Excel and PowerPoint files have no page view (Epo
+The pixels have to be inside the provider request the agent builds mid-turn. A
+PDF's page is drawn in the user's browser (``browser_pages``): no PDF is opened
+here (Epo 2026-12-23). An uploaded image is its own one page, oriented and
+flattened with Pillow as captioning does (first frame only). Word, Excel and PowerPoint files have no page view (Epo
 2026-10-24, Q283): inspect_office_document reads them, and their pictures come
 back through it as images ``picture_jpeg`` shrinks. Text and store-only
 sources have no page model and refuse. The JPEG rides in a user message placed
@@ -12,34 +11,28 @@ after the tool results of its step, because chat-completions tool messages
 carry text only.
 Images live on the turn's ``ToolContext`` and are never persisted.
 
-``capture_library_page`` renders a library book the same way, from the
-knowledge-base bucket and keyed in the same cache by its object key, with its
-excluded figures painted white. Library figures are not rendered here: the
-loader stores each shown one's crop at publish, through ``render``.
+Library books have no page view (Epo 2026-12-23), and their figures are not
+rendered here: the loader stores each shown one's crop at publish, through
+``render``.
 """
 
 from __future__ import annotations
 
 import base64
-import hashlib
 import io
-import logging
 import math
-import os
 import tempfile
 import time
 import warnings
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Iterator, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 from typing import IO, Any
 
-from ..config import cfg
 from ..elitellm.client import RawJson
 from ..generated.limits import IMAGE_MAX_SIDE
 from ..store import blobstore
 from . import accounting, contract, limits, store
-
-log = logging.getLogger("capy.retrieval.capture")
 
 JPEG_QUALITY = 80
 # While files are view-only inspect_office_document is not offered, so the
@@ -73,116 +66,26 @@ class CaptureUnavailable(Exception):
         self.code = code
 
 
+NO_PDF = "this source has no retained PDF"
+BAD_BOX = "bbox must be [x0, y0, x1, y1] with x0 < x1 and y0 < y1"
+# What the model is told when no picture of the page came.
+NOT_DRAWN = (
+    "the page could not be drawn, so you cannot see it. Go on from the passages, "
+    "and say so if the answer needed the page."
+)
+
+
 def patch_tokens(width: int, height: int) -> int:
     """Image tokens on a 28-pixel patch grid (GLM, Qwen); shown in telemetry."""
     return -(-width // 28) * -(-height // 28)
 
 
-# ------------------------------------------------------------------ PDF cache
-
-
-def _cache_dir() -> Path:
-    path = Path(cfg.capture_cache_dir)
-    path.mkdir(parents=True, exist_ok=True)
-    return path
-
-
-def _evict(cache: Path, budget: int) -> None:
-    """Least recently used first, until the directory fits the byte budget."""
-    files = [p for p in cache.glob("*.pdf") if p.is_file()]
-    total = sum(p.stat().st_size for p in files)
-    for path in sorted(files, key=lambda p: p.stat().st_atime):
-        if total <= budget:
-            break
-        try:
-            total -= path.stat().st_size
-            path.unlink()
-        except OSError:
-            log.debug("could not evict capture cache file %s", path, exc_info=True)
-
-
-def _download(blob_path: str, target: Path, max_bytes: int, download=None) -> None:
-    cache = target.parent
-    fd, temporary = tempfile.mkstemp(prefix=".", suffix=".part", dir=cache)
-    os.close(fd)
-    try:
-        downloaded = (download or blobstore.download_file)(
-            blob_path, temporary, max_bytes
-        )
-        if downloaded is None:
-            raise CaptureUnavailable(
-                "the source object is missing", "unavailable_target"
-            )
-        os.replace(temporary, target)
-    finally:
-        try:
-            os.unlink(temporary)
-        except FileNotFoundError:
-            pass
-    _evict(cache, cfg.capture_cache_max_bytes)
-
-
-def cache_name(blob_path: str) -> str:
-    """Cache file for one stored object. Keyed by the blob path, not the source
-    SHA, so a replaced source cannot reuse a stale rendering."""
-    return hashlib.sha256(blob_path.encode("utf-8")).hexdigest() + ".pdf"
-
-
-async def pdf_path(workspace_id: str | None, file_id: str) -> Path:
-    """The local PDF for ``file_id``, downloaded once per stored object."""
-    row = await store.file_page_source(workspace_id, file_id)
-    if row is None:
-        raise CaptureUnavailable("the file is not available", "unavailable_target")
-    if row.get("kind") != "pdf" or row.get("parse_mode") == "none":
-        raise CaptureUnavailable("this source has no retained PDF")
-    blob = str(row.get("blob_path") or "")
-    if not blob:
+@contextmanager
+def _stored(row: dict[str, Any]) -> Iterator[Path]:
+    """The file's stored bytes in a temporary file, checked against its row."""
+    if not row.get("blob_path"):
         raise CaptureUnavailable("the source has no stored bytes", "unavailable_target")
-    target = _cache_dir() / cache_name(blob)
-    if target.is_file():
-        os.utime(target)
-        return target
-    max_bytes = int(row.get("size_bytes") or 0)
-    await limits.render_thread(_download, blob, target, max_bytes)
-    return target
-
-
-async def knowledge_pdf_path(object_key: str, max_bytes: int) -> Path:
-    """The local copy of a library book, downloaded once per object key."""
-    if not object_key:
-        raise CaptureUnavailable(
-            "this book has no stored PDF in the knowledge-base bucket",
-            "unavailable_target",
-        )
-    target = _cache_dir() / cache_name(object_key)
-    if target.is_file():
-        os.utime(target)
-        return target
-    await limits.render_thread(
-        _download, object_key, target, max_bytes, blobstore.library_download_file
-    )
-    return target
-
-
-async def render_knowledge(
-    object_key: str,
-    max_bytes: int,
-    page: int,
-    bbox: list[float] | None,
-    max_edge: int,
-    blank: list[list[float]],
-) -> tuple[bytes, list[float], tuple[int, int]]:
-    pdf = await knowledge_pdf_path(object_key, max_bytes)
-    return await limits.render_thread(render, pdf, page, bbox, max_edge, blank)
-
-
-def _image_capture(
-    row: dict, page: int, bbox: list[float] | None, max_edge: int
-) -> tuple[bytes, list[float], tuple[int, int]]:
-    """An uploaded image is one page: its own bytes, rendered by ``image_jpeg``."""
-    if page != 1:
-        raise ValueError("an image has one page")
-    with tempfile.TemporaryDirectory(prefix="capy-image-capture-") as directory:
+    with tempfile.TemporaryDirectory(prefix="capy-capture-") as directory:
         source = Path(directory) / "source"
         downloaded = blobstore.download_file(
             str(row["blob_path"]), str(source), int(row["size_bytes"])
@@ -195,6 +98,21 @@ def _image_capture(
             raise CaptureUnavailable(
                 "the source bytes are unavailable", "unavailable_target"
             )
+        yield source
+
+
+def stored_bytes(row: dict[str, Any]) -> bytes:
+    with _stored(row) as source:
+        return source.read_bytes()
+
+
+def _image_capture(
+    row: dict, page: int, bbox: list[float] | None, max_edge: int
+) -> tuple[bytes, list[float], tuple[int, int]]:
+    """An uploaded image is one page: its own bytes, rendered by ``image_jpeg``."""
+    if page != 1:
+        raise ValueError("an image has one page")
+    with _stored(row) as source:
         return image_jpeg(source, bbox, max_edge)
 
 
@@ -252,7 +170,7 @@ def image_jpeg(
     if bbox:
         x0, y0, x1, y1 = bbox
         if not (x0 < x1 and y0 < y1):
-            raise ValueError("bbox must be [x0, y0, x1, y1] with x0 < x1 and y0 < y1")
+            raise ValueError(BAD_BOX)
     else:
         bbox = [0, 0, 1000, 1000]
     from PIL import ExifTags, Image, ImageOps, UnidentifiedImageError
@@ -338,28 +256,59 @@ async def office_file(workspace_id: str | None, file_id: str) -> bool:
     return row is not None and is_office(row)
 
 
-async def render_file(
+# Has the user's browser draw a PDF's page or a box on it, its long side the
+# given pixels: the JPEG and its size (browser_pages.BrowserPages.draw).
+DrawPage = Callable[
+    [str, int, list[float] | None, int], Awaitable[tuple[bytes, tuple[int, int]]]
+]
+
+
+async def chat_image(
     workspace_id: str | None,
     file_id: str,
     page: int,
     bbox: list[float] | None,
     max_edge: int,
-    page_edge: int | None = None,
+    draw: DrawPage | None,
 ) -> tuple[bytes, list[float], tuple[int, int]]:
+    """capture_page's image: a PDF's page is drawn in the user's browser, and
+    any other file is ``render_image``'s."""
     row = await store.file_page_source(workspace_id, file_id)
+    if row is None or row.get("kind") != "pdf":
+        return await _image_page(row, page, bbox, max_edge)
+    if row.get("parse_mode") == "none":
+        raise CaptureUnavailable(NO_PDF)
+    box = bbox or [0.0, 0.0, 1000.0, 1000.0]
+    if not (box[0] < box[2] and box[1] < box[3]):
+        raise ValueError(BAD_BOX)
+    if draw is None:
+        raise CaptureUnavailable(NOT_DRAWN, "unavailable_target")
+    jpeg, size = await draw(file_id, page, bbox, max_edge)
+    return jpeg, [float(v) for v in box], size
+
+
+async def render_image(
+    workspace_id: str | None,
+    file_id: str,
+    page: int,
+    bbox: list[float] | None,
+    max_edge: int,
+) -> tuple[bytes, list[float], tuple[int, int]]:
+    """An uploaded image, or a box on it. No other file is drawn here."""
+    row = await store.file_page_source(workspace_id, file_id)
+    return await _image_page(row, page, bbox, max_edge)
+
+
+async def _image_page(
+    row: dict[str, Any] | None, page: int, bbox: list[float] | None, max_edge: int
+) -> tuple[bytes, list[float], tuple[int, int]]:
     if row is None:
         raise CaptureUnavailable("the file is not available", "unavailable_target")
     if row.get("kind") == "image":
-        if not row.get("blob_path"):
-            raise CaptureUnavailable(
-                "the source has no stored bytes", "unavailable_target"
-            )
-        # An image is never enlarged, so page_edge has nothing to bound.
         return await limits.render_thread(_image_capture, row, page, bbox, max_edge)
     if is_office(row):
         raise CaptureUnavailable(OFFICE_NO_PAGES)
-    pdf = await pdf_path(workspace_id, file_id)
-    return await limits.render_thread(render, pdf, page, bbox, max_edge, (), page_edge)
+    raise CaptureUnavailable(NO_PDF)
 
 
 # --------------------------------------------------------------------- render
@@ -373,12 +322,13 @@ def render(
     blank: Sequence[list[float]] = (),
     page_edge: int | None = None,
 ) -> tuple[bytes, list[float], tuple[int, int]]:
-    """JPEG of the page or box, the box actually rendered on the 0-1000 grid,
+    """For the library loader and the benches, on a developer's machine: the
+    retrieval service draws no PDF. JPEG of the page or box, the box actually rendered on the 0-1000 grid,
     and the pixel size. The box's long side is ``max_edge`` pixels; with
     ``page_edge``, at most the scale that gives the whole page's long side
     that many, so a small box keeps its size relative to the page. Each
     ``blank`` box (an excluded library figure's) is painted white where it
-    overlaps (Epo 2026-11-04), in a page capture and a stored figure crop alike."""
+    overlaps (Epo 2026-11-04), as the loader's stored figure crops ask."""
     import pymupdf
 
     with pymupdf.open(pdf) as doc:
@@ -399,9 +349,7 @@ def render(
         if bbox:
             x0, y0, x1, y1 = bbox
             if not (x0 < x1 and y0 < y1):
-                raise ValueError(
-                    "bbox must be [x0, y0, x1, y1] with x0 < x1 and y0 < y1"
-                )
+                raise ValueError(BAD_BOX)
             clip = area(bbox)
         else:
             clip, bbox = rect, [0, 0, 1000, 1000]

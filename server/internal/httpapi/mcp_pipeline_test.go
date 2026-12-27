@@ -174,6 +174,17 @@ func newMCPPipelineFixture(t *testing.T, edit func(*Config)) (*mcpFixture, *fake
 	return f, retrieval
 }
 
+// picture is a stored image, the one kind view_pages shows by file_id. An image
+// upload queues its caption, which needs models this fixture has not got.
+func (f *mcpFixture) picture(t *testing.T, hidden bool) store.File {
+	t.Helper()
+	file := f.upload(t, "cells.pdf", hidden)
+	if _, err := f.st.Pool().Exec(context.Background(), `UPDATE files SET kind='image', name='cells.png' WHERE id=$1`, file.ID); err != nil {
+		t.Fatal(err)
+	}
+	return file
+}
+
 func (f *mcpFixture) makeQuiz(t *testing.T) store.Material {
 	t.Helper()
 	content, err := materialdoc.QuizDocument(json.RawMessage(`[{"id":"q_mcp_1","stem":[],"parts":[{"id":"q_mcp_1:part:1",`+
@@ -203,7 +214,7 @@ func TestMCPPipelineToolsAuthorizationMatrix(t *testing.T) {
 	frozen, suspended := f.frozenEditor(t), f.user+"_suspended"
 	f.addUser(t, suspended)
 	f.member(t, suspended, "viewer")
-	quiz := f.makeQuiz(t)
+	quiz, picture := f.makeQuiz(t), f.picture(t, true)
 
 	for _, tc := range []struct {
 		name, user     string
@@ -222,7 +233,7 @@ func TestMCPPipelineToolsAuthorizationMatrix(t *testing.T) {
 			args map[string]any
 		}{
 			{"fetch", map[string]any{"id": f.hidden.ID}},
-			{"view_pages", map[string]any{"file_id": f.hidden.ID, "pages": []any{1}}},
+			{"view_pages", map[string]any{"file_id": picture.ID, "pages": []any{1}}},
 		} {
 			if text, isErr := callMCPTool(t, s, call.tool, call.args, nil); isErr == tc.hidden ||
 				(isErr && text != "not found or not allowed") {
@@ -255,7 +266,7 @@ func TestMCPPipelineToolsAuthorizationMatrix(t *testing.T) {
 	// D21: the owner's log holds each read the service reported.
 	var logged int
 	if err := f.st.Pool().QueryRow(ctx, `SELECT count(*) FROM mcp_activity
-		WHERE kind='read' AND workspace_id=$1 AND user_id=$2 AND tool='view_pages' AND item_kind='file' AND item_id=$3`, f.ws.ID, f.editor, f.hidden.ID).Scan(&logged); err != nil || logged != 1 {
+		WHERE kind='read' AND workspace_id=$1 AND user_id=$2 AND tool='view_pages' AND item_kind='file' AND item_id=$3`, f.ws.ID, f.editor, picture.ID).Scan(&logged); err != nil || logged != 1 {
 		t.Fatalf("editor's view_pages reads logged = %d %v", logged, err)
 	}
 	// D10: each search ran on its own session, an MCP one, closed after.
@@ -282,16 +293,16 @@ func TestMCPPipelineHeavyClass(t *testing.T) {
 	f, _ := newMCPPipelineFixture(t, func(c *Config) {
 		c.RateLimit.MCPHeavy = ratelimit.Rule{Limit: 1, Window: time.Hour}
 	})
-	s := f.session(t, f.user)
+	s, picture := f.session(t, f.user), f.picture(t, false)
 	res, err := s.CallTool(context.Background(), &mcp.CallToolParams{Name: "view_pages",
-		Arguments: map[string]any{"file_id": f.shown.ID, "pages": []any{1}}})
+		Arguments: map[string]any{"file_id": picture.ID, "pages": []any{1}}})
 	if err != nil || res.IsError || len(res.Content) != 2 {
 		t.Fatalf("view_pages = %+v %v", res, err)
 	}
 	if image, ok := res.Content[1].(*mcp.ImageContent); !ok || !bytes.Equal(image.Data, []byte("jpeg")) {
 		t.Fatalf("view_pages image = %+v", res.Content[1])
 	}
-	text, isErr := callMCPTool(t, s, "view_pages", map[string]any{"file_id": f.shown.ID, "pages": []any{2}}, nil)
+	text, isErr := callMCPTool(t, s, "view_pages", map[string]any{"file_id": picture.ID, "pages": []any{1}}, nil)
 	if !isErr || !strings.Contains(text, `"code":"rate_limited"`) {
 		t.Fatalf("second heavy call = %s", text)
 	}
@@ -309,9 +320,9 @@ func TestMCPChargesTheCallTheSDKRuns(t *testing.T) {
 	f, retrieval := newMCPPipelineFixture(t, func(c *Config) {
 		c.RateLimit.MCPHeavy = ratelimit.Rule{Limit: 3, Window: time.Hour}
 	})
-	token := f.mcpToken(t, f.user)
+	token, picture := f.mcpToken(t, f.user), f.picture(t, false)
 	viewPages := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"view_pages",` +
-		`"arguments":{"file_id":"` + f.shown.ID + `","pages":[1]}}}`
+		`"arguments":{"file_id":"` + picture.ID + `","pages":[1]}}}`
 	post := func(body string) *httptest.ResponseRecorder {
 		return f.send(mcpTestHost, http.MethodPost, "/mcp", token, body, nil)
 	}
@@ -332,7 +343,7 @@ func TestMCPChargesTheCallTheSDKRuns(t *testing.T) {
 		t.Fatalf("batch = %d %s, %d view_pages run", rec.Code, rec.Body, viewed())
 	}
 	crafted := `{"jsonrpc":"2.0","id":1,"method":"tools/call","Method":"ping","params":{"name":"view_pages",` +
-		`"Name":"list_files","arguments":{"file_id":"` + f.shown.ID + `","pages":[1]}}}`
+		`"Name":"list_files","arguments":{"file_id":"` + picture.ID + `","pages":[1]}}}`
 	for i, body := range []string{crafted, viewPages, viewPages} {
 		if rec := post(body); rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), `"isError":true`) {
 			t.Fatalf("heavy call %d = %d %s", i+1, rec.Code, rec.Body)

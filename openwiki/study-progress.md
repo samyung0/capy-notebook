@@ -1610,8 +1610,8 @@ totals match.
 **Closing while someone takes it** (Epo 2026-11-05). Staff closing it tells whoever
 has an attempt running: `assignment_closed` with its id on the user's stream
 (`publishAssignmentClosed`, after the commit, best effort; reopening sends nothing).
-A page taking it (`AssignmentTake`) ends as it does at zero, submitting what is on
-the page, then goes straight to its results (`AttemptResults`, no Submitted); anyone
+A page taking it (`AssignmentTake`) ends as it does at zero but waits for no file,
+submitting what is on the page, then goes straight to its results (`AttemptResults`, no Submitted); anyone
 else ignores it. The close gets the
 same 15 s grace as the time and a No late due date (`attemptRow.expired`, Claude's
 pick), or the page's submit would be ignored for what was saved. A tab that doesn't
@@ -1700,7 +1700,9 @@ nothing of the marks. With Approve
 AI marks on, its mark waits beside the answer (`aiAwards`, `aiComment`, `aiFlag`)
 where only staff read it; off, it is the mark at once (`markedBy: "ai"`). A part left
 Not marked joins no review; a quiz check can check it again (below). At zero the
-page submits; a closed tab is the server's: 15 s past `deadline_at`, a No late
+page submits, a paper first waiting up to 10 s for files picked before zero
+(`UPLOAD_WAIT_MS`, Epo 2026-12-27; it takes no more), and a submit that lands after
+`deadline_at` is dated at it, so the wait makes nothing late; a closed tab is the server's: 15 s past `deadline_at`, a No late
 submissions due date or its closing by hand, the next request or
 `SweepAssignments` (each minute, in `cmd/api`) submits what was saved,
 `auto_submitted` unless closing was the cause. The sweep logs a row that fails and
@@ -1908,19 +1910,32 @@ with whatever was uploaded, none included, which then counts as handed in.
   each file with its size (a PDF's pages too), a ⋮ to open or remove it, and the
   files, size and pages used. Its files are the member's own standalone uploads through the normal
   source upload with `attemptId` (`files.attempt_id`, in `attempt_position`
-  order): ingest runs and charges them as any upload, but credits never refuse
-  one and its bytes save past the storage limit. A photo or an Office file's
+  order): credits never refuse one and its bytes save past the storage limit.
+  Ingest runs and charges Word, Excel, PowerPoint and text files as any upload;
+  PDFs and photos are stored as they are, with nothing read or charged until
+  marking. A PDF is redrawn in the member's browser as pictures of its pages
+  (`paperPagesPdf`, Epo 2026-12-23) and that PDF is what is uploaded, so staff open
+  and download the pictures, not the picked file; the pages share the 10 MB a file
+  may be, a heavy one losing quality and then size to fit; Go refuses any other PDF
+  (`checkPaperPDF`). A file's graded quiz, which nothing reads, takes the picked PDF
+  as it is, as an ordinary assignment does, so its text can be selected and
+  highlighted while marking (`read` in `useAddSubmissionFiles`,
+  `UploadSession.ReadPaper`). A photo or an Office file's
   pictures are compressed in the browser first, as any upload's are
-  (`compressSource`). At most 15 files within the member's source file cap
+  (`compressSource`). Each file shows at once as a row with one bar, in Your answers
+  and Your work alike (Epo 2026-12-24): Waiting, Preparing (drawing or compressing it,
+  to 30%), then Uploading by the bytes sent. One file uploads at a time while the next
+  is prepared. At most 15 files within the member's source file cap
   across them (O1), and at most 15 pages, which the browser counts as files
   are picked (a PDF's pages, anything else one) and refuses with "A paper holds
   at most 15 pages…" (finding 7). A password-protected or damaged PDF or Office
   file is refused as it is picked, by the normal upload's browser analysis
   (`localSourceAnalysisInput`, codes `password_protected` and `unreadable`, in
-  `useAddSubmissionFiles`, so hand-ins too), with its own message, while the
+  `useAddSubmissionFiles`, so hand-ins too) or, for a PDF whose pages are drawn, by
+  drawing them (`PdfPageError.file`), with its own message, while the
   other picked files upload (Q726 A); such a PDF counts no pages. They keep
-  the order they were added in and can be removed until Submit, which waits while a file uploads (the clock's own submit does
-  not, finding 6), and never list in Files, search, Recent or account chat;
+  the order they were added in and can be removed until Submit, which waits while a file uploads (the clock's own submit
+  up to 10 s, finding 6), and never list in Files, search, Recent or account chat;
   their member opens them read only (no editing session, finding 4).
 - An upload attempt's matching options and ordering items are shuffled with the
   attempt as the seed (`questions.LearnerViewsSeeded`), so the letters on paper
@@ -1939,8 +1954,8 @@ with whatever was uploaded, none included, which then counts as handed in.
   (`paper = 'read'`), then saves the AI's marks and failures as for typed
   answers. A text or Office file with no text (its ingest failed, or was
   skipped for credits) is not read: every part waits with Can't read file or
-  No credits (finding 8, Q730). A PDF the pipeline can't open (or that opens
-  with no pages) or render answers `/paper` 400 `file_unreadable`, and its
+  No credits (finding 8, Q730). A PDF that is not page pictures as the browser
+  writes them (`retrieval/picture_pdf.py`) answers `/paper` 400 `file_unreadable`, and its
   `file_unavailable`, `unsupported_format` and `unavailable_target` refusals
   read the same: every part waits with Can't read file, which Mark with AI
   still retries (Q730). Processing is never part of submitting: an uploaded

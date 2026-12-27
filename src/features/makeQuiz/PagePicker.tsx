@@ -20,16 +20,17 @@ import { FileIcon } from '@/components/ui/FileIcon';
 import { FormAlert } from '@/components/ui/FormAlert';
 import { Skeleton, Spinner } from '@/components/ui/feedback';
 import { Icon } from '@/components/ui/Icon';
-
+import { userToast } from '@/components/ui/userToast';
 import { useOfficeRuntime } from '@/features/files/useOfficeRuntime';
 import type { GradedSource } from '@/features/study/assignments/gradedSource';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { CopyError, errorCopy, unexpectedErrorId } from '@/lib/errors';
 import { fileIconName } from '@/lib/fileIcons';
-import { type DrawnPage, drawnPage } from './drawnPages';
+import { type DrawnPage, drawnPage, type SentPage } from './drawnPages';
 import {
   drawnPaperFormat,
+  drawsPages,
   extractionRefusal,
   extractionRequest,
   isReadingFile,
@@ -41,6 +42,7 @@ import {
   toggleAllPages,
   togglePage,
 } from './makeQuiz';
+import { undrawnPicks, useDrawnPicks } from './useDrawnPicks';
 
 pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
@@ -278,7 +280,7 @@ interface OfficeDrawingProps {
   format: 'docx' | 'pptx';
   full: boolean;
   onCount: (fileId: string, pages: number) => void;
-  onDrawn: (fileId: string, pages: readonly DrawnPage[]) => void;
+  onDrawn: (fileId: string, pages: ReadonlyMap<number, SentPage>) => void;
   onRetry: () => void;
   onToggle: (key: string) => void;
   selected: ReadonlySet<string>;
@@ -327,7 +329,7 @@ function OfficeDrawing({
         for (const page of rendered) drawn.push(await drawnPage(page));
         setPages(drawn);
         onCount(file.id, drawn.length);
-        onDrawn(file.id, drawn);
+        onDrawn(file.id, new Map(drawn.map((page, i) => [i + 1, page])));
       })
       .catch(() => setFailed(true));
   }, [analysis, file.id, onCount, onDrawn, ready, render]);
@@ -486,18 +488,36 @@ export function usePageStep({
   const chosenKey = chosen.join(',');
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [counts, setCounts] = useState<Record<string, number>>({});
-  const [drawn, setDrawn] = useState<ReadonlyMap<string, string>>(new Map());
+  const [drawn, setDrawn] = useState<ReadonlyMap<string, SentPage>>(new Map());
   // A file's sheets stay mounted once opened, so it isn't drawn twice.
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   const onDrawn = useCallback(
-    (fileId: string, pages: readonly DrawnPage[]) =>
+    (fileId: string, pages: ReadonlyMap<number, SentPage>) =>
       setDrawn((current) => {
         const next = new Map(current);
-        pages.forEach((page, i) => {
-          next.set(pageKey({ fileId, page: i + 1 }), page.jpegBase64);
-        });
+        for (const [page, sent] of pages)
+          next.set(pageKey({ fileId, page }), sent);
         return next;
       }),
+    []
+  );
+  /** Picks that couldn't be drawn, which the run can't have. */
+  const onUndrawn = useCallback(
+    (file: SourceFile, pages: readonly number[]) => {
+      const keys = new Set(
+        pages.map((page) => pageKey({ fileId: file.id, page }))
+      );
+      setSelected(
+        (current) => new Set([...current].filter((key) => !keys.has(key)))
+      );
+      userToast({
+        title:
+          pages.length === 1
+            ? m.make_quiz_page_undrawn({ name: file.name, page: pages[0]! })
+            : m.make_quiz_pages_undrawn({ name: file.name }),
+        variant: 'error',
+      });
+    },
     []
   );
   const onCount = useCallback(
@@ -525,6 +545,7 @@ export function usePageStep({
     const file = files?.find((row) => row.id === id);
     return file ? [file] : [];
   });
+  useDrawnPicks(rows, selected, drawn, onDrawn, onUndrawn);
   const paperFiles = rows.filter((row) => paper.includes(row.id));
   const first = paperFiles[0];
   const answerFiles = rows.filter((row) => !paper.includes(row.id));
@@ -557,10 +578,7 @@ export function usePageStep({
   );
   const drawing = rows.some(
     (file) =>
-      drawnPaperFormat(file) &&
-      pickedPages(selected, file.id).some(
-        (page) => !drawn.has(pageKey({ fileId: file.id, page }))
-      )
+      drawsPages(file) && undrawnPicks(file.id, selected, drawn).length > 0
   );
   // A lone file needs no list, and a phone's list is the whole page until a file is
   // picked, as in Workspace settings.
@@ -626,7 +644,12 @@ export function usePageStep({
       )}
       key={row.id}
       onClick={() => {
-        setOpened((was) => new Set(was).add(row.id));
+        setOpened((was) => {
+          const next = new Set(was).add(row.id);
+          // The file the step opens on was never clicked.
+          if (current) next.add(current.id);
+          return next;
+        });
         onFile(row.id);
       }}
       type="button"

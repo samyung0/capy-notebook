@@ -55,7 +55,7 @@ import re
 import string
 import time
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -113,11 +113,10 @@ OUTPUT_PER_PAGE = 8_000
 QUESTION_FIGURES_MAX = 5
 # A whole run's figures (Epo 2026-11-05, "limit to 40 should be fine").
 RUN_FIGURES_MAX = 40
-# A figure is cropped at the scale that gives its page's long side this many
-# pixels (about 190 DPI on A4, against the page images' 1,568), so its labels read
-# and a small figure stays small; the crop's long side is still at most
-# CAPY_CAPTURE_MAX_EDGE.
-FIGURE_PAGE_EDGE = 2_200
+# A figure is cropped from its page as the browser drew it: a PDF's long side is 2,200
+# pixels (PDF_PAGE_EDGE in src/features/makeQuiz/drawnPages.ts; about 190 DPI on A4,
+# against the page images' 1,568), so its labels read and a small figure stays small; the
+# crop's long side is still at most CAPY_CAPTURE_MAX_EDGE.
 # The locate call's reply: a few boxes.
 LOCATE_MAX_TOKENS = 1_000
 # Indexed text shown per page.
@@ -149,11 +148,9 @@ Confirm = Callable[[int], Awaitable[int | None]]
 
 # What a selected page is, for whether its text goes to the model (Epo 2026-11-05).
 BORN_DIGITAL, SCAN, BLANK = "born_digital", "scan", "blank"
-VISIBLE_CHARS = 40
-IMAGE_COVERS_PAGE = 0.9
-# Far past a page of print. The read of what a page shows holds about 400 bytes a
-# character, in the retrieval service's own memory.
-PAGE_CHARS_MOST = 100_000
+# A PDF's comes from the browser (src/features/files/pdfPageLayer.ts); indexed text this
+# long says a page it saw nothing on is a scan the parser read.
+READ_CHARS = 40
 
 
 @dataclass(frozen=True)
@@ -161,7 +158,7 @@ class Page:
     """One selected page: its number in its file, the file's name, the
     page's indexed text, its image as a data URL, a box on it as a JPEG with
     its pixel size, for a figure, what the layout model found on it, and what
-    it is (``page_layer``); what is not known counts as a scan. A text paper is one page
+    it is; what is not known counts as a scan. A text paper is one page
     with no image and no crop: its whole indexed text."""
 
     number: int
@@ -1837,56 +1834,15 @@ def page_texts(passages: list[dict[str, Any]]) -> dict[int, str]:
     return {number: "\n\n".join(texts) for number, texts in pages.items()}
 
 
-def page_layer(page: Any, text: str) -> str:
-    """What a PDF page is, from the stored PDF and its indexed text, since no stored
-    field says: the parser's hidden layer and text-less tests (parser/odl/hidden.py,
-    textless.py) are not saved. Born digital: at least 40 characters the page shows
-    (a hidden OCR layer is render mode 3 or zero opacity) and no image covering nine
-    tenths of it. Blank: fewer, no image and no page read. Anything else is a scan."""
-    import pymupdf
-
-    if len(page.get_text()) > PAGE_CHARS_MOST:
-        return SCAN
-    visible = sum(
-        len(span["chars"])
-        for span in page.get_texttrace()
-        if span["type"] != 3 and span.get("opacity", 1) != 0
-    )
-    images = page.get_image_info()
-    covered = max(
-        (
-            (pymupdf.Rect(image["bbox"]) & page.rect).get_area() / page.rect.get_area()
-            for image in images
-        ),
-        default=0,
-    )
-    if visible >= VISIBLE_CHARS:
-        return BORN_DIGITAL if covered < IMAGE_COVERS_PAGE else SCAN
-    return SCAN if images or len(text.strip()) >= VISIBLE_CHARS else BLANK
-
-
-def page_layers(pdf: Any, texts: dict[int, str]) -> dict[int, str]:
-    import pymupdf
-
-    with pymupdf.open(pdf) as doc:
-        return {n: page_layer(doc[n - 1], text) for n, text in texts.items()}
-
-
 def sends_page_text(pages: list[Page]) -> bool:
     """The run's page text goes only when no page is a scan and one is born digital
     (Epo 2026-11-05, "scans only"): a run has one system prompt, so the cache holds."""
     return {page.layer for page in pages} - {BLANK} == {BORN_DIGITAL}
 
 
-def _page_count(pdf: Any) -> int:
-    import pymupdf
-
-    with pymupdf.open(pdf) as doc:
-        return len(doc)
-
-
 async def _render(workspace_id: str, file_id: str, number: int) -> str:
-    jpeg, _box, _size = await capture.render_file(
+    """An uploaded image, as the model is shown it."""
+    jpeg, _box, _size = await capture.render_image(
         workspace_id, file_id, number, None, cfg.capture_max_edge
     )
     return capture.data_url(jpeg)
@@ -1895,8 +1851,8 @@ async def _render(workspace_id: str, file_id: str, number: int) -> str:
 async def _crop(
     workspace_id: str, file_id: str, number: int, box: list[float]
 ) -> tuple[bytes, tuple[int, int]]:
-    jpeg, _box, size = await capture.render_file(
-        workspace_id, file_id, number, box, cfg.capture_max_edge, FIGURE_PAGE_EDGE
+    jpeg, _box, size = await capture.render_image(
+        workspace_id, file_id, number, box, cfg.capture_max_edge
     )
     return jpeg, size
 
@@ -1921,63 +1877,74 @@ def _whole_text(name: str, passages: list[dict[str, Any]]) -> str:
     return _usable_text(name, "\n\n".join(str(p.get("text") or "") for p in passages))
 
 
+def _drawn_jpegs(file: dict[str, Any]) -> Iterable[tuple[int, bytes]]:
+    """The file's picked pages as the browser drew them, by number."""
+    return zip(
+        file["pages"],
+        (base64.b64decode(image) for image in file["images"]),
+        strict=True,
+    )
+
+
+async def _pdf_pages(
+    workspace_id: str, file: dict[str, Any]
+) -> tuple[dict[int, str], dict[int, str]]:
+    """A PDF's picked pages: each one's indexed text, and what it is."""
+    indexed = page_texts(await store.file_passages(workspace_id, file["fileId"]))
+    texts = {number: indexed.get(number, "") for number in file["pages"]}
+    layers = {
+        number: SCAN
+        if layer == BLANK and len(texts[number].strip()) >= READ_CHARS
+        else layer
+        for number, layer in zip(file["pages"], file["layers"], strict=True)
+    }
+    return texts, layers
+
+
 async def _answer_file(workspace_id: str, file: dict[str, Any]) -> AnswerFile:
     """An answer file's picked pages as they go: indexed text for a born-digital PDF,
-    page images for a scan, an image upload or a Word or PowerPoint file the browser
-    drew; a text file goes whole (Epo 2026-11-05)."""
-    file_id, name, numbers = file["fileId"], file["name"], file["pages"]
+    page images for a scan, an image upload or a Word or PowerPoint file; a text file goes
+    whole (Epo 2026-11-05)."""
+    file_id, name = file["fileId"], file["name"]
     if file.get("images"):
+        blank: set[int] = set()
+        if file.get("layers"):
+            texts, layers = await _pdf_pages(workspace_id, file)
+            if _text_goes(layers):
+                return AnswerFile(name, _usable_text(name, "\n\n".join(texts.values())))
+            blank = {number for number, layer in layers.items() if layer == BLANK}
         return AnswerFile(
             name,
             images=tuple(
                 (number, functools.partial(_drawn_image, jpeg))
-                for number, jpeg in zip(
-                    numbers, (base64.b64decode(image) for image in file["images"])
-                )
+                for number, jpeg in _drawn_jpegs(file)
+                if number not in blank
             ),
         )
-    row = await store.file_page_source(workspace_id, file_id)
+    if await _stored_kind(workspace_id, file) == "image":
+        return AnswerFile(
+            name, images=((1, functools.partial(_render, workspace_id, file_id, 1)),)
+        )
+    return AnswerFile(
+        name, _whole_text(name, await store.file_passages(workspace_id, file_id))
+    )
+
+
+async def _stored_kind(workspace_id: str, file: dict[str, Any]) -> str:
+    """The kind of a file read from storage: an image, or one that goes whole as text."""
+    row = await store.file_page_source(workspace_id, file["fileId"])
     if row is None:
         raise ExtractionRefused(
-            "file_unavailable", f"{name} is no longer in the workspace."
+            "file_unavailable", f"{file['name']} is no longer in the workspace."
         )
-    render = functools.partial(_render, workspace_id, file_id)
-    if row.get("kind") == "image":
-        return AnswerFile(name, images=((1, functools.partial(render, 1)),))
-    passages = await store.file_passages(workspace_id, file_id)
     if row.get("kind") == "pdf":
-        try:
-            pdf = await capture.pdf_path(workspace_id, file_id)
-        except capture.CaptureUnavailable as exc:
-            raise ExtractionRefused(exc.code, f"{name}: {exc}.") from exc
-        count = await slots.render_thread(_page_count, pdf)
-        past = [number for number in numbers if number > count]
-        if past:
-            raise ExtractionRefused(
-                "page_out_of_range",
-                f"{name} has {count} pages; page {past[0]} is past its end.",
-            )
-        indexed = page_texts(passages)
-        texts = {number: indexed.get(number, "") for number in numbers}
-        layers = await slots.render_thread(page_layers, pdf, texts)
-        if _text_goes(layers):
-            return AnswerFile(
-                name, _usable_text(name, "\n\n".join(texts[n] for n in numbers))
-            )
-        return AnswerFile(
-            name,
-            images=tuple(
-                (number, functools.partial(render, number))
-                for number in numbers
-                if layers[number] != BLANK
-            ),
-        )
-    return AnswerFile(name, _whole_text(name, passages))
+        raise ExtractionRefused("pages_not_drawn", f"{file['name']}: no page was sent.")
+    return row.get("kind") or ""
 
 
 async def _drawn_image(jpeg: bytes) -> str:
-    """Shrunk as any image on its way to a model is (Epo 2026-11-05): the picker already
-    draws at this size, and a larger one sent by hand costs no more than a page."""
+    """Shrunk as any image on its way to a model is (Epo 2026-11-05): an Office
+    page is drawn at this size already, a PDF's sharper for its figures' sake."""
     small, _box, _size = await slots.render_thread(
         capture.image_jpeg, io.BytesIO(jpeg), None, cfg.capture_max_edge
     )
@@ -1993,84 +1960,55 @@ async def _drawn_crop(jpeg: bytes, box: list[float]) -> tuple[bytes, tuple[int, 
     return piece, size
 
 
-def _drawn_pages(file: dict[str, Any]) -> list[Page]:
-    """A Word or PowerPoint paper's selected pages, as the browser drew them (Epo
-    2026-11-05, "draw those pages on client side"). They go as a scan's do: their page
-    breaks are the browser's, which the indexed text's need not match."""
+async def _drawn_pages(workspace_id: str, file: dict[str, Any]) -> list[Page]:
+    """A PDF, Word or PowerPoint paper's selected pages, as the browser drew them (Epo
+    2026-11-05, "draw those pages on client side"). An Office page goes as a scan's does:
+    its page breaks are the browser's, which the indexed text's need not match."""
+    texts, layers = (
+        await _pdf_pages(workspace_id, file) if file.get("layers") else ({}, {})
+    )
     return [
         Page(
             number,
             file["name"],
-            "",
+            texts.get(number, ""),
             functools.partial(_drawn_image, jpeg),
             functools.partial(_drawn_crop, jpeg),
-            layer=SCAN,
+            layer=layers.get(number, SCAN),
         )
-        for number, jpeg in zip(
-            file["pages"], (base64.b64decode(image) for image in file["images"])
-        )
+        for number, jpeg in _drawn_jpegs(file)
     ]
 
 
 async def prepare(
     workspace_id: str, paper: list[dict[str, Any]], answers: list[dict[str, Any]]
 ) -> tuple[list[Page], list[AnswerFile]]:
-    """The picked pages and the answer files, checked before the run starts: a page
-    past its file's end, a file with no usable text, or more text than a run reads is
-    refused. Go holds the run to its picked pages."""
+    """The picked pages and the answer files, checked before the run starts: a file with
+    no usable text, or more text than a run reads is refused. Go holds the run to its
+    picked pages."""
     pages: list[Page] = []
     for file in paper:
         if file.get("images"):
-            pages.extend(_drawn_pages(file))
+            pages.extend(await _drawn_pages(workspace_id, file))
             continue
-        file_id, name, numbers = file["fileId"], file["name"], file["pages"]
-        row = await store.file_page_source(workspace_id, file_id)
-        if row is None:
-            raise ExtractionRefused(
-                "file_unavailable", f"{name} is no longer in the workspace."
-            )
-        pdf = None
-        if row.get("kind") == "pdf":
-            try:
-                pdf = await capture.pdf_path(workspace_id, file_id)
-            except capture.CaptureUnavailable as exc:
-                raise ExtractionRefused(exc.code, f"{name}: {exc}.") from exc
-            count = await slots.render_thread(_page_count, pdf)
-        elif row.get("kind") == "image":
-            count = 1
-        else:
-            # A text file: its whole indexed text, as one page.
+        file_id, name = file["fileId"], file["name"]
+        kind = await _stored_kind(workspace_id, file)
+        passages = await store.file_passages(workspace_id, file_id)
+        if kind == "image":
+            # An image has no text layer, and its caption is no page read: a scan.
             pages.append(
                 Page(
                     1,
                     name,
-                    _whole_text(name, await store.file_passages(workspace_id, file_id)),
-                    None,
-                    None,
-                    layer=BORN_DIGITAL,
+                    page_texts(passages).get(1, ""),
+                    functools.partial(_render, workspace_id, file_id, 1),
+                    functools.partial(_crop, workspace_id, file_id, 1),
                 )
             )
             continue
-        past = [number for number in numbers if number > count]
-        if past:
-            raise ExtractionRefused(
-                "page_out_of_range",
-                f"{name} has {count} pages; page {past[0]} is past its end.",
-            )
-        indexed = page_texts(await store.file_passages(workspace_id, file_id))
-        texts = {number: indexed.get(number, "") for number in numbers}
-        # An image has no text layer, and its caption is no page read: a scan.
-        layers = await slots.render_thread(page_layers, pdf, texts) if pdf else {}
-        pages.extend(
-            Page(
-                number,
-                name,
-                texts[number],
-                functools.partial(_render, workspace_id, file_id, number),
-                functools.partial(_crop, workspace_id, file_id, number),
-                layer=layers.get(number, SCAN),
-            )
-            for number in numbers
+        # A text file: its whole indexed text, as one page.
+        pages.append(
+            Page(1, name, _whole_text(name, passages), None, None, layer=BORN_DIGITAL)
         )
     files = [await _answer_file(workspace_id, file) for file in answers]
     text = sum(len(file.text) for file in files) + sum(

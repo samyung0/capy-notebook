@@ -30,6 +30,8 @@ vi.mock('@/api/hooks', () => ({
 vi.mock('@/features/workspace/sourceCompress', () => ({
   compressSource: compress,
 }));
+const paperPages = vi.hoisted(() => vi.fn());
+vi.mock('@/features/files/pagesPdf', () => ({ paperPagesPdf: paperPages }));
 vi.mock('@/components/ui/userToast', () => ({ userToast: toast }));
 // The normal upload's browser analysis, by file name: a PDF opens unless a
 // test names why it can't.
@@ -62,17 +64,21 @@ vi.mock('@/features/workspace/sourceAnalysis', async (original) => {
 });
 
 const { createRoot } = await import('react-dom/client');
-const { useAddSubmissionFiles } = await import('./useAddSubmissionFiles');
+const { PAPER_MAX_PAGES, useAddSubmissionFiles } = await import(
+  './useAddSubmissionFiles'
+);
 
 // Finding 3: a phone photo is compressed to the image caps before its upload,
-// as any upload's is; a PDF goes as picked.
-it('compresses a photo before it joins the paper', async () => {
+// as any upload's is; a PDF goes as pictures of its pages.
+it('compresses a photo and draws a PDF before they join the paper', async () => {
   const shrunk = new File(['small'], 'photo.jpg', { type: 'image/jpeg' });
   compress.mockResolvedValue({ file: shrunk, removed: 0 });
+  const pictures = new File(['%PDF pictures'], 'paper.pdf');
+  paperPages.mockResolvedValue(pictures);
   upload.mockResolvedValue({});
   let add: ReturnType<typeof useAddSubmissionFiles>['add'] = async () => {};
   function Probe() {
-    add = useAddSubmissionFiles({ attemptId: 'at1' }).add;
+    add = useAddSubmissionFiles({ attemptId: 'at1' }, true).add;
     return null;
   }
   const root = createRoot(document.getElementById('root')!);
@@ -87,7 +93,15 @@ it('compresses a photo before it joins the paper', async () => {
     imageMaxBytes: 2 << 20,
     maxBytes: 10 << 20,
   });
-  expect(upload.mock.calls.map(([body]) => body.file)).toEqual([shrunk, pdf]);
+  expect(upload.mock.calls.map(([body]) => body.file)).toEqual([
+    shrunk,
+    pictures,
+  ]);
+  expect(paperPages).toHaveBeenCalledWith(
+    pdf,
+    PAPER_MAX_PAGES,
+    expect.any(Function)
+  );
   expect(upload.mock.calls[0][0]).toMatchObject({
     attemptId: 'at1',
     batchTotal: 2,
@@ -103,7 +117,7 @@ it('refuses a pick past the submission file count', async () => {
   toast.mockReset();
   let add: ReturnType<typeof useAddSubmissionFiles>['add'] = async () => {};
   function Probe() {
-    add = useAddSubmissionFiles({ handInId: 'as1' }).add;
+    add = useAddSubmissionFiles({ handInId: 'as1' }, false).add;
     return null;
   }
   const root = createRoot(document.getElementById('root')!);
@@ -129,29 +143,108 @@ it('refuses a pick past the submission file count', async () => {
 
 // Q726 A: a password-protected or damaged PDF is refused as it is picked, with
 // its own message, and the other picked files still upload.
-it('refuses a password-protected and a damaged PDF, uploading the rest', async () => {
-  refused.set('locked.pdf', 'password_protected');
-  refused.set('broken.pdf', 'unreadable');
+it.each([
+  ['a read paper', true],
+  ['one marked by hand', false],
+])(
+  'refuses a password-protected and a damaged PDF of %s, uploading the rest',
+  async (_, read) => {
+    refused.set('locked.pdf', 'password_protected');
+    refused.set('broken.pdf', 'unreadable');
+    const { PdfPageError } = await import('@/features/files/pdfPages');
+    upload.mockReset();
+    upload.mockResolvedValue({});
+    toast.mockReset();
+    // A read paper's PDF is opened once, by drawing its pages.
+    paperPages.mockImplementation(async (file: File) => {
+      if (file.name === 'locked.pdf')
+        throw new PdfPageError('locked', undefined, 'password');
+      if (file.name === 'broken.pdf')
+        throw new PdfPageError('broken', undefined, 'damaged');
+      return file;
+    });
+    let add: ReturnType<typeof useAddSubmissionFiles>['add'] = async () => {};
+    function Probe() {
+      add = useAddSubmissionFiles({ attemptId: 'at1' }, read).add;
+      return null;
+    }
+    const root = createRoot(document.getElementById('root')!);
+    await act(async () => root.render(<Probe />));
+    const pdf = (name: string) =>
+      new File(['%PDF'], name, { type: 'application/pdf' });
+    const good = pdf('answers.pdf');
+    await act(() => add([pdf('locked.pdf'), good, pdf('broken.pdf')], []));
+    expect(toast.mock.calls.map(([body]) => body.title)).toEqual([
+      m.assignment_paper_password(),
+      m.assignment_paper_damaged(),
+    ]);
+    expect(upload).toHaveBeenCalledTimes(1);
+    expect(upload.mock.calls[0][0]).toMatchObject({ file: good });
+    refused.clear();
+    act(() => root.unmount());
+  }
+);
+
+// One bar a file, from drawing its pages to its last byte sent; the next file
+// is prepared while one uploads.
+it('shows each file preparing, then uploading, in one bar', async () => {
   upload.mockReset();
-  upload.mockResolvedValue({});
-  toast.mockReset();
-  let add: ReturnType<typeof useAddSubmissionFiles>['add'] = async () => {};
+  paperPages.mockReset();
+  const steps: Record<string, () => void> = {};
+  const step = (name: string) =>
+    new Promise<void>((resolve) => {
+      steps[name] = resolve;
+    });
+  let drawing: (pct: number) => void = () => undefined;
+  let sending: (pct: number) => void = () => undefined;
+  paperPages.mockImplementation(async (file: File, _max, onProgress) => {
+    drawing = onProgress;
+    await step(`draw ${file.name}`);
+    return new File(['pictures'], file.name);
+  });
+  upload.mockImplementation(async ({ onUploadProgress, picked }) => {
+    sending = onUploadProgress;
+    await step(`send ${picked.name}`);
+    return { id: `f_${picked.name}` };
+  });
+  let hook = {} as ReturnType<typeof useAddSubmissionFiles>;
   function Probe() {
-    add = useAddSubmissionFiles({ attemptId: 'at1' }).add;
+    hook = useAddSubmissionFiles({ attemptId: 'at1' }, true);
     return null;
   }
+  const rows = () =>
+    hook.uploading.map(({ name, pct, stage }) => `${name} ${stage} ${pct}`);
   const root = createRoot(document.getElementById('root')!);
   await act(async () => root.render(<Probe />));
   const pdf = (name: string) =>
     new File(['%PDF'], name, { type: 'application/pdf' });
-  const good = pdf('answers.pdf');
-  await act(() => add([pdf('locked.pdf'), good, pdf('broken.pdf')], []));
-  expect(toast.mock.calls.map(([body]) => body.title)).toEqual([
-    m.assignment_paper_password(),
-    m.assignment_paper_damaged(),
-  ]);
-  expect(upload).toHaveBeenCalledTimes(1);
-  expect(upload.mock.calls[0][0]).toMatchObject({ batchTotal: 1, file: good });
-  refused.clear();
+  const stored = vi.fn();
+  const fits = async () => {
+    await step('count');
+    return true;
+  };
+  const first = pdf('a.pdf');
+  let added = Promise.resolve();
+  await act(async () => {
+    added = hook.add([first, pdf('b.pdf')], [], { fits, onStored: stored });
+  });
+  // Shown, and Submit held, while the pages are counted.
+  expect(rows()).toEqual(['a.pdf waiting 0', 'b.pdf waiting 0']);
+  await act(async () => steps.count());
+  await act(async () => drawing(50));
+  expect(rows()).toEqual(['a.pdf preparing 15', 'b.pdf waiting 0']);
+  await act(async () => steps['draw a.pdf']());
+  await act(async () => sending(50));
+  expect(rows()).toEqual(['a.pdf uploading 65', 'b.pdf preparing 0']);
+  await act(async () => steps['draw b.pdf']());
+  expect(rows()).toEqual(['a.pdf uploading 65', 'b.pdf waiting 30']);
+  await act(async () => steps['send a.pdf']());
+  expect(stored).toHaveBeenCalledWith(first, 'f_a.pdf');
+  expect(rows()).toEqual(['b.pdf uploading 30']);
+  await act(async () => {
+    steps['send b.pdf']();
+    await added;
+  });
+  expect(rows()).toEqual([]);
   act(() => root.unmount());
 });

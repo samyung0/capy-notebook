@@ -390,15 +390,13 @@ def file_name(record: dict[str, Any]) -> str:
 
 def turn_figures(
     captures: list[dict[str, Any]], images: dict[str, tuple[str, str]]
-) -> tuple[dict[int, str], dict[int, bytes], dict[int, str]]:
+) -> tuple[dict[int, str], dict[int, bytes]]:
     """This turn's captures as figures, keyed by capture number as the model
-    names them: why each cannot be a figure (empty when it can), the JPEGs,
-    and the library excerpt each came from. A whole page is refused: a slide
-    shrinks it unreadable. An Office picture inspect_office_document attached
-    is a figure as it is (Q278)."""
+    names them: why each cannot be a figure (empty when it can), and the JPEGs.
+    A whole page is refused: a slide shrinks it unreadable. An Office picture
+    inspect_office_document attached is a figure as it is (Q278)."""
     problems: dict[int, str] = {}
     figures: dict[int, bytes] = {}
-    excerpts: dict[int, str] = {}
     for n, cap in enumerate(captures, 1):
         bbox = cap.get("bbox")
         if not cap.get("picture") and (not bbox or list(bbox) == WHOLE_PAGE):
@@ -413,14 +411,7 @@ def turn_figures(
             continue
         problems[n] = ""
         figures[n] = base64.b64decode(url.split(",", 1)[1])
-        if cap.get("excerptId"):
-            excerpts[n] = str(cap["excerptId"])
-    return problems, figures, excerpts
-
-
-def figure_pages(svg: str) -> set[int]:
-    """The captures a slide embeds, by number."""
-    return {int(m.group(1)) for m in IMAGE_HREF.finditer(svg)}
+    return problems, figures
 
 
 # ------------------------------------------------------------------ writing

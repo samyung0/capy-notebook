@@ -560,6 +560,7 @@ export type UpdateWorkspaceMemberReq = Omit<
    `pending` flag while a temp (pre-persisted) row streams. */
 /** A shared-library figure a chat answer shows (`figure:<id>`). */
 export type {
+  ChatPageReq,
   Conversation,
   ConversationPage,
   FileLinks,

@@ -208,23 +208,6 @@ def test_knowledge_tools_need_a_library_that_answered_and_the_operation(
     assert "search_library" not in _names(ctx), "library.read was not granted"
 
 
-def test_knowledge_capture_also_needs_the_knowledge_base_bucket(monkeypatch):
-    monkeypatch.setattr(tools.library, "enabled", lambda: True)
-    monkeypatch.setattr(tools.cfg, "knowledge_base_b2_bucket", "")
-    ctx = ToolContext(
-        workspace_id="ws",
-        user_id="u_1",
-        operations=_LIBRARY,
-        library_catalog=[_STATISTICS],
-    )
-
-    assert tools.KNOWLEDGE_CAPTURE not in _names(ctx), "no bucket, nothing to render"
-    monkeypatch.setattr(tools.cfg, "knowledge_base_b2_bucket", "capy-knowledge-base")
-    assert tools.KNOWLEDGE_CAPTURE in _names(ctx)
-    ctx.library_catalog = []
-    assert tools.KNOWLEDGE_CAPTURE not in _names(ctx)
-
-
 _STATISTICS = {
     "id": "statistics",
     "label": "Statistics",
@@ -649,6 +632,15 @@ def test_citation_snippet_is_the_hit_not_the_expanded_context():
     passage = _passage("c1", text="neighbour before\n\nthe hit", hit_text="the hit")
 
     assert passage.as_citation()["snippet"] == "the hit"
+
+
+def test_a_cut_page_citation_carries_its_end_for_the_viewer():
+    text = "start " + "x" * 500 + " the end"
+    page = [{"page": 1, "bbox": [0, 0, 1000, 1000], "space": "page-1000-topleft"}]
+    cut = _passage("c1", hit_text=text, regions=page).as_citation()
+    assert (cut["snippet"], cut["snippetEnd"]) == (text[:400], text[-80:])
+    assert "snippetEnd" not in _passage("c2", regions=page).as_citation()
+    assert "snippetEnd" not in _passage("c3", hit_text=text).as_citation()
 
 
 def test_location_reads_as_a_breadcrumb():

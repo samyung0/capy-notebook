@@ -290,18 +290,18 @@ func mcpFetch() *MCPTool {
 func mcpViewPages() *MCPTool {
 	m := readOnly("View pages")
 	m.Name, m.Pipeline, m.Heavy = "view_pages", true, true
-	m.Description = "Only for a client that cannot download, such as a chat app: up to 4 pages of a " +
-		"PDF, or an uploaded image as page 1, as images; or with asset_ids alone, up to 4 images of " +
+	m.Description = "Only for a client that cannot download, such as a chat app: an uploaded image, as " +
+		"page 1, or with attempt_id up to 4 pages of a paper answered by upload, as images; or with " +
+		"asset_ids alone, up to 4 images of " +
 		"notes, quizzes, flashcard sets and bank questions by the asset ids fetch or browse_bank shows. Wherever a URL can be " +
 		"fetched, download_file and reading the file yourself comes first; for a file's text, fetch. " +
-		"Heavy, rate limited with the other heavy calls and uploads. Any page of a file the user can " +
-		"open; with attempt_id or assignment_id, a file handed in for an assignment, as download_file " +
-		"takes them. Word, Excel and PowerPoint files have no pages here: download them, or read " +
-		"their text with fetch."
+		"Heavy, rate limited with the other heavy calls and uploads. With assignment_id, an image " +
+		"handed in for an assignment, as download_file takes it. Any other PDF, and Word, Excel and " +
+		"PowerPoint files, have no pages here: download them, or read their text with fetch."
 	// Either file_id with pages or asset_ids, which Go checks (a top-level
 	// oneOf is refused by some clients).
 	m.InputSchema = obj(map[string]any{
-		"file_id": str("A PDF or image file id, from list_files or search, or a handed-in file's id " +
+		"file_id": str("An image file's id, from list_files or search, or a handed-in file's id " +
 			"from get_assignment."),
 		"pages": map[string]any{
 			"type": "array", "minItems": 1, "maxItems": 4, "uniqueItems": true,

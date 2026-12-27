@@ -22,6 +22,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import run as bench  # noqa: E402  (puts the pipeline on the path)
+import pdf_pages  # noqa: E402
 
 OUT = bench.ROOT / "todo-study-tracking" / "R6-extraction-prompt.md"
 BUDGET = 1_000_000
@@ -417,12 +418,12 @@ async def generate(args) -> str:
         "### A scan or an image: no page text",
         "",
         "A run sends page text only when no selected page of the question paper is a scan "
-        "and at least one is born digital, read from the stored PDF at the start "
-        "(`extraction.page_layer`). An answer file has no say. "
-        f"Born digital: at least {extraction.VISIBLE_CHARS} characters "
+        "and at least one is born digital, which the browser says of each page it "
+        "sends (`src/features/files/pdfPageLayer.ts`). An answer file has no say. "
+        f"Born digital: at least {pdf_pages.VISIBLE_CHARS} characters "
         "the page shows, not in render mode 3 or at zero opacity, and no image covering "
-        f"{extraction.IMAGE_COVERS_PAGE:.0%} of it. Blank, with no say: fewer, no image and "
-        f"under {extraction.VISIBLE_CHARS} characters of indexed text. Anything else is a "
+        f"{pdf_pages.IMAGE_COVERS_PAGE:.0%} of it. Blank, with no say: fewer, no image and "
+        f"under {pdf_pages.VISIBLE_CHARS} characters of indexed text. Anything else is a "
         "scan, and so are an image upload and whatever is not known. With no page text the "
         "system prompt's first paragraph is this, and each page goes as this heading then "
         "its image. Nothing else changes.",

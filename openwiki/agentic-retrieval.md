@@ -68,7 +68,7 @@ flowchart LR
   Index --> Store[(rag_chunks / summaries)]
   Store --> Search[Hybrid search RRF]
   Search --> Agent[Chat agent loop]
-  Agent -->|capture_page| Capture[PyMuPDF page render from the source PDF, or the image bytes]
+  Agent -->|capture_page| Capture[PDF page drawn by the learner's browser, or the image bytes]
   Search --> Workflows[Generate workflows]
   Agent --> Gateway[Go /api/internal/materials]
   Gateway --> Materials[(materials)]
@@ -692,7 +692,7 @@ The estimate stays in the passage text the agents read and joins keyword and
 embedding search (decision 2026-12-15). It keeps the source box and `[formula]`
 marker, including markers already spliced into paragraphs. The chat prompt
 calls `[OCR estimate]` an approximate machine reading of a pictured formula, to
-be checked on the captured page (`capture_page`; MCP clients use `view_pages`)
+be checked on the captured page (`capture_page`; MCP clients download the file)
 before relying on its notation or numbers, and the generate prompt never copies
 it into an item. Extraction confidence ignores the reading, which is never in
 the text layer. Already indexed files keep their chunks. Both the coordinator
@@ -1772,8 +1772,8 @@ are never split, so each keeps its one time range: a sentence longer than the
 budget (a long unpunctuated stretch) is a chunk of its own, over the budget. The read
 tool and search results render the times at read time: the passage header
 names the span (`lecture.mp3 › 12:30–14:05`) and each speaker's turn opens
-with `[12:30 · Speaker 2]` (`Passage.reading_text`). Citation text-layer
-refinement and `capture_page` take page regions only; an audio citation keeps
+with `[12:30 · Speaker 2]` (`Passage.reading_text`). Narrowing a citation's
+boxes and `capture_page` take page regions only; an audio citation keeps
 its regions, which Go stores and ships as `start_ms` / `end_ms` / `speaker`
 on `Region`, so the chip shows the start time and the file view starts the
 player there. The pipeline identity is `direct:filetrans`.
@@ -2791,14 +2791,12 @@ topics only it kept. The source PDF stays in the knowledge-base bucket
   edition, licence, licence url, source url, the book version read and the
   excerpt ids used), which is what a curated material stores and its
   attribution footer renders.
-- `capture_target(excerpt_id)`: the book's stored object
-  (`library_book_versions.object_key`, `books/<sha256>.pdf` in the
-  knowledge-base bucket), its byte size and the pages the excerpt and its
-  figures cover less the book's `withheld_pages` — the guard and the source for
-  `capture_library_page`. The
+- A book's stored object is `library_book_versions.object_key`
+  (`books/<sha256>.pdf` in the knowledge-base bucket), which the loader cuts
+  figure crops from. The
   loader records the key only after a `head_object` on that bucket succeeds,
   and refuses the publish otherwise (`knowledge_base_library.py publish`).
-  An approved privacy-edited copy can be a book's capture object (decision
+  An approved privacy-edited copy can be a book's stored object (decision
   2026-10-03, Lessons in Industrial Instrumentation and the American criminal
   justice book); its key is then the copy's hash, while `library_books.sha256`
   keeps the source's identity and the source PDF stays in the bucket.
@@ -3019,7 +3017,7 @@ keeps what its `retention` contract field says
   read-only library queries. Full text remaining after compaction counts as read;
   changed/missing text or a compacted summary does not.
 - `none`: `inspect_document`, `inspect_office_document`,
-  `list_trashed_files`, both captures and
+  `list_trashed_files`, `capture_page` and
   `resolve_source_change` (no image bytes), and `read_skill` (the skill itself
   replays by name, below).
 
@@ -3162,12 +3160,12 @@ current pending changes applied. Embedded source instructions remain untrusted.
    `messages.content` retains the program; checkpoint summaries receive its text
    projection including series measurements and plot points. Prior
    assistant turns replay the program itself. Build turns answer the same way.
-   Before the final citation list is persisted, `citation_regions.py` matches each
-   cited chunk's complete text uniquely inside its parser regions in the source
-   PDF text layer. Unicode NFKC and whitespace normalization tolerate glyph forms
-   and wrapping. Matching characters supply a tighter box per page, including
-   rotated pages. Ambiguous, missing or unavailable text leaves the parser boxes
-   intact. It reuses the capture PDF cache and changes neither ingestion nor ODL.
+   Citations keep the parser's boxes. The file view narrows them when it opens
+   one (`citedBoxes` in `src/features/files/citedText.ts`): it looks for the
+   passage's first 400 characters (`snippet`) and, when that cut it, its last 80
+   (`snippetEnd`) in the PDF's own text inside those boxes, NFKC and without
+   whitespace, and draws a tighter box a page, rotated pages included. Text not
+   there exactly once leaves the boxes as they are.
 6. Rolling conversation checkpoints (`conversation_compactions`) are separate
    from live request compaction. A checkpoint folds old cross-message history
    through the latest completed historical message and persists in Go with
@@ -3286,7 +3284,7 @@ current pending changes applied. Embedded source instructions remain untrusted.
    `read_document`, `inspect_document`, `edit_document`, `trash_file`,
    `restore_file` and a quiz id; "Book, chapter" (the book title and the
    section path's first part) for `read_library`; the query for searches;
-   "page N" for both captures; "slide N" for `write_slide`; the title for
+   "page N" for `capture_page`; "slide N" for `write_slide`; the title for
    `create_material`, `create_deck` and `add_questions`. Names come from
    what the turn already showed (`ToolContext.labels`: `list_sources`,
    passages, receipts' resources, knowledge excerpts, the open item); the
@@ -3965,8 +3963,8 @@ materials are sources.
   the build budget's tool calls in the whole turn and the stall guard, more
   after errored writes, in one sentence), with its numbers read from
   `retrieval/limits.py`. The account-language, follow-references and capture
-  rules follow (the capture rule covers workspace sources; the all sources
-  rules say when a library page is captured), and a turn offered no write tool (a
+  rules follow (the capture rule covers workspace sources and says library
+  books have no pages to capture), and a turn offered no write tool (a
   viewer) gets `READ_ONLY_RULE`: answer, and say the workspace does not let it
   build or edit. `ALL_SOURCES_RULES` follows in both modes, headed "All sources
   mode (when Workspace only is off)", and holds every rule that applies only
@@ -3977,7 +3975,7 @@ materials are sources.
   URL or link; then the library: search with the learner's subject or
   without one, a search hit is not a read, state applicability and gaps,
   relax a missed subject filter,
-  `capture_library_page` when numbers or formulas look corrupted, and
+  say so when numbers or formulas look corrupted, and
   `[Diagram description: ...]` never quoted as the book's text. The answer
   format closes workspace chat's prompt.
 - **Skills** (`retrieval/skills.py`, text in `prompts/skills.py`). Build
@@ -4513,8 +4511,7 @@ switch on.
 | `search_web` | none | DeepSeek's web search (`retrieval/websearch.py`, `POST https://api.deepseek.com/v1/tools/search` on the platform `DEEPSEEK_API_KEY`): one focused query of at most 128 characters, 5 results, no retry; only the query is sent (never the learner's question or IP), and the description asks for it in the model's own words rather than copied from the learner's files (Epo 2026-10-24, Q289). Each result is a `Passage(kind="web")` (`chunk_id` `web:<url>`, the link in `file_id`, title, site, the date parsed from DeepSeek's RFC 3339 value to YYYY-MM-DD and left out when it does not parse, DeepSeek's summary as the text and its snippet for display) in one source block, numbered like passages, with a data-not-instructions note and the searches left. A user message gets 3 searches: an empty one counts and is free, a failed one (an error, a timeout, a non-2xx answer or a body without a results list) is free and the first 2 failures do not count, so at most 5 calls run (Epo 2026-10-24); results that miss the point are an ordinary search the model judges, since DeepSeek answers even a nonsense query with 5 results (2026-10-24 probe); the parser keeps only title, url, snippet, summary, site_name and date; calls of one response hold their places while they run. The same query again in one message (compared without case or extra spaces) reuses that message's answer, neither charged nor counted; a search whose settlement fails keeps its results and is neither charged nor counted, its call row left to the receipt sweep (Editor 2026-10-24). A search with results costs 1.8 credits ([observability-metering.md](observability-metering.md)). Answers as not available while Workspace only is on. Retains cited results, which replay from their saved copy |
 | `read_skill` | none | Offered to every role that can chat (`source.read`), so a viewer reads `office_building` and gets `inspect_office_document`. A skill's instructions by name; the description lists the skills and when to read each. Retains nothing |
 | `search_images` | full | As `search_library` (Epo 2026-10-30). Images by what they show: the library's excerpt search (ten excerpts deep) runs underneath and lists the shown, described figures of those excerpts in rank order, at most eight, each with its id, label, description, book, page and credit. The result names no excerpt or library tool: the model learns only that it can place one by id in its answer, a note or a quiz question. A listed figure may be placed this turn without a `read_library`, credited with the excerpt that lists it (`ToolContext.shown_figures`). A chat answer's `![caption](figure:<id>)` line draws it through `GET /api/library/figures/{id}` (Go → pipeline `POST /library/figure`, `tools.answer_figure`): the stored crop of its box as base64 with its label and printed credit, 404 for a figure the library does not show, 503 when the crop is missing; any signed-in user may read it. The learner's own images join as a second group once their pictures carry descriptions |
-| `capture_library_page` | none | As `search_library`, and only with the knowledge-base bucket configured. Renders one printed page of the excerpt's book (or a 0-1000 `bbox` on it) as a JPEG, excluded figures painted white; refused for a page the excerpt and its figures do not cover. Shares the message's 16 images with `capture_page` and `resolve_source_change`. Adds no citation. Retains nothing |
-| `capture_page` | none | Renders a cited page (or a 0-1000 `bbox` on it) of a parsed PDF, or an uploaded image as its single page 1, as a JPEG for the model; a Word, Excel or PowerPoint file is refused first, naming `inspect_office_document` (`unsupported_format`; Q283); refused unless a shown passage cites that page, and for text or store-only sources (`unsupported_format`); at most 16 images per message with `capture_library_page` and `resolve_source_change`; adds no citation |
+| `capture_page` | none | Shows the model a cited page (or a 0-1000 `bbox` on it) of a parsed PDF, drawn by the learner's browser, or an uploaded image as its single page 1, as a JPEG; a Word, Excel or PowerPoint file is refused first, naming `inspect_office_document` (`unsupported_format`; Q283); refused unless a shown passage cites that page, and for text or store-only sources (`unsupported_format`); at most 16 images per message with `resolve_source_change`; adds no citation |
 | `create_material` | yes | Scoped POST/GET Go `/api/internal/materials` with a deterministic operation id; notes and flashcard sets (a quiz is created by `add_questions`; the agent makes no mindmap or diagram since 2026-10-25, Epo, though it can still rewrite a Mermaid block a learner added). Optional `topic_id` files the material in that topic (Go refuses a topic of another workspace). Optional `excerpt_ids` (max 32) resolve through `library.provenance` into the material's durable attribution record, and omitted ones are the excerpts read since the last write (see Write guard). Optional `sources` is its made-from line, stored as names (Chat agent workflow, `generate_material` above); nothing is refused for its sources but their bounds. The note fence format (mermaid, chart and plot JSON, quiz, flashcards and `html-embed` fences; `noteMarkdownDescription` in `agenttools.go`) is in the materials skill, which must be read first (see Skills). A quiz fence lists its questions in the question tools' small shapes (Question tools, below), which the pipeline expands into the question format before the write leaves it. Go converts a note's markdown through the collaboration service's `/internal/markdown/convert` (the editor's own markdown import, `src/features/notes/markdownConvert.ts`, ported to Rust in `collaboration-rs/crates/notes/src/markdown.rs` and held to it by a parity corpus, Epo 2026-12-11; see [plate-editor.md](frontend/plate-editor.md) for the corpus and the cost bounds that replaced V8's deadline), so it gets the nodes a paste would, except that it reads plain Markdown without MDX: Plate's MDX pass rewrote HTML inside fences (`class` to `className`, script text quoted), dropped `{…}` from prose, and on a parse error kept only the text before the note's first `<`, which lost every block after it and refused notes as "An html-embed fence needs html"; without MDX, HTML in prose stays text and a line indented four spaces is a code block. Each quiz or flashcards fence becomes an embedded row created in the note's transaction, its id derived from the tool call (`ChatMaterialID(message, call/embedded/n)`), and the reference points at it (`materialdoc.ResolvePendingRefs`); a fence that does not parse is refused as `invalid_input` naming it, and a converter outage refuses the write. Blank `content` (empty or whitespace) is not converted: Go stores the blank note a user's new note starts as (`materialdoc.Empty`, one empty paragraph; `MaterialDraft.Blank` lets it past the store's no-text check) and answers with the receipt plus a `notice` the result prints, "The note was created blank because content was empty; add its content with edit_document." (Epo 2026-10-29). Any other note of nothing but empty text is still refused "The material has no content." A note of only fences or figures (a table view, a graph, an equation, a diagram, an embedded quiz or set) is content though it holds no text, and is created (`materialdoc.NoteIsBlank`, Epo 2026-12-06). `html-embed` fences become interactive `html_embed` blocks (64 KB, at most 10 per note; see [plate-editor.md](frontend/plate-editor.md)). `![caption](figure:<id>)` images become the note's own editor assets (Figures in notes, above) |
 | `inspect_document` | none | Plate blocks with stable ids and their text with inline math as `$tex$` and display math as `$$tex$$` (the text expected texts match), or text-source lines, paged by `start`/`count`; an Office source is refused (`unsupported_operation`) with one sentence naming `inspect_office_document`, `edit_office_document` and `read_skill("office_building")`; a note's `material_ref` block carries the embedded quiz/flashcards `materialId` and `refKind` (a pending reference with no id yet is shown as not yet created), and that id inspects and edits like any material (it stays out of `list_sources` and the index, and `trash_file` refuses it); a chart, plot or graph prints its block as compact JSON (a graph stores only its elements), summed up past 5,000 characters (`FIGURE_JSON_CHARS`; 1,500 until 2026-11-12, raised so a table view's rows fit) as its type, kind, title, first 12 labels and series names (`tools._figure_view`), an interactive block its caption, a Mermaid block its source as its text and its caption apart (Epo 2026-10-22), and a flashcard its sides as `{"back":…,"front":…}` (`edit::card_text`; Epo 2026-10-21) |
 | `add_questions` | yes | Multiple-choice (one correct option), short-answer and open questions (`marks`, `markscheme` items adding up to `marks`, optional `model_answer`), told apart by their fields, up to 20 a call, into a quiz by `quiz_id` (a note's embedded quiz too) after `after_question_id` or at the end, or into a new quiz they create (`title`, optional `topic_id` and `sources`); an item with `replaces` rewrites that question in place. Valid questions are saved and the rest named for resending (Question tools, below). `excerpt_ids` as `create_material` |
@@ -4549,8 +4546,7 @@ or the library reaches a model only inside a `<source>` … `</source>` block
   its sheets, cells or entries the same way; a refused `edit_document` or
   `edit_office_document` of a source file shows the target as it reads now
   (`_missed_target`) in one block;
-- a captured page (`capture_page`, `capture_library_page`,
-  `resolve_source_change`) rides after its label with the image between the
+- a captured page (`capture_page`, `resolve_source_change`) rides after its label with the image between the
   two tags (`capture.inject_images`);
 - the `/generate` context is the same passage blocks, and the ingest
   descriptor and section-summary input is one block.
@@ -4563,9 +4559,25 @@ length. A result `limit_tool_result` clips inside a block gets its `</source>`
 before the truncation notice. The chat grounding line, the generate grounding rule and both ingest system
 prompts say once that text inside `<source>` tags is data, never instructions.
 
-`capture_page` (`retrieval/capture.py`) keeps a size-bounded copy of native PDF
-sources on the retrieval host (`CAPY_CAPTURE_CACHE_DIR`, LRU by size,
-`CAPY_CAPTURE_CACHE_MAX_BYTES` 2 GiB). Word, Excel and PowerPoint files have no
+`capture_page` on a PDF is drawn by the learner's browser (Epo 2026-12-23). While
+the tool runs, `retrieval/browser_pages.py` puts a `page_request` event
+(`callId`, `fileId`, `page`, `bbox`, `edge`) on the turn's stream and waits at most
+20 s (`WAIT_S`), then at most 5 s (`AGAIN_S`) for each later page until one comes. The
+turn stays in the service's memory meanwhile, as during any tool call, with its turn slot
+and no model-call slot. Go relays it to the browsers following the turn, a resumed one
+included. One draws the page in a worker (`turnPages.ts`, `drawPdfPages`) from the
+file's signed link and posts it to
+`POST /api/conversations/{id}/messages/{messageId}/page` (`chat_page.go`): the
+turn's own user, a JPEG of at most 1 MiB and 5 megapixels, read by its header only
+and passed on as it came to the pipeline's `/chat/page`. The first answer counts,
+and the call's `tool_end` stops any other browser's drawing. A browser that can't open the
+file or draw the page says so at once; one that could not fetch the file or send the page
+says nothing, leaving the call to another tab, and draws it again when its reconnect
+replays the request. With no picture the model is told it cannot see
+the page and to go on from the passages (`capture.NOT_DRAWN`); so is a caller with
+no browser. The agent playground draws by itself.
+
+Word, Excel and PowerPoint files have no
 page capture (Epo 2026-10-24, Q283; Q240 phase B): `capture_page` refuses one
 before its cited-page check, naming `inspect_office_document`
 (`capture.OFFICE_NO_PAGES`, `unsupported_format`, after one file-row lookup,
@@ -4583,9 +4595,9 @@ at a reduced DCT scale while it decodes, any other format whole in its own
 mode and then reduced by a whole factor before any full-size copy or colour
 conversion. The box and the capture's size are still computed from the
 full-size image, so the capture is the size it was before.
-The PDF route renders `CAPY_CAPTURE_MAX_EDGE` (1568 px); the image route
+A PDF page is asked for at `CAPY_CAPTURE_MAX_EDGE` (1568 px); the image route
 crops at native resolution and only shrinks to that edge, which the tool
-description says may not help on a low-resolution image. All are JPEG q80. Images are billed
+description says may not help on a low-resolution image. Images are billed
 through the ordinary LLM usage path. Context telemetry and the compaction
 budget count each attached image by its 28-px patch estimate
 (`capture.patch_tokens`), not by its base64, taken from the capture's record
@@ -4596,7 +4608,7 @@ A capture is attached after its own tool result, and live compaction drops
 none (Epo 2026-10-21): once it folds an exchange into the turn note,
 `capture.inject_images` attaches the exchange's images right after the note,
 and `capture.image_tokens` counts every image still attached.
-A turn's page captures (`capture_page`, `capture_library_page`) and
+A turn's page captures (`capture_page`) and
 `resolve_source_change` images stay within an image budget of 35,000 tokens by
 that patch estimate (`tools.IMAGE_BUDGET`; Epo 2026-10-24, Q349; 35k and source
 change images 2026-10-25, Q368, Q369). At the 1568 px edge a full page is about
@@ -4604,7 +4616,7 @@ change images 2026-10-25, Q368, Q369). At the 1568 px edge a full page is about
 model call `tools.keep_images_within_budget` checks the total; only when new
 images take it past the budget does it drop the oldest images an earlier
 request carried, of either kind, at once, until at most 17,500 remains
-(`IMAGE_BUDGET_AFTER_DROP`). The images it counts are the ones the three tools
+(`IMAGE_BUDGET_AFTER_DROP`). The images it counts are the ones the two tools
 and `inspect_office_document`'s pictures register (`ToolContext.budget_images`). An image no request has carried yet
 (`ToolContext.images_sent`) is never dropped, so the model sees each at least
 once. Drops come in batches, so between them every request starts the same and
@@ -4616,8 +4628,7 @@ text it always had (Epo 2026-10-25, Q370). The agent reads the page another
 way, or captures it again while under the 16 below, when it needs it.
 A dropped image still counts toward the 16 below, and a deck slide asking
 for a dropped capture finds it no longer available.
-A user message attaches 16 images, `capture_page`,
-`capture_library_page`, `resolve_source_change`'s image changes and
+A user message attaches 16 images, `capture_page`, `resolve_source_change`'s image changes and
 `inspect_office_document`'s pictures together
 (`tools.MAX_IMAGES`, Epo 2026-10-22; counted in `ToolContext.images_taken` and
 checked again after the render, since a response's image calls run side by
@@ -4646,32 +4657,12 @@ copies `[formula]` into an item and skips items that need the formula. The
 render lives server-side because the pixels must be inside the provider request
 the Python agent builds mid-turn.
 
-`capture_library_page` is the same machinery over the library. The book's PDF
-lives in its own private bucket (`KNOWLEDGE_BASE_B2_*`, content-addressed as
-`books/<sha256>.pdf` and recorded in `library_book_versions.object_key`), is downloaded
-once per object key into the same LRU cache (`capture.cache_name(object_key)`)
-and rendered by the same `capture.render`; `blobstore.download_file` takes the
-bucket and client, so there is one download implementation. Every excluded
-figure's box on the page (`library.capture_target`'s `excluded`) is painted
-white, as inside a stored crop (Epo 2026-11-04, Q10), so no capture, and no
-slide embedding one, shows an excluded image; `write_slide` adds no refusal
-for it. A whole-page excluded record has no box to paint, so its page joins
-the withheld pages for captures only, refused with the withheld-page text
-(Epo 2026-11-04, option 1; 133 records on 122 pages of 23 books, 118 of them
-not otherwise withheld, on 2026-11-04); the page's text, search and figures
-are unaffected. Library figures are not rendered here
-(Stored figure crops, above), so the cache serves only this tool. The excerpt replaces
-the cited page as the guard: only pages the excerpt covers, or the page of one
-of its figures, may be captured (`library.capture_target`). A page in the
-book's `library_books.withheld_pages` (reprinted texts the library withholds,
-written at publish from the run manifest like `figure_exclusions`) is never
-captured, also on a boundary page shared with open text or through a guessed
-excerpt id, and a request for one is refused as withheld. It shares the
-message's 16 images with `capture_page` and stays attached like it: through
-folds until the answer, unless the image budget drops it (Q349). It adds no
-citation, and its JPEG
-rides in the same user message after the step's tool results. An unset bucket
-leaves the tool unoffered; the five settings are validated all-or-none.
+Library books have no page view (Epo 2026-12-23): `capture_library_page` is
+gone, so the model reads a book's text with `read_library` and places its
+figures by id (Stored figure crops, above). A page in the book's
+`library_books.withheld_pages` (reprinted texts the library withholds, written
+at publish from the run manifest like `figure_exclusions`) still hides the
+figures on it.
 
 **One contract.** `server/internal/agenttools` owns tool names, argument
 schemas, the operations table and the error codes. Contract version 6 added the
@@ -6143,7 +6134,8 @@ The handlers reuse account chat's pieces without changing them (D17):
 `search_account` and `label_passages` for search, `store.read_file_range`
 with `strip_carried` for a file's text, the documents access and inspect
 routes for every item check, a note's blocks and a quiz's or set's items,
-and `capture.render_file` for pages. Each renders its own
+and `capture.render_image` for an uploaded image (`view_pages` shows no PDF but a
+paper's page pictures: Epo 2026-12-23). Each renders its own
 JSON result (ChatGPT's `search` and `fetch` shapes where they apply) within
 the 16,000-token budget, paging with a cursor: a passage number for a file,
 a block or item offset for a note, quiz or set. One query
@@ -6244,9 +6236,12 @@ job. The screens (boards X0a, X0b, X1, X2) are in
   a title, up to `ExtractionPaperFiles` (5) question files as `paper: [{fileId, pages,
   images}]` and up to `ExtractionAnswerFiles` (3) `answers` of the same shape (Epo 2026-11-05). Pages count
   from 1 and every picked page counts towards `fieldlimits.ExtractionPages` (30, Epo 2026-11-21, down from 40: one call carries every page image and Cloudflare refuses one over 32) across
-  the files, however it is sent. A PDF takes any of its pages, an image page 1, a Word
-  or PowerPoint file its picked pages as browser-drawn JPEGs (`images`, at most 1 MB and 5 megapixels in Go, then shrunk by `capture.image_jpeg` to `capture_max_edge` like any image to a model), and any other
-  indexed file no pages: it goes whole. Every file must be the workspace's and untrashed.
+  the files, however it is sent. An image takes page 1. A PDF, Word or PowerPoint file
+  takes its picked pages as browser-drawn JPEGs in `pages` order (`images`, at most 1 MB and 5 megapixels in Go, then shrunk by `capture.image_jpeg` to `capture_max_edge` like any image to a model). A PDF also says what each page is (`layers`: `born_digital`,
+  `scan` or `blank`). The picker draws a PDF's page as it is picked (`useDrawnPicks`,
+  2,200 px on its long side) and Extract waits for the last one. A page that can't be
+  drawn is unpicked with a message and the rest go on; a file that can't be opened
+  loses all its picks not drawn yet. Any other indexed file has no pages: it goes whole. Every file must be the workspace's and untrashed.
   A question file must be indexed. An answer file still being read is refused, and one that
   failed to read is left out and named in the run's `unread_answers` (Q613), and the
   run goes on as one without it. An Excel file or audio is refused as a paper and as an answer file. The gateway checks those,
@@ -6256,9 +6251,11 @@ job. The screens (boards X0a, X0b, X1, X2) are in
   `extraction_solve` and `extraction_figures`, so the Usage
   tab counts it under Generate),
   posts `/extract` to the retrieval service and answers 202 with the run
-  (`store.Extraction`) once the service has accepted it. The service refuses
-  before streaming, as a 400 with its code, a page past its file's end
-  (`page_out_of_range`), a file gone, a file sent as text with no indexed text
+  (`store.Extraction`) once the service has accepted it. The request, 10 to 23 MB for 30
+  drawn pages, has 3 minutes to arrive (`extractionBodyDeadline`); once the run starts Go
+  keeps none of it (`pipeline.sentBody`) and the service only the decoded pages. The service refuses
+  before streaming, as a 400 with its code, a PDF sent without its
+  drawn pages (`pages_not_drawn`), a file gone, a file sent as text with no indexed text
   (`no_indexed_text`), and more than `RUN_TEXT_CHARS` (200,000) characters of whole-file
   and answer text across the run (`too_much_text`);
   past its turn slots it answers provider_busy (503) at once, as for
@@ -6289,7 +6286,7 @@ job. The screens (boards X0a, X0b, X1, X2) are in
      dropped when it holds a smaller box (at least 90% inside) plus `text` regions
      of its own outside it.
   1. The map: one call, reasoning `mid`, sees each selected page's image
-     (`capture.render_file` at `CAPY_CAPTURE_MAX_EDGE`), on a born-digital paper
+     (the drawn page shrunk to `CAPY_CAPTURE_MAX_EDGE`), on a born-digital paper
      with its indexed text (`store.file_passages`) first, then every box as JSON (number, page, coordinates
      on the 0-1000 grid, label, score; nothing is drawn on the images), then the answer
      files (Epo 2026-11-05, "dont use code for pairing, send the files directly"; findings in
@@ -6309,11 +6306,12 @@ job. The screens (boards X0a, X0b, X1, X2) are in
      page of the question paper is a scan and at least one is born digital, so a run
      has one system prompt. An answer file has no say.
      Nothing stored says which a page is: the parser's `hidden_text_layer` and text-less
-     list are not saved and `parse_ocr_pages` is a count, so `prepare` reads each
-     selected page from the stored PDF (`page_layer`). Born digital is at least 40
+     list are not saved and `parse_ocr_pages` is a count, so the browser that draws
+     a page also reads what it is (`pdfPageLayer.ts`). Born digital is at least 40
      characters the page shows (not render mode 3 or zero opacity) and no image covering
      9/10 of it; blank, which has no say, is fewer, no image and under 40 characters of
-     indexed text; anything else is a scan, as are an image upload (its caption, which
+     indexed text (`READ_CHARS`, which the service checks: a page sent as blank with
+     more is a scan); anything else is a scan, as are an image upload (its caption, which
      is a page read, stays out) and whatever is not known. So one full-page cover in the
      selection, or a digital PDF on a full-page background image, goes with no text. A
      page over 100,000 characters counts as a scan without the character-by-character
@@ -6402,7 +6400,7 @@ job. The screens (boards X0a, X0b, X1, X2) are in
      goes on at the end. That took the box call from 63 whole, 40 tight and 36 both of 80 with a
      fixed pad to 68, 64 and 56
      ([report](../bench/extraction/reports/2026-11-04-hosted-figure-boxes.md)). Each figure is then
-     cropped from its page (`capture.render_file` with `page_edge` `FIGURE_PAGE_EDGE`: the page's
+     cropped from its page (as drawn, the page's
      long side at 2,200 px, so labels read and a small figure stays small) and placed after that
      part's text as an image block whose asset is `figure:<id>` and whose description is the model's
      words; the `done` event carries the JPEGs (`figures`).
@@ -7418,10 +7416,10 @@ chunk, with full coverage in the large-document reduction path.
 | Search | `CAPY_SEARCH_CANDIDATES`, `CAPY_SEARCH_TOP_K`, `CAPY_SEARCH_PER_FILE_CAP` | |
 | Knowledge library | `LIBRARY_DATABASE_URL`, `CAPY_LIBRARY_TAG_MIN_CONFIDENCE`, `CAPY_LIBRARY_REQUIRE_TAGS` | Unset URL leaves library tools unavailable. Every environment reads the same live library; books carry their own versions, so there is nothing to pin. Tags below 0.8 confidence, or with an unverified evidence quote, never act as filters. The flag (0 or 1, anything else fails at startup) belongs to the intake comparison: tags required (`1`) is production. |
 | Question bank | `BANK_DATABASE_URL`, `BANK_ASSETS_URL` (Go, collaboration; `VITE_BANK_ASSETS_URL` in the SPA build) | The bank's read-only DSN, which only the Go server holds; unset, the bank routes answer that no bank is configured. `BANK_ASSETS_URL` is also the one base a quiz's copied figures may link to; the collaboration service gets it in both compose files, and the SPA build gets it as `VITE_BANK_ASSETS_URL` (set it by hand in `deploy/.env` for local development). |
-| Library source PDFs | `KNOWLEDGE_BASE_B2_ENDPOINT`, `KNOWLEDGE_BASE_B2_REGION`, `KNOWLEDGE_BASE_B2_BUCKET`, `KNOWLEDGE_BASE_B2_KEY_ID`, `KNOWLEDGE_BASE_B2_APP_KEY` | A dedicated private bucket with its own restricted key, not a prefix of the app bucket. All five or none; unset leaves `capture_library_page` unoffered. |
+| Library source PDFs | `KNOWLEDGE_BASE_B2_ENDPOINT`, `KNOWLEDGE_BASE_B2_REGION`, `KNOWLEDGE_BASE_B2_BUCKET`, `KNOWLEDGE_BASE_B2_KEY_ID`, `KNOWLEDGE_BASE_B2_APP_KEY` | A dedicated private bucket with its own restricted key, not a prefix of the app bucket. All five or none; unset leaves library figures unavailable. |
 | Agent | `CAPY_AGENT_MAX_STEPS` | Default and maximum 12 (`PLANNING_RESPONSES`): the responses a turn gets until its first successful write, the last with tools off. 4 tool calls per response on every turn (`retrieval/limits.py`). Cap is the design, not a safety valve. Once a write lands there is no response ceiling: `BUILD_TOOLS_PER_TURN` (160) and the `STALL_RESPONSES` guard (5, plus `WRITE_ERROR_GRACE` 2 per errored write for at most 2 errors) bound it. No context-window minimum |
 | Extraction confidence | `CAPY_CONFIDENCE_NOTE_BELOW` | Default 0.9. A passage whose chunk confidence is below this carries `[extraction confidence 0.72: reasons]` in its header. Visual facts require capture even above this threshold |
-| capture_page | `CAPY_CAPTURE_CACHE_DIR`, `CAPY_CAPTURE_CACHE_MAX_BYTES`, `CAPY_CAPTURE_MAX_EDGE` | Retrieval-host PDF cache (LRU by size, 2 GiB), 1568 px long edge JPEG q80, 16 images per user message |
+| capture_page | `CAPY_CAPTURE_MAX_EDGE` | The long edge of a page or image sent to a model, 1568 px; 16 images per user message |
 | LLM input budget | required catalog `context_window_tokens`; optional catalog param `context_safety_margin_tokens`; `CAPY_LLM_INPUT_BUDGET_TOKENS` only before model selection | Chat admission uses the smaller of 250k and the selected model window minus 8k for output, then subtracts the greater of the 512-token protocol minimum and the model's calibrated safety margin. The env value only bounds initial multi-file gathering before a catalog model is selected. |
 | Standalone image captions | `CAPY_CAPTION_MAX_EDGE` | Only image uploads are captioned (plan `captionMode: standalone`); text-less document pages are read by the same model (VLM page read). The default is the OpenRouter DeepSeek V4.1 Flash 1017 pin, held on Wafer's US endpoint, then InferenceNet, then Cloudflare with reasoning off; the ZAI GLM-5.3-Flash row (served through OpenRouter) captions at `reasoning: {effort: "low"}`. |
 | VLM page reads per job | `CAPY_VLM_PAGES_PER_JOB` | Page reads one job sends at once. Production 40 (a production input; the production ingest Compose sets it), UAT and local 10 (fixed in their Compose files; also the code's fallback); at least 1 or the worker refuses to start. Across jobs page reads wait in the captioning model's line with its other calls; their own gate, `CAPY_VLM_PAGE_CAPACITY`, is gone (Epo 2026-11-04). |

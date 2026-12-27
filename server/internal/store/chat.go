@@ -83,12 +83,15 @@ type Citation struct {
 	ChunkID    string `json:"chunkId,omitempty"`
 	// N is the passage number the answer cites; the entry's position
 	// in the list is the number the reader sees.
-	N         int      `json:"n,omitempty"`
-	FileName  string   `json:"fileName"`
-	Snippet   string   `json:"snippet"`
-	PageStart *int     `json:"pageStart,omitempty"`
-	PageEnd   *int     `json:"pageEnd,omitempty"`
-	Regions   []Region `json:"regions,omitempty"`
+	N        int    `json:"n,omitempty"`
+	FileName string `json:"fileName"`
+	Snippet  string `json:"snippet"`
+	// SnippetEnd is the passage's last characters when Snippet cut it: the
+	// PDF viewer finds the cited lines between the two.
+	SnippetEnd string   `json:"snippetEnd,omitempty"`
+	PageStart  *int     `json:"pageStart,omitempty"`
+	PageEnd    *int     `json:"pageEnd,omitempty"`
+	Regions    []Region `json:"regions,omitempty"`
 	// BlockIDs are the top-level note blocks a material passage came from.
 	BlockIDs  []string `json:"blockIds,omitempty"`
 	URL       string   `json:"url,omitempty"`

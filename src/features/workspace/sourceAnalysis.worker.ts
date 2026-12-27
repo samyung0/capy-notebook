@@ -1,11 +1,6 @@
 /// <reference lib="webworker" />
 
-import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import {
-  GlobalWorkerOptions,
-  getDocument,
-} from 'pdfjs-dist/legacy/build/pdf.mjs';
-
+import { openPdf } from '@/lib/pdfWorker';
 import {
   SourceAnalysisError,
   type SourceAnalysisInput,
@@ -22,34 +17,7 @@ import {
   MAX_PDF_OPERATION_MILLISECONDS,
 } from './sourceAnalysisCore';
 
-GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
-
 const workerScope = self as unknown as DedicatedWorkerGlobalScope;
-
-// pdf.js asks for CMaps by name. Vite emits each packed CMap as a same-origin
-// asset, like the worker URL above, fetched only when a PDF uses one. Without
-// them, text in non-embedded CJK fonts reads as nothing and those pages
-// count as scanned.
-const CMAP_DIR = '/node_modules/pdfjs-dist/cmaps/';
-const cMapUrls = import.meta.glob<string>(
-  '/node_modules/pdfjs-dist/cmaps/*.bcmap',
-  { import: 'default', query: '?url' }
-);
-
-class BundledCMapReader {
-  async fetch({ name }: { name: string }) {
-    const url = cMapUrls[`${CMAP_DIR}${name}.bcmap`];
-    if (!url) throw new Error(`Unknown CMap ${name}`);
-    const response = await fetch(await url());
-    if (!response.ok) {
-      throw new Error(`Could not load CMap ${name} (${response.status})`);
-    }
-    return {
-      cMapData: new Uint8Array(await response.arrayBuffer()),
-      isCompressed: true,
-    };
-  }
-}
 
 function post(response: SourceAnalysisWorkerResponse): void {
   workerScope.postMessage(response);
@@ -145,14 +113,7 @@ async function analyzePdf(
   maxPages: number,
   jobId: string
 ): Promise<SourceAnalysisResult> {
-  const loading = getDocument({
-    CMapReaderFactory: BundledCMapReader,
-    data,
-    disableFontFace: true,
-    isEvalSupported: false,
-    stopAtErrors: true,
-    useWorkerFetch: false,
-  });
+  const loading = openPdf({ data }, { stopAtErrors: true });
   let document: Awaited<typeof loading.promise> | undefined;
   try {
     document = await withTimeout(loading.promise, 'opening');

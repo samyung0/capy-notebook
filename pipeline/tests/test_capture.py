@@ -4,16 +4,11 @@ image transport. The provider call itself is covered by the agent tests."""
 from __future__ import annotations
 
 import asyncio
-import base64
-import io
 import json
-import os
-import time
 from pathlib import Path
 
 import pymupdf
 import pytest
-from PIL import Image
 
 from pipeline.retrieval import capture, contract, pending, tools
 from pipeline.retrieval.search import Passage
@@ -72,11 +67,11 @@ def pdf(tmp_path):
 
 @pytest.fixture
 def rendered(monkeypatch, pdf):
-    async def _render_file(workspace_id, file_id, page, bbox, max_edge):
+    async def _chat_image(workspace_id, file_id, page, bbox, max_edge, _draw):
         assert (workspace_id, file_id) == ("ws_1", "f_1")
         return capture.render(pdf, page, bbox, max_edge)
 
-    monkeypatch.setattr(capture, "render_file", _render_file)
+    monkeypatch.setattr(capture, "chat_image", _chat_image)
     monkeypatch.setattr(tools.cfg, "capture_max_edge", 200)
     return pdf
 
@@ -155,13 +150,13 @@ async def test_a_message_allows_sixteen_images(monkeypatch, rendered):
     """The 16th image returns with the limit sentence and later image calls
     are refused, also when a response's captures run side by side (Epo
     2026-10-21, 16 since 2026-10-22)."""
-    real = capture.render_file
+    real = capture.chat_image
 
     async def _side_by_side(*args):
         await asyncio.sleep(0)
         return await real(*args)
 
-    monkeypatch.setattr(capture, "render_file", _side_by_side)
+    monkeypatch.setattr(capture, "chat_image", _side_by_side)
     ctx = _ctx(2)
     results = await asyncio.gather(
         *(
@@ -176,10 +171,7 @@ async def test_a_message_allows_sixteen_images(monkeypatch, rendered):
     assert [r.text().endswith(tools.IMAGE_LIMIT) for r in taken] == [False] * 15 + [
         True
     ]
-    knowledge = await tools._capture_library_page(
-        {"excerpt_id": "e_1", "page": 1, "_tool_call_id": "k18"}, ctx
-    )
-    for refused in [*(r for r in results if r.refused), knowledge]:
+    for refused in (r for r in results if r.refused):
         assert refused.error_code == "limit_reached"
         assert refused.text() == tools.IMAGE_LIMIT
 
@@ -206,10 +198,10 @@ async def test_dropped_captures_still_count_toward_the_sixteen(monkeypatch):
     capture still counts toward the 16 per message: the 17th is refused with
     the limit sentence as before."""
 
-    async def _render_file(*_args):
+    async def _chat_image(*_args):
         return _jpeg(8, 8), [0.0, 0.0, 1000.0, 1000.0], (1568, 1568)
 
-    monkeypatch.setattr(capture, "render_file", _render_file)
+    monkeypatch.setattr(capture, "chat_image", _chat_image)
     ctx = _ctx(2)
     for n in range(1, 17):
         result = await tools._capture_page(
@@ -284,33 +276,6 @@ async def test_two_source_images_side_by_side_at_fifteen_attach_one(monkeypatch)
     assert ctx.images_taken == 16 and len(ctx.pending_images) == 1
 
 
-async def test_two_knowledge_captures_side_by_side_at_fifteen_attach_one(
-    monkeypatch, pdf
-):
-    """Review r2 M1: the same for capture_library_page."""
-
-    async def _target(excerpt_id):
-        return _capture_target([338, 339])
-
-    async def _render(object_key, max_bytes, page, bbox, max_edge, blank):
-        await asyncio.sleep(0)  # both pass the check before the render
-        return capture.render(pdf, 1, bbox, max_edge)
-
-    monkeypatch.setattr(tools.library, "capture_target", _target)
-    monkeypatch.setattr(capture, "render_knowledge", _render)
-    ctx = ToolContext(workspace_id="ws_1", images_taken=15)
-    results = await asyncio.gather(
-        *(
-            tools._capture_library_page(
-                {"excerpt_id": "e_1", "page": page, "_tool_call_id": f"k{page}"}, ctx
-            )
-            for page in (338, 339)
-        )
-    )
-    assert sorted(r.outcome for r in results) == ["refused", "succeeded"]
-    assert ctx.images_taken == 16 and len(ctx.pending_images) == 1
-
-
 async def test_a_source_image_that_is_the_sixteenth_says_nothing(monkeypatch, rendered):
     """The limit sentence comes only with a capture (Epo 2026-10-22)."""
 
@@ -352,7 +317,7 @@ async def test_capture_names_unsupported_sources(monkeypatch):
             "capture_page works on parsed PDF and Office sources only"
         )
 
-    monkeypatch.setattr(capture, "render_file", _no_pdf)
+    monkeypatch.setattr(capture, "chat_image", _no_pdf)
     result = await tools._capture_page(
         {"file_id": "f_1", "page": 2, "_tool_call_id": "a"}, _ctx(2)
     )
@@ -415,16 +380,6 @@ def test_anthropic_gets_an_image_block():
         "type": "image",
         "source": {"type": "base64", "media_type": "image/jpeg", "data": "AA=="},
     }
-
-
-def test_capture_cache_evicts_least_recently_used(tmp_path):
-    now = time.time()
-    for name, age in (("a", 30), ("b", 10), ("c", 20)):
-        path = tmp_path / f"{name}.pdf"
-        path.write_bytes(b"x" * 100)
-        os.utime(path, (now - age, now - age))
-    capture._evict(tmp_path, 250)
-    assert sorted(p.name for p in tmp_path.glob("*.pdf")) == ["b.pdf", "c.pdf"]
 
 
 def test_capture_page_is_offered_with_the_read_operation():
@@ -630,148 +585,6 @@ def test_a_folded_capture_stays_attached_after_the_turn_note():
     assert out[6]["content"][2]["image_url"]["url"].endswith("BB==")
 
 
-async def test_pdf_cache_is_keyed_by_the_stored_object(tmp_path, monkeypatch):
-    """A replaced PDF source publishes a new source path; the old render
-    must not be served under the new chunk regions."""
-    monkeypatch.setattr(capture.cfg, "capture_cache_dir", str(tmp_path))
-    rows = {
-        "old": {
-            "kind": "pdf",
-            "blob_path": "previews/s/v1/fp1.pdf",
-            "size_bytes": 10,
-        },
-        "new": {
-            "kind": "pdf",
-            "blob_path": "previews/s/v2/fp2.pdf",
-            "size_bytes": 10,
-        },
-    }
-    current = {"row": rows["old"]}
-    downloads: list[str] = []
-
-    async def _row(workspace_id, file_id):
-        return current["row"]
-
-    def _download(blob, target, max_bytes):
-        downloads.append(blob)
-        target.write_bytes(b"%PDF " + blob.encode())
-
-    monkeypatch.setattr(capture.store, "file_page_source", _row)
-    monkeypatch.setattr(capture, "_download", _download)
-
-    first = await capture.pdf_path("ws_1", "f_1")
-    again = await capture.pdf_path("ws_1", "f_1")
-    current["row"] = rows["new"]
-    after_reparse = await capture.pdf_path("ws_1", "f_1")
-
-    assert first == again and first.name == capture.cache_name("previews/s/v1/fp1.pdf")
-    assert after_reparse != first
-    assert downloads == ["previews/s/v1/fp1.pdf", "previews/s/v2/fp2.pdf"]
-    assert after_reparse.read_bytes().endswith(b"previews/s/v2/fp2.pdf")
-
-
-def _capture_target(
-    pages: list[int], withheld: tuple[int, ...] = (), excluded: dict | None = None
-):
-    from pipeline.retrieval import library
-
-    return library.CaptureTarget(
-        excerpt_id="e_1",
-        book_id="ahss",
-        book_title="Advanced High School Statistics",
-        object_key="books/aaa.pdf",
-        bytes=1024,
-        pages=pages,
-        withheld_pages=list(withheld),
-        excluded=excluded or {},
-    )
-
-
-async def test_knowledge_capture_refuses_a_withheld_page_as_withheld(monkeypatch):
-    """Not the generic page refusal, so the agent does not try another excerpt."""
-
-    async def _target(excerpt_id):
-        return _capture_target([338], withheld=(339,))
-
-    async def _render(*args):
-        raise AssertionError("a withheld page is never rendered")
-
-    monkeypatch.setattr(tools.library, "capture_target", _target)
-    monkeypatch.setattr(capture, "render_knowledge", _render)
-    ctx = ToolContext(workspace_id="ws_1")
-    refused = await tools._capture_library_page(
-        {"excerpt_id": "e_1", "page": 339, "_tool_call_id": "a"}, ctx
-    )
-    assert refused.refused and "Page 339" in refused.text()
-    assert "withheld from the library" in refused.text()
-    assert "covers pages" not in refused.text() and not ctx.pending_images
-
-
-async def test_knowledge_capture_is_bounded_by_the_excerpt_pages(monkeypatch, pdf):
-    """An excerpt is the unit the model works in: it may look at its own
-    pages and its figures' pages, not browse the book."""
-    rendered: list[tuple] = []
-
-    async def _target(excerpt_id):
-        assert excerpt_id == "e_1"
-        return _capture_target([338, 339, 341])
-
-    async def _render(object_key, max_bytes, page, bbox, max_edge, blank):
-        rendered.append((object_key, max_bytes, page))
-        return capture.render(pdf, 1, bbox, max_edge)
-
-    monkeypatch.setattr(tools.library, "capture_target", _target)
-    monkeypatch.setattr(capture, "render_knowledge", _render)
-    ctx = ToolContext(workspace_id="ws_1")
-
-    outside = await tools._capture_library_page(
-        {"excerpt_id": "e_1", "page": 400, "_tool_call_id": "a"}, ctx
-    )
-    assert outside.refused and "pages 338, 339, 341" in outside.text()
-    assert not rendered and not ctx.pending_images
-
-    # 341 is the page of one of the excerpt's figures.
-    inside = await tools._capture_library_page(
-        {"excerpt_id": "e_1", "page": 341, "_tool_call_id": "b"}, ctx
-    )
-    assert not inside.refused and not inside.passages, "a capture adds no citation"
-    label, url = ctx.pending_images["b"]
-    assert label == (
-        "capture_library_page result 1: Advanced High School Statistics page 341"
-    )
-    assert url.startswith("data:image/jpeg;base64,")
-    assert rendered == [("books/aaa.pdf", 1024, 341)]
-    assert ctx.captures[0]["fileId"] == "e_1" and ctx.captures[0]["page"] == 341
-
-
-async def test_knowledge_capture_paints_excluded_figures_white(tmp_path, monkeypatch):
-    """Epo 2026-11-04 (Q10): a library page capture shows no excluded figure,
-    so no slide can embed one; the rest of the page is rendered as it is."""
-    black = tmp_path / "black.pdf"
-    with pymupdf.open() as doc:
-        page = doc.new_page(width=400, height=600)
-        page.draw_rect(page.rect, color=(0, 0, 0), fill=(0, 0, 0))
-        doc.save(black)
-
-    async def _target(excerpt_id):
-        return _capture_target([1], excluded={1: [[0.0, 0.0, 1000.0, 500.0]]})
-
-    async def _pdf(object_key, max_bytes):
-        return black
-
-    monkeypatch.setattr(tools.library, "capture_target", _target)
-    monkeypatch.setattr(capture, "knowledge_pdf_path", _pdf)
-    ctx = ToolContext(workspace_id="ws_1")
-    await tools._capture_library_page(
-        {"excerpt_id": "e_1", "page": 1, "_tool_call_id": "a"}, ctx
-    )
-    _, url = ctx.pending_images["a"]
-    with Image.open(io.BytesIO(base64.b64decode(url.split(",", 1)[1]))) as image:
-        width, height = image.size
-        assert min(image.getpixel((width // 2, height // 4))) > 240
-        assert max(image.getpixel((width // 2, height * 3 // 4))) < 15
-
-
 async def test_a_figure_is_its_stored_crop_with_its_size(monkeypatch):
     """Epo 2026-11-04: render_figure reads the crop the loader stored by the
     figure's book and box; a missing one refuses with the text a missing book
@@ -792,28 +605,6 @@ async def test_a_figure_is_its_stored_crop_with_its_size(monkeypatch):
     missing = await tools.render_figure(figure)
     assert missing.refused and missing.error_code == "unavailable_target"
     assert missing.text() == "figure fig_1: the source object is missing"
-
-
-async def test_knowledge_pdf_cache_is_keyed_by_the_object_key(tmp_path, monkeypatch):
-    monkeypatch.setattr(capture.cfg, "capture_cache_dir", str(tmp_path))
-    downloads: list[tuple[str, int]] = []
-
-    def _download(object_key, local_path, max_bytes):
-        downloads.append((object_key, max_bytes))
-        Path(local_path).write_bytes(b"%PDF " + object_key.encode())
-        return len(object_key) + 5, "sha"
-
-    monkeypatch.setattr(capture.blobstore, "library_download_file", _download)
-
-    first = await capture.knowledge_pdf_path("books/aaa.pdf", 1024)
-    again = await capture.knowledge_pdf_path("books/aaa.pdf", 1024)
-    other = await capture.knowledge_pdf_path("books/bbb.pdf", 2048)
-
-    assert first == again == tmp_path / capture.cache_name("books/aaa.pdf")
-    assert other != first and first.read_bytes().endswith(b"books/aaa.pdf")
-    assert downloads == [("books/aaa.pdf", 1024), ("books/bbb.pdf", 2048)]
-    with pytest.raises(capture.CaptureUnavailable):
-        await capture.knowledge_pdf_path("", 10)
 
 
 async def test_capture_refuses_an_office_file_before_asking_for_a_passage(
@@ -848,17 +639,17 @@ async def test_capture_refuses_an_office_file_before_asking_for_a_passage(
         ("sheet", "marks.tsv", "no pdf"),
         ("doc", "old.doc", "no pdf"),
         ("slides", "old.ppt", "no pdf"),
-        ("pdf", "renamed.docx", "renders"),
+        ("pdf", "renamed.docx", "browser"),
     ],
 )
 async def test_capture_refuses_only_the_office_files_inspect_reads(
-    monkeypatch, pdf, kind, name, outcome
+    monkeypatch, kind, name, outcome
 ):
     """A Word, Excel or PowerPoint file inspect_office_document reads (its
     kind and a .docx, .xlsx or .pptx name, as Go's SourceEditFormat) has no
     page view (Q283), and is refused as one. CSV, TSV and
     legacy .doc, .xls and .ppt files keep the page-less source's refusal, and
-    a PDF renders whatever its name (Q396, review r1 L3)."""
+    a PDF goes to the browser whatever its name (Q396, review r1 L3)."""
     row = {
         "kind": kind,
         "name": name,
@@ -872,17 +663,18 @@ async def test_capture_refuses_only_the_office_files_inspect_reads(
 
     monkeypatch.setattr(capture.store, "file_page_source", source)
     assert capture.is_office(row) is (outcome == "office")
-    if outcome == "renders":
+    drawn = b"jpeg", (71, 100)
 
-        async def pdf_path(*_args):
-            return pdf
+    async def draw(*_args):
+        assert outcome == "browser"
+        return drawn
 
-        monkeypatch.setattr(capture, "pdf_path", pdf_path)
-        expected = capture.render(pdf, 1, None, 100)
-        assert await capture.render_file("ws_1", "f_1", 1, None, 100) == expected
+    if outcome == "browser":
+        image = await capture.chat_image("ws_1", "f_1", 1, None, 100, draw)
+        assert image == (drawn[0], [0.0, 0.0, 1000.0, 1000.0], drawn[1])
         return
     with pytest.raises(capture.CaptureUnavailable) as no:
-        await capture.render_file("ws_1", "f_1", 1, None, 100)
+        await capture.chat_image("ws_1", "f_1", 1, None, 100, draw)
     assert no.value.code == "unsupported_format"
     if outcome == "office":
         assert str(no.value) == capture.OFFICE_NO_PAGES

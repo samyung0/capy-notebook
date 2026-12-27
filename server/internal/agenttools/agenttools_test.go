@@ -41,7 +41,7 @@ func TestDefinitionsAreClosedObjects(t *testing.T) {
 	}
 	for _, name := range []string{
 		"search_workspace", "create_material", "trash_file",
-		"search_library", "read_library", "capture_library_page",
+		"search_library", "read_library",
 	} {
 		if !seen[name] {
 			t.Fatalf("missing tool %s", name)
@@ -227,7 +227,7 @@ func TestRetentionBetweenMessages(t *testing.T) {
 		RetainCitedPassages: {"search_workspace", "read_document", "search_web", "search_files_content"},
 		RetainUsedExcerpts:  {"read_library"},
 		RetainNone: {
-			"capture_page", "capture_library_page", "read_skill",
+			"capture_page", "read_skill",
 			"resolve_source_change", "inspect_document", "list_trashed_files", "inspect_office_document",
 		},
 	}

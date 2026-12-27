@@ -1061,7 +1061,7 @@ async def deck_locally(
         # The model knows a capture by its number in the turn, as production
         # (deck.turn_figures). A whole page is refused: a slide shrinks it
         # unreadable.
-        captures, figures, excerpts = {}, {}, {}
+        captures, figures = {}, {}
         for n, cap in enumerate(state["captures"], 1):
             if cap.get("call_id") and cap["call_id"] not in ctx.pending_images:
                 # Dropped by the turn's image budget, as production says (Q349).
@@ -1075,13 +1075,6 @@ async def deck_locally(
                 continue
             captures[n] = ""
             figures[n] = (state["run_dir"].parent.parent / cap["image"]).read_bytes()
-            if cap.get("excerpt_id"):
-                excerpts[n] = cap["excerpt_id"]
-        cropped = sorted(
-            {excerpts[p] for p in deck.figure_pages(clean["svg"]) if p in excerpts}
-        )
-        if cropped:
-            books = [*books, *await library.provenance(cropped)]
         project = state["run_dir"] / "materials" / rid
         problem = await asyncio.to_thread(
             deck.write, record, clean, captures, figures, project, library_images
@@ -1345,40 +1338,6 @@ async def check_note(markdown: str) -> str:
             if NETWORK.search(html):
                 return f"{where}: html must not reach the network ({NETWORK.search(html).group(0)})"
     return ""
-
-
-def save_knowledge_capture(
-    state: dict[str, Any], ctx, call_id: str, run_id: str
-) -> dict[str, Any]:
-    """capture_library_page renders through the production tool, which keeps its
-    JPEG on the ToolContext; put it on disk in the shape the page already renders."""
-    import base64
-
-    entry = next((cap for cap in ctx.captures if cap["callId"] == call_id), None)
-    label, url = ctx.pending_images.get(call_id, ("", ""))
-    if entry is None or not url:
-        return {"type": "capture_missing", "call_id": call_id}
-    n = len(state["captures"]) + 1
-    path = state["run_dir"] / "captures" / f"{n}.jpg"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(base64.b64decode(url.split(",", 1)[1]))
-    record = {
-        "n": n,
-        "call_id": call_id,
-        "file_id": entry["fileId"],
-        "excerpt_id": entry.get("excerptId"),
-        "page": entry["page"],
-        "bbox": entry["bbox"],
-        "mode": "pixels",
-        "image": str(path.relative_to(LOCAL)),
-        "image_bytes": entry["bytes"],
-        "image_px": entry["pixels"],
-        "est_image_tokens": entry["estimatedImageTokens"],
-        "label": label,
-        "text": "",
-    }
-    state["captures"].append(record)
-    return {"type": "capture", **record, "url": f"/api/runs/{run_id}/captures/{n}.jpg"}
 
 
 def run_material(state: dict[str, Any], rid: str) -> dict[str, Any] | None:
@@ -1650,10 +1609,6 @@ class Turn:
                     state["extra"].append(
                         {"type": "material", **written, "run": self.id}
                     )
-            if name == "capture_library_page" and not result.refused:
-                state["extra"].append(
-                    save_knowledge_capture(state, ctx_, record["call_id"], self.id)
-                )
             record.update(
                 elapsed_seconds=round(time.perf_counter() - started, 3),
                 outcome=result.outcome,

@@ -22,6 +22,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import run as bench  # puts the pipeline on the path
+import pdf_pages  # noqa: E402
 
 FIXTURES = HERE.parent / "fixtures" / "digital"
 
@@ -90,7 +91,7 @@ async def main_async(args) -> dict:
 
     async def crop(pdf: Path, number: int, box: list[float]):
         jpeg, _box, size = capture.render(
-            pdf, number, box, cfg.capture_max_edge, extraction.FIGURE_PAGE_EDGE
+            pdf, number, box, cfg.capture_max_edge, pdf_pages.FIGURE_PAGE_EDGE
         )
         return jpeg, size
 

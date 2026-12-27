@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ApiError, parseErrorBody } from '@/api/client';
 import { EXTRACTION_PAGES_MAX, QUIZ_PARTS_MAX } from '@/api/limits.generated';
 import { m } from '@/i18n';
+import type { SentPage } from './drawnPages';
 import {
   affordableQuestions,
   extractionFailure,
@@ -124,7 +125,12 @@ describe('Make a quiz', () => {
 
   it('builds a request of each file and its picked pages, in order', () => {
     const selected = new Set(['a:3', 'a:1', 's:2', 'd:1']);
-    const drawn = new Map([['d:1', 'jpeg']]);
+    const drawn = new Map<string, SentPage>([
+      ['a:1', { jpegBase64: 'first', layer: 'scan' }],
+      ['a:2', { jpegBase64: 'unpicked', layer: 'scan' }],
+      ['a:3', { jpegBase64: 'third', layer: 'born_digital' }],
+      ['d:1', { jpegBase64: 'jpeg' }],
+    ]);
     expect(
       extractionRequest(
         'Paper',
@@ -141,7 +147,14 @@ describe('Make a quiz', () => {
         { fileId: 'notes', pages: [] },
       ],
       hidden: false,
-      paper: [{ fileId: 'a', pages: [1, 3] }],
+      paper: [
+        {
+          fileId: 'a',
+          images: ['first', 'third'],
+          layers: ['scan', 'born_digital'],
+          pages: [1, 3],
+        },
+      ],
       title: 'Paper',
     });
   });

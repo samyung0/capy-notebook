@@ -15,14 +15,25 @@ bench/grading/reports/2026-11-08-paper-prompts.md); change them only with Epo.
 from __future__ import annotations
 
 import asyncio
+import io
 import json
 import logging
 from dataclasses import dataclass, field
 from typing import Any
 
 from .. import elitellm
+from ..generated.limits import IMAGE_MAX_SIDE
 from ..registry import ModelConfig
-from . import accounting, capture, extraction, grading, limits, models, store
+from . import (
+    accounting,
+    capture,
+    extraction,
+    grading,
+    limits,
+    models,
+    picture_pdf,
+    store,
+)
 
 log = logging.getLogger("capy.retrieval.paper")
 
@@ -85,12 +96,15 @@ class Part:
 
 @dataclass
 class Page:
-    """A PDF page or an image (rendered per edge), or a text file's whole text."""
+    """A PDF's page picture or an image (shrunk per edge), or a text file's
+    whole text."""
 
     number: int
     file_id: str
     file_page: int = 1
     text: str | None = None
+    # A PDF page's picture, as the member's browser drew it.
+    picture: bytes | None = None
     images: dict[int, str] = field(default_factory=dict)
 
 
@@ -99,11 +113,23 @@ UNREADABLE = "file_unreadable"
 on every part (Q730)."""
 
 
+async def _pictures(row: dict[str, Any], name: str) -> list[bytes]:
+    """A PDF's pages as the member's browser drew them before it was uploaded:
+    no PDF engine opens it here. Any other PDF is refused as unreadable."""
+    try:
+        data = await limits.render_thread(capture.stored_bytes, row)
+        return await limits.render_thread(picture_pdf.jpegs, data)
+    except capture.CaptureUnavailable as exc:
+        raise extraction.ExtractionRefused(exc.code, f"{name}: {exc}.") from exc
+    except ValueError as exc:
+        raise extraction.ExtractionRefused(
+            UNREADABLE, f"{name} can't be opened."
+        ) from exc
+
+
 async def assemble(files: list[dict[str, str]]) -> list[Page]:
     """The paper's pages in file order, numbered on across files from 1. Text
-    and Office files are one text page each, as in Make a quiz. A PDF that
-    won't open, or opens with no pages (one still locked by a password), is
-    refused as unreadable."""
+    and Office files are one text page each, as in Make a quiz."""
     pages: list[Page] = []
     for file in files:
         file_id, name = file["fileId"], file["name"]
@@ -113,29 +139,17 @@ async def assemble(files: list[dict[str, str]]) -> list[Page]:
                 "file_unavailable", f"{name} is no longer available."
             )
         if row.get("kind") == "pdf":
-            try:
-                pdf = await capture.pdf_path(None, file_id)
-            except capture.CaptureUnavailable as exc:
-                raise extraction.ExtractionRefused(exc.code, f"{name}: {exc}.") from exc
-            try:
-                count = await limits.render_thread(extraction._page_count, pdf)
-            except RuntimeError as exc:  # PyMuPDF's open errors
-                raise extraction.ExtractionRefused(
-                    UNREADABLE, f"{name} can't be opened."
-                ) from exc
-            if count < 1:
-                raise extraction.ExtractionRefused(
-                    UNREADABLE, f"{name} has no pages that open."
-                )
+            pages += [
+                Page(len(pages) + n, file_id, n, picture=picture)
+                for n, picture in enumerate(await _pictures(row, name), 1)
+            ]
         elif row.get("kind") == "image":
-            count = 1
+            pages.append(Page(len(pages) + 1, file_id))
         else:
             text = extraction._whole_text(
                 name, await store.file_passages(None, file_id)
             )
             pages.append(Page(len(pages) + 1, file_id, text=text))
-            continue
-        pages += [Page(len(pages) + n, file_id, n) for n in range(1, count + 1)]
         if len(pages) > PAPER_MAX_PAGES:
             break
     if len(pages) > PAPER_MAX_PAGES:
@@ -144,19 +158,29 @@ async def assemble(files: list[dict[str, str]]) -> list[Page]:
 
 
 async def _render(pages: list[Page], edge: int) -> None:
-    """Each of ``pages`` drawn once at ``edge``; text pages need nothing."""
+    """Each of ``pages`` shrunk once to ``edge``; text pages need nothing."""
 
     async def one(page: Page) -> None:
-        if page.text is None and edge not in page.images:
-            try:
-                jpeg, _box, _size = await capture.render_file(
+        if page.text is not None or edge in page.images:
+            return
+        try:
+            if page.picture is None:
+                jpeg, _box, _size = await capture.render_image(
                     None, page.file_id, page.file_page, None, edge
                 )
-            except RuntimeError as exc:  # PyMuPDF's render errors
-                raise extraction.ExtractionRefused(
-                    UNREADABLE, f"page {page.number} can't be rendered."
-                ) from exc
-            page.images[edge] = capture.data_url(jpeg)
+            else:
+                jpeg, _box, _size = await limits.render_thread(
+                    capture.image_jpeg,
+                    io.BytesIO(page.picture),
+                    None,
+                    edge,
+                    IMAGE_MAX_SIDE,
+                )
+        except capture.CaptureUnavailable as exc:
+            raise extraction.ExtractionRefused(
+                UNREADABLE, f"page {page.number} can't be shown."
+            ) from exc
+        page.images[edge] = capture.data_url(jpeg)
 
     await asyncio.gather(*(one(page) for page in pages))
 
@@ -164,15 +188,25 @@ async def _render(pages: list[Page], edge: int) -> None:
 async def show(files: list[dict[str, str]], numbers: list[int]) -> list[Page]:
     """Pages ``numbers`` of a paper, numbered across its files from 1 as the
     read numbers them, each drawn as grading draws it (GRADE_EDGE): an outside
-    agent's view of a member's paper (todo-mcp.md §5 row 23). A number past
-    the paper's end is refused."""
-    pages = await assemble(files)
-    if any(n > len(pages) for n in numbers):
+    agent's view of a member's paper (todo-mcp.md §5 row 23), or of an image
+    submitted for an ordinary assignment, whose PDFs Go refuses. A number past
+    the paper's end is refused, and a file that can't be shown names the
+    download."""
+    try:
+        pages = await assemble(files)
+        if any(n > len(pages) for n in numbers):
+            raise extraction.ExtractionRefused(
+                "page_out_of_range", f"The paper has {len(pages)} pages."
+            )
+        shown = [pages[n - 1] for n in numbers]
+        await _render(shown, GRADE_EDGE)
+    except extraction.ExtractionRefused as exc:
+        if exc.code != UNREADABLE:
+            raise
         raise extraction.ExtractionRefused(
-            "page_out_of_range", f"The paper has {len(pages)} pages."
-        )
-    shown = [pages[n - 1] for n in numbers]
-    await _render(shown, GRADE_EDGE)
+            UNREADABLE,
+            f"{exc} Download it with download_file and read it yourself.",
+        ) from exc
     return shown
 
 

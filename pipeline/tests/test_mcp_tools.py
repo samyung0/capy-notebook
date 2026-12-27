@@ -759,47 +759,49 @@ def _sources(monkeypatch, row: dict[str, Any]) -> list[tuple[Any, int]]:
     async def file_page_source(workspace_id, file_id):
         return row
 
-    async def render_file(workspace_id, file_id, page, bbox, max_edge):
-        if page > 3:
-            raise ValueError("page must be between 1 and 3")
+    async def render_image(workspace_id, file_id, page, bbox, max_edge):
+        if page > 1:
+            raise ValueError("an image has one page")
         rendered.append((workspace_id, page))
-        return b"jpeg" + bytes([page]), [0, 0, 1000, 1000], (800, 1000)
+        return b"jpeg", [0, 0, 1000, 1000], (800, 1000)
 
     monkeypatch.setattr(store, "file_page_source", file_page_source)
-    monkeypatch.setattr(capture, "render_file", render_file)
+    monkeypatch.setattr(capture, "render_image", render_image)
     return rendered
 
 
-async def test_view_pages_shows_any_page_as_images(monkeypatch):
-    rendered = _sources(monkeypatch, {"kind": "pdf", "name": "cells.pdf"})
+async def test_view_pages_shows_an_uploaded_image(monkeypatch):
+    rendered = _sources(monkeypatch, {"kind": "image", "name": "cells.png"})
     _gateway(monkeypatch, Gateway([_row("source_file", "f_1", ws="ws_2")]))
     c = _mcp_call()
-    out = await mcp._view_pages({"file_id": "f_1", "pages": [3, 1]}, c)
+    out = await mcp._view_pages({"file_id": "f_1", "pages": [1]}, c)
     assert out == {
         "id": "f_1",
-        "title": "cells.pdf",
+        "title": "cells.png",
         "url": f"{APP}/files/f_1",
-        "kind": "pdf",
-        "pages": [
-            {"page": 3, "width": 800, "height": 1000},
-            {"page": 1, "width": 800, "height": 1000},
-        ],
+        "kind": "image",
+        "pages": [{"page": 1, "width": 800, "height": 1000}],
     }
-    assert rendered == [("ws_2", 3), ("ws_2", 1)]
-    assert [base64.b64decode(i["data"]) for i in c.images] == [b"jpeg\x03", b"jpeg\x01"]
+    assert rendered == [("ws_2", 1)]
+    assert [base64.b64decode(i["data"]) for i in c.images] == [b"jpeg"]
     assert {i["mimeType"] for i in c.images} == {"image/jpeg"}
-    # The read names the pages viewed, ascending, for the owner's activity.
+    # The read names the page viewed, for the owner's activity.
     assert c.reads == [
-        {"workspaceId": "ws_2", "itemKind": "file", "itemId": "f_1", "pages": [1, 3]}
+        {"workspaceId": "ws_2", "itemKind": "file", "itemId": "f_1", "pages": [1]}
     ]
-    with pytest.raises(mcp.Refused, match="page 4: page must be between 1 and 3"):
-        await mcp._view_pages({"file_id": "f_1", "pages": [4]}, _mcp_call())
+    with pytest.raises(mcp.Refused, match="page 2: an image has one page"):
+        await mcp._view_pages({"file_id": "f_1", "pages": [2]}, _mcp_call())
 
 
-async def test_view_pages_refuses_office_files(monkeypatch):
-    rendered = _sources(monkeypatch, {"kind": "slides", "name": "deck.pptx"})
+@pytest.mark.parametrize(
+    ("kind", "name"),
+    [("pdf", "cells.pdf"), ("slides", "deck.pptx"), ("sheet", "marks.csv")],
+)
+async def test_view_pages_sends_any_other_file_to_a_download(monkeypatch, kind, name):
+    """No PDF or Office file is drawn on the server (Epo 2026-12-23)."""
+    rendered = _sources(monkeypatch, {"kind": kind, "name": name})
     _gateway(monkeypatch, Gateway([_row("source_file", "f_1")]))
-    with pytest.raises(mcp.Refused, match="has no page view") as refused:
+    with pytest.raises(mcp.Refused, match="with download_file") as refused:
         await mcp._view_pages({"file_id": "f_1", "pages": [1]}, _mcp_call())
     assert refused.value.code == "unsupported_format" and rendered == []
 

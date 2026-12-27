@@ -28,6 +28,7 @@ from pipeline.retrieval import (
     skills,
     tools,
 )
+from pipeline.retrieval.browser_pages import BrowserPages
 from pipeline.retrieval.chunking import estimate_tokens
 from pipeline.retrieval.limits import TOOLS_PER_RESPONSE
 from pipeline.retrieval.search import Passage
@@ -1941,7 +1942,9 @@ async def test_a_go_hang_up_marks_the_client_and_lets_the_running_call_finish():
     first = asyncio.Event()
 
     async def _consume() -> None:
-        async for _chunk in retrieve_service._relay_until_disconnect(_agen(), client):
+        async for _chunk in retrieve_service._relay_until_disconnect(
+            _agen(), client, asyncio.Queue()
+        ):
             first.set()
 
     task = asyncio.create_task(_consume())
@@ -2203,7 +2206,9 @@ async def test_chat_stop_marks_only_the_running_turn():
     from pipeline.retrieve import service as retrieve_service
 
     client = agent.ClientDrop()
-    retrieve_service._running["m_run"] = client
+    retrieve_service._running["m_run"] = retrieve_service._Turn(
+        client, BrowserPages(lambda _event: None, client.left)
+    )
     try:
         stopped = await retrieve_service.chat_stop(
             retrieve_service.ChatStopReq(assistantMessageId="m_run")
@@ -2714,7 +2719,7 @@ async def test_a_chat_stream_is_stoppable_until_it_ends(monkeypatch):
     registered = []
 
     async def _agent(*, client, **_kwargs):
-        registered.append(service._running.get("m_turn") is client)
+        registered.append(service._running["m_turn"].client is client)
         yield {"type": "done"}
 
     monkeypatch.setattr(service, "run_agent", _agent)
@@ -4029,7 +4034,7 @@ def _image_turn(monkeypatch, steps: list[list[str]]):
     Image.new("RGB", (8, 8), "white").save(jpeg, "JPEG")
     full = (jpeg.getvalue(), [0.0, 0.0, 1000.0, 1000.0], (_SIDE, _SIDE))
 
-    async def _render_file(*_args):
+    async def _chat_image(*_args):
         return full
 
     async def _no_office(*_args):
@@ -4063,7 +4068,7 @@ def _image_turn(monkeypatch, steps: list[list[str]]):
 
     monkeypatch.setattr(agent.models, "stream_agent_response", stream)
     monkeypatch.setattr(agent.tools, "run", _run)
-    monkeypatch.setattr(agent.capture, "render_file", _render_file)
+    monkeypatch.setattr(agent.capture, "chat_image", _chat_image)
     monkeypatch.setattr(agent.capture, "office_file", _no_office)
     monkeypatch.setattr(agent.capture, "image_jpeg", lambda *_args: full)
     monkeypatch.setattr(agent.tools.pending, "resolve", _resolve)
@@ -6472,7 +6477,7 @@ async def test_office_ids_attach_each_picture_and_give_charts_every_point(
         ctx.pending_images["c#1"][0]
         == f"inspect_office_document result 1: deck.pptx picture {ids[0]}"
     )
-    problems, figures, _ = deck.turn_figures(ctx.captures, ctx.pending_images)
+    problems, figures = deck.turn_figures(ctx.captures, ctx.pending_images)
     assert problems == {1: "", 2: ""} and set(figures) == {1, 2}
 
 

@@ -108,11 +108,11 @@ func TestPipelineToolsDispatchToToolsCall(t *testing.T) {
 
 	// view_pages: the JSON, then each page as an image; no session.
 	jpeg := []byte("\xff\xd8jpeg")
-	pipe.answer = `{"result":{"id":"f_1","pages":[{"page":2}]},"images":[{"data":"` +
+	pipe.answer = `{"result":{"id":"f_1","pages":[{"page":1}]},"images":[{"data":"` +
 		base64.StdEncoding.EncodeToString(jpeg) + `","mimeType":"image/jpeg"}],` +
-		`"reads":[{"workspaceId":"ws_1","itemKind":"file","itemId":"f_1","pages":[2]}]}`
-	res = callTool(t, session, "view_pages", map[string]any{"file_id": "f_1", "pages": []any{2}})
-	if res.IsError || len(res.Content) != 2 || resultText(res) != `{"id":"f_1","pages":[{"page":2}]}` {
+		`"reads":[{"workspaceId":"ws_1","itemKind":"file","itemId":"f_1","pages":[1]}]}`
+	res = callTool(t, session, "view_pages", map[string]any{"file_id": "f_1", "pages": []any{1}})
+	if res.IsError || len(res.Content) != 2 || resultText(res) != `{"id":"f_1","pages":[{"page":1}]}` {
 		t.Fatalf("view_pages = %+v", res)
 	}
 	image, ok := res.Content[1].(*mcp.ImageContent)
@@ -122,9 +122,9 @@ func TestPipelineToolsDispatchToToolsCall(t *testing.T) {
 	if pipe.bodies[1]["spendSessionId"] != nil || len(st.sessions) != 1 {
 		t.Fatalf("view_pages opened a session: %+v", pipe.bodies[1])
 	}
-	// The read names the pages viewed, for "Viewed pages 2 of …".
+	// The read names the pages viewed, for "Viewed page 1 of …".
 	if got := st.reads[len(st.reads)-1]; !reflect.DeepEqual(got, loggedRead{"view_pages", store.MCPRead{WorkspaceID: "ws_1",
-		Item: store.MCPItem{Kind: store.MCPItemFile, ID: "f_1"}, Pages: []int{2}}}) {
+		Item: store.MCPItem{Kind: store.MCPItemFile, ID: "f_1"}, Pages: []int{1}}}) {
 		t.Fatalf("read log %+v", st.reads)
 	}
 }

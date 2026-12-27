@@ -369,40 +369,23 @@ def test_the_sources_slide_wraps_each_credit_as_tspans(monkeypatch):
     assert deck.sources_svg("editorial", ["many lines"], 3, "en") is None
 
 
-async def test_figures_are_this_turns_bbox_captures_and_credit_their_book(
-    decks, monkeypatch
-):
-    ctx, exports, posts = decks
-
-    async def provenance(excerpt_ids):
-        return [
-            {
-                "id": "b_circles",
-                "title": "Circles",
-                "authors": ["A. Author"],
-                "license": "CC BY 4.0",
-                "excerptIds": list(excerpt_ids),
-                "version": 1,
-            }
-        ]
-
-    monkeypatch.setattr(library, "provenance", provenance)
+async def test_figures_are_this_turns_bbox_captures(decks):
+    ctx, _, _ = decks
     jpeg = b"\xff\xd8 figure"
-    for call, page, box, excerpt in (
-        ("cap_12", 12, [0, 0, 1000, 1000], "exc_1"),
-        ("cap_14", 14, [100, 200, 600, 700], "exc_1"),
+    for call, page, box in (
+        ("cap_12", 12, [0, 0, 1000, 1000]),
+        ("cap_14", 14, [100, 200, 600, 700]),
     ):
         ctx.captures.append(
             capture.record(
                 call_id=call,
-                file_id=excerpt,
+                file_id="f_1",
                 page=page,
                 box=box,
                 jpeg=jpeg,
                 size=(40, 30),
                 started=0,
             )
-            | {"excerptId": excerpt}
         )
         ctx.pending_images[call] = ("label", capture.data_url(jpeg))
     rid = await _outline(ctx, slides=1)
@@ -416,10 +399,6 @@ async def test_figures_are_this_turns_bbox_captures_and_credit_their_book(
     done = await _write(ctx, rid, 1, _figure(2))
     assert not done.refused, done.text()
     assert (Path(ctx.deck_dir) / rid / "images" / "c2.jpg").read_bytes() == jpeg
-    # The crop's book is credited on the Sources slide and in the file's provenance.
-    assert exports == [["01_slide_1.svg", "02_sources.svg"]]
-    books = posts[0]["payload"]["provenance"]["books"]
-    assert [(b["id"], b["excerptIds"]) for b in books] == [("b_circles", ["exc_1"])]
 
 
 async def test_a_library_figure_goes_on_a_slide_by_id(decks, monkeypatch):
@@ -556,7 +535,7 @@ def test_an_office_picture_is_a_figure_as_it_is():
         | {"picture": "slide:0:256:shape:2"},
     ]
     images = {r["callId"]: ("label", capture.data_url(jpeg)) for r in captures}
-    problems, figures, _ = deck.turn_figures(captures, images)
+    problems, figures = deck.turn_figures(captures, images)
     assert "capture 1 is a whole page" in problems[1] and problems[2] == ""
     assert figures == {2: jpeg}
 

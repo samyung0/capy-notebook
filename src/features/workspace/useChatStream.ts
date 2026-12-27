@@ -32,6 +32,7 @@ import { m } from '@/i18n';
 import { track } from '@/lib/analytics';
 import { errorCopy } from '@/lib/errors';
 import type { ToolBlock } from './chat/trace';
+import { turnPages } from './chat/turnPages';
 
 /** Map a persisted wire message onto the UI turn shape (narrowing role/status). */
 export function toChatMessage(row: WireMessage): ChatMessage {
@@ -444,6 +445,7 @@ export function useChatStream(workspaceId: string | null) {
       };
       // Each call's tool, for what its end refreshes.
       const toolNames = new Map<string, string>();
+      const pages = turnPages(ac.signal);
       const handlers: ChatStreamHandlers = {
         onBlockDelta: (blockId, delta) =>
           setMessages((prev) =>
@@ -511,6 +513,9 @@ export function useChatStream(workspaceId: string | null) {
         onGone: () => {
           conn.gone = true;
         },
+        onPageRequest: (request) => {
+          if (ids) void pages.asked(ids, request);
+        },
         onPendingSources: (sources) =>
           update(key, (t) => ({ ...t, pendingSources: sources })),
         onPhase: (phase) => patch(key, currentId, { phase }),
@@ -563,6 +568,7 @@ export function useChatStream(workspaceId: string | null) {
         },
         // Server times when the event carries them, else this clock.
         onToolEnd: (callId, result) => {
+          pages.ended(callId);
           const endedAt = result.endedAt ?? new Date().toISOString();
           invalidateForEffects(qc, workspaceId, result.effects);
           // A workspace account chat made has no effect (no Undo, Epo

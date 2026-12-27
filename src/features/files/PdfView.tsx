@@ -20,7 +20,11 @@ import { ToolbarButton } from '@/components/ui/ToolbarButton';
 import { m } from '@/i18n';
 import { useHorizontalWheelScroll } from '@/lib/useHorizontalWheelScroll';
 import { CitationOverlay } from './CitationOverlay';
-import { normalizeCitationRegions } from './citationRegions';
+import {
+  type NormalizedCitationRegion,
+  normalizeCitationRegions,
+} from './citationRegions';
+import { type CitedText, citedBoxes } from './citedText';
 import { FileError } from './FileStates';
 import { FileHeaderTarget } from './fileModeContext';
 import { PdfAnnotations } from './PdfAnnotations';
@@ -184,6 +188,7 @@ export default function PdfView({
   url,
   page,
   regions,
+  cited,
   annotationFile,
   annotationsReadOnly = false,
   onDocument,
@@ -193,6 +198,8 @@ export default function PdfView({
   /** A frozen account (the reader's or the owner's), or an owner at its
    * storage limit, keeps the marks visible but draws no new ones. */
   annotationsReadOnly?: boolean;
+  /** The text `regions` cite, which narrows their boxes to it. */
+  cited?: CitedText;
   /** The opened document, for its list card's page 1 (cardDrawing.ts). */
   onDocument?: (pdf: PDFDocumentProxy) => void;
   onRetry?: () => void;
@@ -265,10 +272,34 @@ export default function PdfView({
     new Map<Element, (visible: boolean) => void>()
   );
   const lastCitationScrollRef = useRef<string | null>(null);
-  const citationRegions = useMemo(
+  const parserRegions = useMemo(
     () => normalizeCitationRegions(regions),
     [regions]
   );
+  const [openedPdf, setOpenedPdf] = useState<PDFDocumentProxy | null>(null);
+  // `parserRegions` narrowed to the cited text, for that click alone.
+  const [narrowed, setNarrowed] = useState<{
+    of: readonly NormalizedCitationRegion[];
+    regions: readonly NormalizedCitationRegion[];
+  } | null>(null);
+  const located = narrowed?.of === parserRegions;
+  const citationRegions = located ? narrowed.regions : parserRegions;
+  useEffect(() => {
+    if (!openedPdf || !parserRegions.length) return;
+    let stale = false;
+    const settle = (found: readonly NormalizedCitationRegion[]) => {
+      if (!stale) setNarrowed({ of: parserRegions, regions: found });
+    };
+    if (cited)
+      citedBoxes(openedPdf, parserRegions, cited).then(settle, () =>
+        // Its text can't be read: the parser's boxes still show the place.
+        settle(parserRegions)
+      );
+    else settle(parserRegions);
+    return () => {
+      stale = true;
+    };
+  }, [cited, openedPdf, parserRegions]);
   const targetPage =
     citationRegions.find((region) => region.page > 0)?.page ?? page;
   const citationKey = useMemo(() => {
@@ -296,6 +327,7 @@ export default function PdfView({
 
   useEffect(() => {
     setNumPages(0);
+    setOpenedPdf(null);
     setFirstPage(null);
     setFirstPageFailed(false);
   }, [url]);
@@ -335,6 +367,8 @@ export default function PdfView({
   // reader back after they scroll away.
   useEffect(() => {
     if (!citationKey || !numPages || !pageWidth) return;
+    // The boxes are still being narrowed to the cited text.
+    if (parserRegions.length && !located) return;
     const painted = !!containerRef.current?.querySelector(
       `[data-page="${targetPage}"][data-painted]`
     );
@@ -377,9 +411,11 @@ export default function PdfView({
   }, [
     citationKey,
     citationRegions,
+    located,
     numPages,
     page,
     paintVersion,
+    parserRegions,
     pageWidth,
     targetPage,
   ]);
@@ -518,6 +554,7 @@ export default function PdfView({
                     if (loadingPdf.current !== pdf) return;
                     setFirstPage({ height: first.height, width: first.width });
                     setNumPages(pdf.numPages);
+                    setOpenedPdf(pdf);
                   } catch {
                     if (loadingPdf.current === pdf) setFirstPageFailed(true);
                   }

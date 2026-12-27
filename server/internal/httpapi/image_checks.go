@@ -1,6 +1,9 @@
 package httpapi
 
 import (
+	"bytes"
+	"context"
+	"encoding/base64"
 	"errors"
 	"io"
 	"net/http"
@@ -9,6 +12,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/samyung0/capy-notebook/server/internal/blob"
 	"github.com/samyung0/capy-notebook/server/internal/cmvfile"
 	"github.com/samyung0/capy-notebook/server/internal/imagecheck"
 	"github.com/samyung0/capy-notebook/server/internal/store"
@@ -46,6 +50,45 @@ func checkSourceBytes(name, kind string, imageMaxBytes int64, spool io.ReaderAt,
 		return filmRefusal(cmvfile.Check(spool, size))
 	}
 	return nil
+}
+
+// pagePicturesHead opens every PDF the browser makes of page pictures
+// (src/features/files/pagesPdf.ts).
+const pagePicturesHead = "%PDF-1.4\n%Capy page pictures\n"
+
+// checkPaperPDF refuses a PDF for a paper marking reads that is not its pages'
+// pictures, which the browser draws before it uploads one: marking opens no
+// other PDF
+// (pipeline/retrieval/picture_pdf.py reads the rest of the file exactly).
+func checkPaperPDF(ctx context.Context, objects blob.Store, path string) error {
+	body, err := objects.Open(ctx, path)
+	if err != nil {
+		return err
+	}
+	defer body.Close()
+	head := make([]byte, len(pagePicturesHead))
+	if _, err := io.ReadFull(body, head); err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
+		return err
+	}
+	if string(head) != pagePicturesHead {
+		return huma.Error400BadRequest("a paper's PDF is uploaded as pictures of its pages: reload the page and add it again")
+	}
+	return nil
+}
+
+// drawnPageBytes is the largest JPEG of a page a browser drew.
+const drawnPageBytes = 1 << 20
+
+// drawnPageSize reads the pixel size of a page a browser drew and sent in
+// base64, from its header. ok is a JPEG within drawnPageBytes and a source
+// image's pixels: a flat page small in bytes can be huge once decoded.
+func drawnPageSize(page string) (width, height int, ok bool) {
+	data, err := base64.StdEncoding.DecodeString(page)
+	if err != nil || len(data) > drawnPageBytes || imagecheck.CheckSourceImage(bytes.NewReader(data)) != nil {
+		return 0, 0, false
+	}
+	format, width, height, err := imagecheck.Size(bytes.NewReader(data))
+	return width, height, err == nil && format == "jpeg"
 }
 
 // filmRefusal answers a film that is not one as a 400 invalid_film, with the

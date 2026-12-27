@@ -212,7 +212,7 @@ def test_neutralising_is_linear_in_the_text_length():
 
 def test_a_captured_page_rides_in_a_block():
     messages = [{"role": "tool", "tool_call_id": "k1", "content": "Captured."}]
-    images = {"k1": ("capture_library_page result 1", "data:image/jpeg;base64,AA==")}
+    images = {"k1": ("capture_page result 1", "data:image/jpeg;base64,AA==")}
     parts = capture.inject_images(messages, images)[-1]["content"]
     assert parts[1]["text"].endswith("\n<source>")
     assert parts[2]["type"] == "image_url"

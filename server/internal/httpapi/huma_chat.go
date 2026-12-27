@@ -64,6 +64,7 @@ func (a *api) registerChat(api huma.API) {
 	reg(api, http.MethodGet, "/api/conversations/{id}", "getConversation", tag, "One of the caller's conversations: the open chat's title when its list page is not loaded", http.StatusOK, a.getConversation)
 	reg(api, http.MethodGet, "/api/conversations/{id}/messages", "listMessages", tag, "Load a conversation's message history", http.StatusOK, a.listMessages)
 	reg(api, http.MethodPost, "/api/conversations/{id}/messages/{messageId}/stop", "stopChatTurn", tag, "Stop a conversation's running turn", http.StatusNoContent, a.stopTurn)
+	regWithMaxBody(api, http.MethodPost, "/api/conversations/{id}/messages/{messageId}/page", "sendChatPage", tag, "Give a running turn the PDF page it asked its browser to draw", http.StatusNoContent, chatPageMaxBody, a.sendChatPage)
 	reg(api, http.MethodPatch, "/api/conversations/{id}", "updateConversation", tag, "Rename, pin or archive a conversation", http.StatusOK, a.updateConversation)
 	reg(api, http.MethodDelete, "/api/conversations/{id}", "deleteConversation", tag, "Delete a conversation", http.StatusNoContent, a.deleteConversation)
 	reg(api, http.MethodPost, "/api/workspaces/{id}/conversations/unarchive", "unarchiveConversations", tag, "Put every archived conversation back in the list", http.StatusNoContent, a.unarchiveConversations)

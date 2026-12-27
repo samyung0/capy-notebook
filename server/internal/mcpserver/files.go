@@ -353,11 +353,12 @@ func (t *tools) viewAssets(ctx context.Context, c *call, ids []string) (map[stri
 	return out, nil
 }
 
-// viewPages is view_pages: a file's pages through the retrieval service
-// (pipelineTool); with attempt_id or assignment_id a submission's file,
-// admitted by its link route (readSubmission) and drawn as a paper's pages
-// are (renderPaper); or with asset_ids images of notes, quizzes and sets
-// (viewAssets). A submission's Word or text file has no pages here.
+// viewPages is view_pages: an uploaded image through the retrieval service
+// (pipelineTool); with attempt_id a file of a paper, whose PDF holds pictures
+// of its pages, or with assignment_id an image submitted for an assignment,
+// each admitted by its link route (readSubmission) and shown as a paper's
+// pages are (renderPaper); or with asset_ids images of notes, quizzes and
+// sets (viewAssets). No other PDF, Word or text file has pages here.
 func (t *tools) viewPages(entry agenttools.MCPEntry) handler[map[string]any, any] {
 	files := t.pipelineTool(entry)
 	return func(ctx context.Context, c *call, args map[string]any) (any, error) {
@@ -401,8 +402,8 @@ func (t *tools) viewPages(entry agenttools.MCPEntry) handler[map[string]any, any
 		if err != nil {
 			return nil, err
 		}
-		if file.Kind != string(store.FilePDF) && file.Kind != string(store.FileImage) {
-			return nil, refusal("view_pages shows a PDF's or an image's pages; download this " + file.Kind +
+		if file.Kind != string(store.FileImage) && (attemptID == "" || file.Kind != string(store.FilePDF)) {
+			return nil, refusal("view_pages shows an image, or the pages of a paper answered by upload; download this " + file.Kind +
 				" file with download_file and read it yourself")
 		}
 		shown, images, err := t.renderPaper(ctx, c, []map[string]any{{"fileId": fileID, "name": file.Name}}, pages)

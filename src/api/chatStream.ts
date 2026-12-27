@@ -34,6 +34,16 @@ export interface StreamDone {
   status: ChatStatus;
   tokenCount?: number;
 }
+/** A PDF page the running call `callId` looks at, for this browser to draw. */
+export interface PageRequest {
+  /** Only this part of it: left, top, right, bottom, each 0 to 1000. */
+  bbox?: [number, number, number, number];
+  callId: string;
+  /** The longer side to draw it at, in pixels. */
+  edge: number;
+  fileId: string;
+  page: number;
+}
 export interface ChatStreamHandlers {
   onBlockDelta?: (blockId: string, text: string) => void;
   onBlockEnd?: (blockId: string, kind: 'narration' | 'answer') => void;
@@ -47,6 +57,7 @@ export interface ChatStreamHandlers {
   onError?: (message: string, code?: string) => void;
   /** A resume found no turn running: it ended since its row was read. */
   onGone?: () => void;
+  onPageRequest?: (request: PageRequest) => void;
   onPendingSources?: (event: { fileIds: string[]; omitted: boolean }) => void;
   onPhase?: (phase: ChatPhase) => void;
   onStart?: (e: StreamStart) => void;
@@ -259,8 +270,12 @@ async function followChat(
     if (!data) return;
     let ev: {
       applied?: number;
+      bbox?: PageRequest['bbox'];
+      edge?: number;
+      fileId?: string;
       fileIds?: string[];
       omitted?: boolean;
+      page?: number;
       blockId?: string;
       callId?: string;
       citations?: Citation[];
@@ -358,6 +373,16 @@ async function followChat(
             total: ev.total,
           });
         }
+        break;
+      case 'page_request':
+        if (ev.callId && ev.fileId && ev.page && ev.edge)
+          handlers.onPageRequest?.({
+            bbox: ev.bbox,
+            callId: ev.callId,
+            edge: ev.edge,
+            fileId: ev.fileId,
+            page: ev.page,
+          });
         break;
       case 'tool_end':
         // An edit's Undo payloads, kept for a day before its receipt shows.

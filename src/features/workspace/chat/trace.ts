@@ -63,7 +63,6 @@ function isCreated(tool: ToolBlock, effect: ResourceEffect): boolean {
 const ICONS: Record<string, ActivityIconKind> = {
   add_question_media: 'edit',
   add_questions: 'edit',
-  capture_library_page: 'look',
   capture_page: 'look',
   create_deck: 'edit',
   create_material: 'edit',
@@ -155,7 +154,6 @@ const COPY: Record<string, Copy> = {
     group: (count) => m.chat_step_questions_group({ count }),
     run: (label) => m.chat_step_questions_run({ label }),
   },
-  capture_library_page: look,
   capture_page: look,
   create_deck: create,
   create_material: create,

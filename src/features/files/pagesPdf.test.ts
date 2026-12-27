@@ -1,7 +1,9 @@
+import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { jpegPagesPdf } from './pagesPdf';
 
 const START_XREF = /startxref\n(\d+)/;
+const PICTURE = /DCTDecode [^>]*>>\nstream\n([\s\S]*?)\nendstream/g;
 const XREF_ENTRY = /(\d{10}) 00000 n/g;
 
 it('writes each page with a cross-reference a reader can follow', async () => {
@@ -24,4 +26,25 @@ it('writes each page with a cross-reference a reader can follow', async () => {
   offsets.forEach((offset, i) => {
     expect(text.slice(offset).startsWith(`${i + 1} 0 obj`)).toBe(true);
   });
+});
+
+// The same file pipeline/tests/test_picture_pdf.py reads back.
+it('writes the exact file marking reads', async () => {
+  const file = readFileSync('pipeline/tests/fixtures/picture_pages.pdf');
+  const jpegs = [...file.toString('latin1').matchAll(PICTURE)].map(
+    ([, jpeg]) => new Uint8Array(Buffer.from(jpeg!, 'latin1'))
+  );
+  const pdf = jpegPagesPdf([
+    {
+      jpeg: jpegs[0]!,
+      pixels: { height: 28, width: 20 },
+      points: { height: 841.89, width: 595.28 },
+    },
+    {
+      jpeg: jpegs[1]!,
+      pixels: { height: 20, width: 28 },
+      points: { height: 612, width: 792 },
+    },
+  ]);
+  expect(Buffer.from(await pdf.arrayBuffer()).equals(file)).toBe(true);
 });

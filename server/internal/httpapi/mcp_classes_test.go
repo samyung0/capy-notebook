@@ -851,15 +851,18 @@ func TestMCPLiveGradedQuizIsHeldBack(t *testing.T) {
 func (f *mcpClass) handIn(t *testing.T, user, attemptID, assignmentID, name string) store.File {
 	t.Helper()
 	ctx := context.Background()
-	body := []byte("%PDF-1.4 " + name)
+	body, kind, contentType := []byte("%PDF-1.4 "+name), "pdf", "application/pdf"
+	if strings.HasSuffix(name, ".png") {
+		body, kind, contentType = []byte("\x89PNG "+name), "image", "image/png"
+	}
 	path := "sources/submissions/" + name
 	if _, _, err := f.blobs.Put(path, bytes.NewReader(body)); err != nil {
 		t.Fatal(err)
 	}
 	id := fmt.Sprintf("up_%d", time.Now().UnixNano())
 	if _, err := f.st.CreateUploadSession(ctx, store.NewUploadSession{
-		ID: id, CreatedBy: user, ObjectPath: path, FinalPath: path, Name: name, Kind: "pdf",
-		ContentType: "application/pdf", DeclaredSize: int64(len(body)), ParseMode: sourceupload.ParseModeNone,
+		ID: id, CreatedBy: user, ObjectPath: path, FinalPath: path, Name: name, Kind: kind,
+		ContentType: contentType, DeclaredSize: int64(len(body)), ParseMode: sourceupload.ParseModeNone,
 		ExpiresAt: time.Now().Add(time.Hour), AttemptID: attemptID, HandInID: assignmentID,
 	}); err != nil {
 		t.Fatal(err)
@@ -903,6 +906,7 @@ func TestMCPSubmissionsReadOnceReleased(t *testing.T) {
 	paper := f.handIn(t, f.member, started.ID, "", "answers.pdf")
 	f.app(t, f.member, http.MethodPost, "/api/assignment-attempts/"+started.ID+"/submit", map[string]any{"answers": map[string]any{}}, nil)
 	report := f.handIn(t, f.member, "", lab, "report.pdf")
+	photo := f.handIn(t, f.member, "", lab, "photo.png")
 	f.app(t, f.member, http.MethodPut, "/api/assignments/"+lab+"/done", map[string]any{"done": true}, nil)
 
 	// The member's get_assignment: details and their own state with ids,
@@ -921,7 +925,7 @@ func TestMCPSubmissionsReadOnceReleased(t *testing.T) {
 	}
 	callMCPTool(t, f.session(t, f.member), "get_assignment", map[string]any{"assignment_id": lab}, &details)
 	mine, _ = details.Assignment["mine"].(map[string]any)
-	if handIn, _ := mine["handIn"].([]any); len(handIn) != 1 || handIn[0].(map[string]any)["id"] != report.ID ||
+	if handIn, _ := mine["handIn"].([]any); len(handIn) != 2 || handIn[0].(map[string]any)["id"] != report.ID ||
 		handIn[0].(map[string]any)["name"] != "report.pdf" || len(handIn[0].(map[string]any)) != 3 {
 		t.Fatalf("the member's lab report = %+v", details.Assignment)
 	}
@@ -957,7 +961,7 @@ func TestMCPSubmissionsReadOnceReleased(t *testing.T) {
 	}{
 		{"download_file", map[string]any{"file_id": report.ID, "assignment_id": lab}},
 		{"download_file", map[string]any{"file_id": report.ID}},
-		{"view_pages", map[string]any{"file_id": report.ID, "assignment_id": lab, "pages": []int{1}}},
+		{"view_pages", map[string]any{"file_id": photo.ID, "assignment_id": lab, "pages": []int{1}}},
 	}
 	held := func(step string, reads []struct {
 		tool string
@@ -1006,8 +1010,14 @@ func TestMCPSubmissionsReadOnceReleased(t *testing.T) {
 		}
 	}
 	// A view of a page names its file by the attempt it belongs to.
-	if last := retrieval.papers[len(retrieval.papers)-1]; len(last) != 1 || last[0]["fileId"] != report.ID || last[0]["name"] != "report.pdf" {
+	if last := retrieval.papers[len(retrieval.papers)-1]; len(last) != 1 || last[0]["fileId"] != photo.ID || last[0]["name"] != "photo.png" {
 		t.Fatalf("pages asked for %+v", last)
+	}
+	// An ordinary assignment's PDF is as the member picked it: no page view,
+	// and no read of it in the activity (Epo 2026-12-23).
+	asked := len(retrieval.papers)
+	if text := mcpRefusal(t, f, f.user, "view_pages", map[string]any{"file_id": report.ID, "assignment_id": lab, "pages": []int{1}}); !strings.Contains(text, "download_file") || len(retrieval.papers) != asked {
+		t.Fatalf("viewing a submitted PDF = %s", text)
 	}
 
 	// The member: open, then closed with grades held for release, are held.

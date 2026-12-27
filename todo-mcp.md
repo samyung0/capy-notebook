@@ -34,11 +34,11 @@ expect to let user connect much more powerful AI agents".
   `server/internal/agenttools/agenttools.go:915-1439`, generated to
   `pipeline/pipeline/generated/agent_tools.json`, executed by
   `pipeline/pipeline/retrieval/tools.py`. Two profiles, workspace and account
-  chat (`retrieval/profiles/`). 28 definitions, 27 offered (Office edit is off
+  chat (`retrieval/profiles/`). 27 definitions, 26 offered (Office edit is off
   while `FilesEditable = false`): search_workspace, list_sources,
   list_workspaces, search_files_summary, search_files_content, read_document,
   capture_page, search_library, read_library, search_images,
-  capture_library_page, search_web, read_skill, create_workspace, create_topic,
+  search_web, read_skill, create_workspace, create_topic,
   create_material, add_questions, add_question_media, inspect_document,
   edit_document, resolve_source_change, trash_file, list_trashed_files,
   restore_file, create_deck, write_slide, inspect_office_document, plus
@@ -299,7 +299,7 @@ and the client-support sources.
 | 2 | list_files | R | One paged list. `workspace_id` (or `"none"` for items outside workspaces), `topic_id`, `kind`, `query` (name), `scope` (default all), `sort`, `limit` ≤100, `cursor`, `trashed`. File rows carry status and indexed | Go: `GET /api/items` with a new `topicId` filter on `ListItems`; `GET /api/trash` when `trashed` | as the routes check |
 | 3 | search | R | Hybrid content search across the user's items, also in ChatGPT's `search` shape. A flag for edits not yet indexed replaces the per-hit change loads | pipeline: `search_files_content` | any member |
 | 4 | fetch | R | One read for every kind: a file's text by range with a cursor (an Office file's too); a note's id-tagged blocks (Plate JSON with `format: "plate"`); a quiz's or set's full stored-format JSON, current, keys for editors only; a note's comment threads, each with the block it is anchored to; a PDF's own annotations. Also ChatGPT's `fetch` shape | pipeline: `read_document` for files, the inspect route for materials, `GET /api/materials/{id}` for Plate JSON, `GET /api/materials/{id}/discussions`, `GET /api/files/{id}/annotations` | any member; comments for editors, as the app shows them |
-| 5 | view_pages | R | Images of up to 4 pages of a PDF or image file, or of a submission's uploaded file with `attempt_id` or `assignment_id`; only for a client that cannot download (download_file comes first). Office files have no pages and are refused | pipeline: `capture_page` (PyMuPDF, Pillow; no LibreOffice); Go for a submission's file: its link route, then `/paper/pages` | any member; a submission's file as its link route decides · heavy |
+| 5 | view_pages | R | An uploaded image, up to 4 pages of a paper answered by upload with `attempt_id`, or an image submitted for an assignment with `assignment_id`; only for a client that cannot download (download_file comes first). Any other PDF (Epo 2026-12-23) and Office files have no pages and are refused | pipeline: `capture_page` (Pillow); Go for a submission's file: its link route, then `/paper/pages` | any member; a submission's file as its link route decides · heavy |
 | 6 | ~~inspect_office_document~~ | | Dropped (Epo 2026-12-02): fetch reads an Office file's text and a local agent downloads the file. The chat's tool stays | | |
 | 7 | download_file | R | A link to the original file that resolves when fetched, with name, size, type, sha256 and a `curl -L -o` line; with `attempt_id` or `assignment_id`, a submission's uploaded file. The first choice for any file | Go: new `GET /dl/{token}` on the MCP host, then `getFileLinks`, or `GET /api/assignment-attempts/{id}/paper/{fileId}/links`, `GET /api/assignments/{id}/hand-in/{fileId}/links` | anyone who can read the file, and its payer; a submission's file as its link route decides |
 | 8 | browse_bank | R | No arguments: the syllabus, with the topics the caller has answered in. `topic_id`: its questions with the caller's latest result on each. `question_ids`: those questions | Go: `/api/bank/*` reads, `GET /api/bank/progress`, `GET /api/bank/topics/{id}/summary` | any signed-in user while the bank is configured |
@@ -550,7 +550,7 @@ set_marks, update_item's `hidden`, later comments) are annotated
 non-idempotent and say in their description that members see the change.
 
 **No tool calls Capy's own AI** (Epo 2026-12-01). The client is the stronger
-agent, so it does the reasoning: a quiz from a paper is view_pages or fetch
+agent, so it does the reasoning: a quiz from a paper is download_file or fetch
 then save_questions, and marking is get_assignment then set_marks.
 make_quiz_from_file and approve_ai_marks are not offered. set_marks saves a
 mark exactly as a teacher's save does, with no second approval; its

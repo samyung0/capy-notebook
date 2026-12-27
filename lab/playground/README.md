@@ -243,9 +243,7 @@ them (`check_note`): quiz fences through `quizcheck`, flashcards with a front an
 `html-embed` with html (no fallback), under 64 KB, loading only from the CDNs the frame's CSP
 names (`embed/_headers`; the SVG namespace URL is allowed) and with no fetch.
 
-The library reads, `capture_library_page` and compaction use the real
-code path. `capture_library_page` renders from the knowledge-base bucket into
-the same capture cache, keyed by the book's `books/<sha256>.pdf` object key.
+The library reads and compaction use the real code path.
 
 ## Account chat
 

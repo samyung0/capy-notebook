@@ -60,6 +60,11 @@ import { NumberStrip, QuestionNumbers } from './QuestionNumbers';
 import { SplitColumns } from './SplitColumns';
 import { useAddSubmissionFiles } from './useAddSubmissionFiles';
 
+/** How long past zero a paper waits for files picked before it (Epo
+ * 2026-12-27), inside the 15 s the server still takes them
+ * (`assignmentGrace`). */
+const UPLOAD_WAIT_MS = 10_000;
+
 /** How long typing rests before answers save. */
 const SAVE_AFTER_MS = 2000;
 
@@ -177,9 +182,9 @@ function useBookmarks(attemptId: string) {
 /** Answering an assignment: one question at a time beside the quiz's list, on a
  * phone under a strip of numbers (Epo Q679 B) with the clock and Submit along the
  * bottom and no header, ruled lines for written answers, answers saving as they
- * change, and the server's clock. At zero, or when staff close the assignment (Epo
- * 2026-11-05), it submits what is on the page; if the tab is closed the server
- * submits what was saved. */
+ * change, and the server's clock. At zero (a paper once its files are stored, 10 s
+ * at most), or when staff close the assignment (Epo 2026-11-05), it submits what is
+ * on the page; if the tab is closed the server submits what was saved. */
 export function AssignmentTake({
   attempt,
   leave,
@@ -216,9 +221,12 @@ export function AssignmentTake({
   const removed = useRemovedAssets(attempt.removedAssetIds);
   const { mutate: submitAttempt, isPending: submitting } =
     useSubmitAssignmentAttempt(workspaceId);
-  // Your paper's uploads, held here: Submit waits for them, while the clock's
-  // own submit does not (finding 6).
-  const uploads = useAddSubmissionFiles({ attemptId: attempt.id });
+  // Your paper's uploads, held here: Submit waits for them, and the clock's own
+  // submit up to UPLOAD_WAIT_MS. A file's graded quiz is marked by hand.
+  const uploads = useAddSubmissionFiles(
+    { attemptId: attempt.id },
+    questionPaper === undefined
+  );
   const uploading = uploads.uploading.length > 0;
   // It ends at the earlier of its time running out and a No late due date.
   const left = useTimeLeft(
@@ -371,9 +379,12 @@ export function AssignmentTake({
     },
     [submit]
   );
+  // Read off the clock, so a tab that wakes late waits only for what is left.
+  const waiting = timedOut && uploading && left > -UPLOAD_WAIT_MS;
+  const over = timedOut && !waiting;
   useEffect(() => {
-    if (timedOut) void end('finish');
-  }, [end, timedOut]);
+    if (over) void end('finish');
+  }, [end, over]);
   useEffect(
     () =>
       onAssignmentEvent((event) => {
@@ -449,12 +460,18 @@ export function AssignmentTake({
     ? files.length === 0 && m.assignment_submit_paper_empty()
     : unanswered > 0 && m.assignment_submit_unanswered();
   const submitButton = (
-    <span title={uploading ? m.assignment_submit_wait_upload() : undefined}>
+    <span
+      title={
+        uploading && !timedOut ? m.assignment_submit_wait_upload() : undefined
+      }
+    >
       <Button
         disabled={submitting || uploading}
         onClick={() => setConfirming(true)}
       >
-        {submitting ? m.assignment_submitting() : m.assignment_submit()}
+        {submitting || waiting
+          ? m.assignment_submitting()
+          : m.assignment_submit()}
       </Button>
     </span>
   );
@@ -498,6 +515,7 @@ export function AssignmentTake({
                       />
                       <PaperPane
                         attemptId={attempt.id}
+                        ended={timedOut}
                         files={files}
                         uploads={uploads}
                       />
@@ -524,6 +542,7 @@ export function AssignmentTake({
                   side={
                     <PaperPane
                       attemptId={attempt.id}
+                      ended={timedOut}
                       files={files}
                       uploads={uploads}
                     />

@@ -13,7 +13,6 @@ import re
 import types
 from types import SimpleNamespace
 
-import pymupdf
 import pytest
 from PIL import Image
 
@@ -675,7 +674,9 @@ def test_a_text_paper_counts_its_whole_text_in_the_output_budget():
 
 
 async def test_prepare_reads_a_text_paper_whole(monkeypatch):
-    pages = await _prepared(monkeypatch, "txt")
+    _stored(monkeypatch, "txt", LINE)
+    paper = [{"fileId": "f", "name": "paper", "pages": []}]
+    pages, _ = await extraction.prepare("w", paper, [])
     assert [(p.number, p.text, p.image) for p in pages] == [(1, LINE.strip(), None)]
 
 
@@ -1492,55 +1493,7 @@ async def test_saved_questions_show_no_backslash_math_and_tables_stay(monkeypatc
     assert third["parts"][0]["answer"]["options"] == ["$a$", "$b$"]
 
 
-def _pdf_page(text: str = "", *, hidden: bool = False, image: bool = False, box=None):
-    """One PDF page, with text shown or in a hidden layer, and an image."""
-    doc = pymupdf.open()
-    page = doc.new_page()
-    if text:
-        page.insert_text((50, 50), text, render_mode=3 if hidden else 0)
-    if image:
-        jpeg = base64.b64decode(BLANK_PAGE.split(",", 1)[1])
-        page.insert_image(box or page.rect, stream=jpeg)
-    return doc, page
-
-
 LINE = "A printed line of a question that is long enough to count. " * 2
-
-
-@pytest.mark.parametrize(
-    ("kwargs", "indexed", "layer"),
-    [
-        ({"text": LINE}, LINE, extraction.BORN_DIGITAL),
-        # A figure on a printed page is no scan.
-        (
-            {"text": LINE, "image": True, "box": pymupdf.Rect(50, 100, 200, 200)},
-            LINE,
-            extraction.BORN_DIGITAL,
-        ),
-        # A scan under a hidden OCR layer, and one with no layer and a page read.
-        ({"text": LINE, "hidden": True, "image": True}, LINE, extraction.SCAN),
-        ({"image": True}, LINE, extraction.SCAN),
-        # OCR text drawn under the page's image.
-        ({"text": LINE, "image": True}, LINE, extraction.SCAN),
-        # A hidden layer with no image, and text only a page read found.
-        ({"text": LINE, "hidden": True}, LINE, extraction.SCAN),
-        ({}, LINE, extraction.SCAN),
-        # A blank page, with or without a footer.
-        ({}, "", extraction.BLANK),
-        ({"text": "BLANK PAGE"}, "BLANK PAGE", extraction.BLANK),
-    ],
-)
-def test_page_layer_tells_scans_from_born_digital_pages(kwargs, indexed, layer):
-    doc, page = _pdf_page(**kwargs)
-    with doc:
-        assert extraction.page_layer(page, indexed) == layer
-
-
-def test_a_page_with_far_too_much_text_is_not_read_a_character_at_a_time(monkeypatch):
-    monkeypatch.setattr(extraction, "PAGE_CHARS_MOST", len(LINE) - 1)
-    doc, page = _pdf_page(LINE)
-    with doc:
-        assert extraction.page_layer(page, LINE) == extraction.SCAN
 
 
 @pytest.mark.parametrize(
@@ -1618,41 +1571,8 @@ async def test_only_the_papers_pages_decide_its_page_text(
     assert "Scheme text." in content[3]["text"]
 
 
-async def _prepared(monkeypatch, kind: str, path=None) -> list[extraction.Page]:
-    async def source(workspace_id, file_id):
-        return {"kind": kind}
-
-    async def passages(workspace_id, file_id):
-        return [{"text": LINE, "page_start": 1, "page_end": 1}]
-
-    async def pdf_path(workspace_id, file_id):
-        return path
-
-    monkeypatch.setattr(extraction.store, "file_page_source", source)
-    monkeypatch.setattr(extraction.store, "file_passages", passages)
-    monkeypatch.setattr(extraction.capture, "pdf_path", pdf_path)
-    paper = [{"fileId": "f", "name": "paper", "pages": [1]}]
-    pages, _ = await extraction.prepare("w", paper, [])
-    return pages
-
-
-async def test_prepare_reads_each_page_from_the_stored_pdf(monkeypatch, tmp_path):
-    doc, _ = _pdf_page(LINE)
-    path = tmp_path / "paper.pdf"
-    with doc:
-        doc.save(path)
-    pages = await _prepared(monkeypatch, "pdf", path)
-    assert [page.layer for page in pages] == [extraction.BORN_DIGITAL]
-
-
-async def test_prepare_treats_an_image_upload_as_a_scan(monkeypatch):
-    pages = await _prepared(monkeypatch, "image")
-    assert [(page.layer, page.text) for page in pages] == [(extraction.SCAN, LINE)]
-    assert extraction.sends_page_text(pages) is False
-
-
-async def _answer_files(monkeypatch, kind: str, path=None, text=LINE, picked=(1,)):
-    """The run's answer files for one file of ``kind``, its pages ``picked``."""
+def _stored(monkeypatch, kind: str, text: str) -> None:
+    """A stored file of ``kind``, its first page's indexed text."""
 
     async def source(workspace_id, file_id):
         return {"kind": kind}
@@ -1660,61 +1580,83 @@ async def _answer_files(monkeypatch, kind: str, path=None, text=LINE, picked=(1,
     async def passages(workspace_id, file_id):
         return [{"text": text, "page_start": 1, "page_end": 1}] if text else []
 
-    async def pdf_path(workspace_id, file_id):
-        return path
-
     monkeypatch.setattr(extraction.store, "file_page_source", source)
     monkeypatch.setattr(extraction.store, "file_passages", passages)
-    monkeypatch.setattr(extraction.capture, "pdf_path", pdf_path)
-    answers = [{"fileId": "a", "name": "answers", "pages": list(picked)}]
-    _, files = await extraction.prepare("w", [], answers)
-    return files
 
 
-async def test_a_born_digital_or_office_answer_file_goes_as_text(monkeypatch, tmp_path):
-    doc, _ = _pdf_page(LINE)
-    path = tmp_path / "answers.pdf"
-    with doc:
-        doc.save(path)
-    [pdf] = await _answer_files(monkeypatch, "pdf", path)
+def _sent(name: str, *layers: str) -> dict:
+    """A PDF as the browser sends it: each page drawn, and what it is."""
+    jpeg = base64.b64encode(b"jpeg").decode()
+    return {
+        "fileId": "f",
+        "name": name,
+        "pages": list(range(1, len(layers) + 1)),
+        "images": [jpeg] * len(layers),
+        "layers": list(layers),
+    }
+
+
+async def test_a_pdf_page_goes_as_the_browser_drew_it(monkeypatch):
+    _stored(monkeypatch, "pdf", LINE)
+    layers = (extraction.BORN_DIGITAL, extraction.SCAN, extraction.BLANK)
+    pages, _ = await extraction.prepare("w", [_sent("paper.pdf", *layers)], [])
+    assert [(page.number, page.layer, page.text) for page in pages] == [
+        (1, extraction.BORN_DIGITAL, LINE),
+        (2, extraction.SCAN, ""),
+        (3, extraction.BLANK, ""),
+    ]
+
+
+async def test_a_page_the_parser_read_is_a_scan_though_it_shows_nothing(monkeypatch):
+    _stored(monkeypatch, "pdf", LINE)
+    [page], _ = await extraction.prepare(
+        "w", [_sent("paper.pdf", extraction.BLANK)], []
+    )
+    assert page.layer == extraction.SCAN
+
+
+async def test_a_figure_is_cut_from_the_page_the_browser_drew(monkeypatch):
+    _stored(monkeypatch, "pdf", "")
+    paper = _sent("paper.pdf", extraction.SCAN)
+    paper["images"] = [_jpeg(2_200).split(",", 1)[1]]
+    [page], _ = await extraction.prepare("w", [paper], [])
+    shown = base64.b64decode((await page.image()).split(",", 1)[1])
+    assert Image.open(io.BytesIO(shown)).size == (1_568, 1_568)
+    piece, size = await page.crop([0.0, 0.0, 500.0, 250.0])
+    assert Image.open(io.BytesIO(piece)).size == size == (1_100, 550)
+
+
+async def test_prepare_treats_an_image_upload_as_a_scan(monkeypatch):
+    _stored(monkeypatch, "image", LINE)
+    paper = [{"fileId": "f", "name": "paper", "pages": [1]}]
+    pages, _ = await extraction.prepare("w", paper, [])
+    assert [(page.layer, page.text) for page in pages] == [(extraction.SCAN, LINE)]
+    assert extraction.sends_page_text(pages) is False
+
+
+async def _answer_file(file: dict) -> extraction.AnswerFile:
+    _, [answer] = await extraction.prepare("w", [], [file])
+    return answer
+
+
+async def test_a_born_digital_or_office_answer_file_goes_as_text(monkeypatch):
+    _stored(monkeypatch, "pdf", LINE)
+    pdf = await _answer_file(_sent("answers.pdf", extraction.BORN_DIGITAL))
     assert (pdf.text, pdf.images) == (LINE.strip(), ())
-    [word] = await _answer_files(monkeypatch, "docx")
+    _stored(monkeypatch, "docx", LINE)
+    word = await _answer_file({"fileId": "a", "name": "answers", "pages": []})
     assert (word.text, word.images) == (LINE.strip(), ())
 
 
-async def test_a_scan_or_image_answer_file_goes_as_page_images(monkeypatch, tmp_path):
+async def test_a_scan_or_image_answer_file_goes_as_page_images(monkeypatch):
     """A scan needs no indexed text, and a blank page is left out."""
-    doc = pymupdf.open()
-    page = doc.new_page()
-    picture = Image.new("L", (40, 40), 200)
-    buffer = io.BytesIO()
-    picture.save(buffer, "PNG")
-    page.insert_image(page.rect, stream=buffer.getvalue())
-    doc.new_page()
-    path = tmp_path / "scan.pdf"
-    with doc:
-        doc.save(path)
-    [scan] = await _answer_files(monkeypatch, "pdf", path, text="")
-    assert (scan.text, [number for number, _ in scan.images]) == ("", [1])
-    [photo] = await _answer_files(monkeypatch, "image", text="")
+    _stored(monkeypatch, "pdf", "")
+    layers = (extraction.SCAN, extraction.BLANK, extraction.SCAN)
+    scan = await _answer_file(_sent("answers.pdf", *layers))
+    assert (scan.text, [number for number, _ in scan.images]) == ("", [1, 3])
+    _stored(monkeypatch, "image", "")
+    photo = await _answer_file({"fileId": "a", "name": "answers", "pages": [1]})
     assert [number for number, _ in photo.images] == [1]
-
-
-async def test_only_an_answer_file_s_picked_pages_go(monkeypatch, tmp_path):
-    doc = pymupdf.open()
-    for _ in range(3):
-        page = doc.new_page()
-        buffer = io.BytesIO()
-        Image.new("L", (40, 40), 200).save(buffer, "PNG")
-        page.insert_image(page.rect, stream=buffer.getvalue())
-    path = tmp_path / "scan.pdf"
-    with doc:
-        doc.save(path)
-    [scan] = await _answer_files(monkeypatch, "pdf", path, text="", picked=(1, 3))
-    assert [number for number, _ in scan.images] == [1, 3]
-    with pytest.raises(extraction.ExtractionRefused) as refused:
-        await _answer_files(monkeypatch, "pdf", path, text="", picked=(4,))
-    assert refused.value.code == "page_out_of_range"
 
 
 async def test_a_word_answer_file_goes_as_the_pages_the_browser_drew():
@@ -1729,8 +1671,9 @@ async def test_a_word_answer_file_goes_as_the_pages_the_browser_drew():
 
 
 async def test_an_answer_file_with_no_usable_text_is_refused(monkeypatch):
+    _stored(monkeypatch, "docx", "")
     with pytest.raises(extraction.ExtractionRefused) as refused:
-        await _answer_files(monkeypatch, "docx", text="", picked=())
+        await _answer_file({"fileId": "a", "name": "answers", "pages": []})
     assert refused.value.code == "no_indexed_text"
 
 
@@ -2403,13 +2346,13 @@ def test_extract_route_refuses_first_then_streams(monkeypatch):
 
     async def refuse(workspace_id, paper, answers):
         raise extraction.ExtractionRefused(
-            "page_out_of_range", "paper.pdf has 16 pages; page 17 is past its end."
+            "no_indexed_text", "notes.md has no indexed text to read from."
         )
 
     monkeypatch.setattr(extraction, "prepare", refuse)
     refused = http.post("/extract", json=body, headers=headers)
     assert refused.status_code == 400
-    assert refused.json()["code"] == "page_out_of_range"
+    assert refused.json()["code"] == "no_indexed_text"
     assert limits.TURN_SLOTS.used == 0
 
     async def prepare(workspace_id, paper, answers):
@@ -2432,6 +2375,72 @@ def test_extract_route_refuses_first_then_streams(monkeypatch):
     ]
     assert [e["type"] for e in events] == ["questions", "done"]
     assert limits.TURN_SLOTS.used == 0
+
+
+async def test_a_run_lets_its_request_go(monkeypatch):
+    """A run can wait ten minutes for its starter: it keeps its pages decoded, and none
+    of the JSON they came in."""
+    import tracemalloc
+
+    from pipeline.retrieve import service
+
+    secret = "s" * 32
+    monkeypatch.setattr(service.cfg, "pipeline_secret", secret)
+    size = 8 << 20
+    held = []
+
+    async def prepare(workspace_id, paper, answers):
+        assert len(paper[0]["images"][0]) == size
+        return [], []
+
+    async def run(pages, answers, **_kwargs):
+        held.append(tracemalloc.get_traced_memory()[0])
+        yield {"type": "done"}
+
+    monkeypatch.setattr(extraction, "prepare", prepare)
+    monkeypatch.setattr(extraction, "run", run)
+    monkeypatch.setattr(service.models, "resolve_query_model", lambda *a, **k: MODEL)
+    monkeypatch.setattr(service, "_bind_accounting", lambda session_id: None)
+    file = {"fileId": "f_1", "name": "paper.pdf", "pages": [1], "layers": ["scan"]}
+
+    async def receive():
+        body = {
+            "thinking": "low",
+            "providerSlug": "deepseek",
+            "modelSlug": "deepseek-flash",
+            "configVersion": 1,
+            "workspaceId": "ws_1",
+            "paper": [{**file, "images": ["A" * size]}],
+            "answerFiles": [],
+            "runId": "run",
+            "spendSessionId": "ps_1",
+        }
+        return {"type": "http.request", "body": json.dumps(body).encode()}
+
+    async def send(_message):
+        pass
+
+    tracemalloc.start()
+    try:
+        await service.app(
+            {
+                "type": "http",
+                "method": "POST",
+                "path": "/extract",
+                "query_string": b"",
+                "headers": [
+                    (b"content-type", b"application/json"),
+                    (b"x-pipeline-secret", secret.encode()),
+                ],
+                "asgi": {"spec_version": "2.4", "version": "3.0"},
+            },
+            receive,
+            send,
+        )
+    finally:
+        tracemalloc.stop()
+    # What the first request loads takes some of it.
+    assert held and held[0] < size // 2
 
 
 def test_a_large_request_gets_time_to_upload_before_its_first_event():

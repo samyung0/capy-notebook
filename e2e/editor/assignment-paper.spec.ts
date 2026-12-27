@@ -3,6 +3,8 @@ import { openAssignmentAsMember, pressStart } from '../helpers/assignments';
 import { m } from '../i18n';
 
 const PAGE = 'e2e/fixtures/files/images/flat.png';
+// Redrawn here as pictures of its pages before it uploads (Epo 2026-12-23).
+const PDF = 'e2e/fixtures/files/basic/three-pages.pdf';
 
 // Epo 2026-11-08 (S4, S5; S2 and the list 2026-11-19): an assignment that takes
 // uploads asks how when Start is pressed; Upload shows every question read only
@@ -25,7 +27,7 @@ test('a member hands in a paper: two files, one removed, submitted', async ({
   await expect(
     page.getByRole('button', { name: m.assignment_paper_add() })
   ).toBeEnabled({ timeout: 30_000 });
-  await page.locator('input[type=file]').first().setInputFiles([PAGE, PAGE]);
+  await page.locator('input[type=file]').first().setInputFiles([PAGE, PDF]);
   // The desktop panel: the phone's copy is hidden.
   const files = page
     .getByRole('region', { name: m.assignment_your_answers() })

@@ -278,19 +278,13 @@ class Config:
     # searchable. Production requires tags.
     library_require_tags: bool = _env("CAPY_LIBRARY_REQUIRE_TAGS", "1") == "1"
     # The library's source PDFs live in their own private bucket with their own
-    # restricted key, not a prefix of the app bucket. Unset leaves
-    # capture_library_page unoffered.
+    # restricted key, not a prefix of the app bucket. The service reads the
+    # stored figure crops there.
     knowledge_base_b2_endpoint: str = _env("KNOWLEDGE_BASE_B2_ENDPOINT", "")
     knowledge_base_b2_region: str = _env("KNOWLEDGE_BASE_B2_REGION", "")
     knowledge_base_b2_bucket: str = _env("KNOWLEDGE_BASE_B2_BUCKET", "")
     knowledge_base_b2_key_id: str = _env("KNOWLEDGE_BASE_B2_KEY_ID", "")
     knowledge_base_b2_app_key: str = _env("KNOWLEDGE_BASE_B2_APP_KEY", "")
-    # capture_page renders from a retrieval-host copy of the source PDF, kept
-    # by source SHA and evicted by size.
-    capture_cache_dir: str = _env("CAPY_CAPTURE_CACHE_DIR", "/tmp/capy-capture-cache")
-    capture_cache_max_bytes: int = int(
-        _env("CAPY_CAPTURE_CACHE_MAX_BYTES", str(2 << 30))
-    )
     # Longest edge of a rendered page or box. GLM prices images on a 28-pixel
     # patch grid, so this and the model's bbox decide the image-token cost.
     capture_max_edge: int = int(_env("CAPY_CAPTURE_MAX_EDGE", "1568"))
@@ -399,8 +393,8 @@ if os.getenv("CAPY_LIBRARY_REQUIRE_TAGS", "") not in ("", "0", "1"):
 if not 0 < cfg.confidence_note_below <= 1:
     raise ValueError("CAPY_CONFIDENCE_NOTE_BELOW must be in (0, 1]")
 
-if cfg.capture_cache_max_bytes <= 0 or cfg.capture_max_edge <= 0:
-    raise ValueError("capture cache size and edge must be positive")
+if cfg.capture_max_edge <= 0:
+    raise ValueError("CAPY_CAPTURE_MAX_EDGE must be positive")
 
 # The import worker stops an Office file's pictures this long before the
 # import job's timeout (Q363): one picture's 20 s wall deadline (decode.py)

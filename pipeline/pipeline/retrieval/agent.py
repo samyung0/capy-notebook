@@ -27,7 +27,6 @@ from ..prompts import chat as chat_prompts
 from . import (
     accounting,
     capture,
-    citation_regions,
     compact,
     deck,
     events,
@@ -128,7 +127,7 @@ def _target_id(name: str, args: dict[str, Any]) -> str:
 
 
 def _excerpt_id(name: str, args: dict[str, Any]) -> str:
-    if name in ("read_library", "capture_library_page"):
+    if name == "read_library":
         return str(args.get("excerpt_id") or "")
     return ""
 
@@ -181,7 +180,7 @@ def _describe(name: str, args: dict[str, Any], ctx: ToolContext | None = None) -
         detail = named(_excerpt_id(name, args))
     elif name == "read_skill":
         detail = str(args.get("name") or "")
-    elif name in ("capture_page", "capture_library_page"):
+    elif name == "capture_page":
         page = args.get("page")
         detail = f"page {page}" if page is not None else ""
     elif name == "list_sources":
@@ -1183,12 +1182,7 @@ async def _run_turn(
             answer, cited_order = renderer.text, renderer.reading_order()
             yield events.block_end(block_id, "answer")
             cited = [n for n in cited_order if 1 <= n <= len(ctx.citations)]
-            final_citations = await citation_regions.refine(
-                ctx.workspace_id, [ctx.citations[n - 1] for n in cited]
-            )
-            # Refinement rebuilds the dicts, so the passage number goes back on.
-            for citation, n in zip(final_citations, cited, strict=True):
-                citation["n"] = n
+            final_citations = _ordered_citations(ctx, cited)
             # The final list is sent whenever it differs from the live one, and
             # at least once, so the relay always persists the answer's own list.
             if final_citations != sent_citations or not sent_citations:
@@ -1513,7 +1507,7 @@ def _activity(
         block["error"] = error
     if result.effects:
         block["effects"] = list(result.effects)
-    if ctx is not None and name in ("capture_page", "capture_library_page"):
+    if ctx is not None and name == "capture_page":
         # "Looked at page 4": the frontend row; the image itself is not kept.
         for record in ctx.captures:
             if record["callId"] == call.id:

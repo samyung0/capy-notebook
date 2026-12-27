@@ -1,23 +1,17 @@
-"""Refine final citation regions using a unique text-layer match.
-
-Chunk packing can split one parser block while retaining its enclosing box.
-Resolve the complete cited chunk inside those regions; an absent or ambiguous
-match retains the parser geometry. This does not change indexed evidence.
+"""Citation boxes narrowed to a unique text-layer match, as the server did it
+until the PDF viewer took over (src/features/files/citedText.ts). Kept for the
+parser experiments.
 """
 
 from __future__ import annotations
 
-import asyncio
-import logging
 import unicodedata
 from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
-from . import capture
-from .search import Passage
+from pipeline.retrieval.search import Passage
 
-log = logging.getLogger("capy.retrieval.citation_regions")
 SPACE = "page-1000-topleft"
 
 
@@ -107,39 +101,3 @@ def resolve(pdf: Path, passages: list[Passage]) -> list[list[dict[str, Any]]]:
                     ]
             resolved.append(regions)
     return resolved
-
-
-async def refine(workspace_id: str, passages: list[Passage]) -> list[dict[str, Any]]:
-    """Read each cited PDF once; inaccessible/non-native sources keep their boxes.
-    An account chat's passage names its own workspace (None outside workspaces)."""
-    citations = [p.as_citation() for p in passages]
-    files: dict[str, list[int]] = defaultdict(list)
-    for index, passage in enumerate(passages):
-        # Page boxes only: an audio transcript's regions are times.
-        if (
-            passage.regions
-            and passage.regions[0].get("space") == SPACE
-            and Path(passage.file_name).suffix.lower()
-            not in {".docx", ".xlsx", ".pptx"}
-        ):
-            files[passage.file_id].append(index)
-    for file_id, indices in files.items():
-        try:
-            own = passages[indices[0]].workspace_id
-            path = await capture.pdf_path(
-                workspace_id if own is None else own or None, file_id
-            )
-            boxes = await asyncio.to_thread(
-                resolve, path, [passages[i] for i in indices]
-            )
-        except Exception:
-            # Citation refinement must not discard an otherwise valid answer.
-            log.warning(
-                "citation text-layer refinement unavailable for %s",
-                file_id,
-                exc_info=True,
-            )
-            continue
-        for index, regions in zip(indices, boxes, strict=True):
-            citations[index]["regions"] = regions[:12]
-    return citations

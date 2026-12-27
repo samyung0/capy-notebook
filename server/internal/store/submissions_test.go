@@ -467,3 +467,31 @@ func TestLeaverMarkedPaperAndHandInGo(t *testing.T) {
 		t.Fatalf("left %v, want only the waiting paper's %s", left, waitingFile.ID)
 	}
 }
+
+// TestPaperPastItsTimeTakesItsLastFiles (Epo 2026-12-27): the page waits up to
+// 10 s past zero for files picked before it. They join the paper, and its submit
+// counts from the end of its time: a due date passed meanwhile makes nothing late.
+func TestPaperPastItsTimeTakesItsLastFiles(t *testing.T) {
+	f := newAssignmentFixture(t, "paper-last-files")
+	ctx := context.Background()
+	// Its time ran out 5 s ago, as an upload reads the real clock.
+	waited := time.Now().UTC().Truncate(time.Microsecond)
+	limit := 30
+	end := waited.Add(-5 * time.Second)
+	now := end.Add(-30 * time.Minute)
+	due := end.Add(2 * time.Second)
+	run := startPaper(t, f, now, func(form *AssignmentForm) {
+		form.DueAt, form.TimeLimitMin, form.LatePenaltyPct = &due, &limit, 20
+	})
+	if err := f.s.AssertPaperUpload(ctx, run.attemptID, f.viewer, 2048, end.Add(10*time.Second)); err != nil {
+		t.Fatalf("a file 10 s past its time: %v", err)
+	}
+	if err := f.s.AssertPaperUpload(ctx, run.attemptID, f.viewer, 2048, end.Add(assignmentGrace+time.Second)); !errors.Is(err, ErrPaperClosed) {
+		t.Fatalf("a file past the grace = %v, want ErrPaperClosed", err)
+	}
+	addPaperFile(t, f, run.attemptID, "paper.pdf", "pdf", waited)
+	got, err := f.s.SubmitAssignmentAttempt(ctx, f.viewer, run.attemptID, nil, waited)
+	if err != nil || got.Late || got.SubmittedAt == nil || !got.SubmittedAt.Equal(end) || len(got.PaperFiles) != 1 {
+		t.Fatalf("submitted = %+v, err %v; want one file, not late, at %v", got, err, end)
+	}
+}
