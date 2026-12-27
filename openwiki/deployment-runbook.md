@@ -4188,7 +4188,7 @@ nothing; share and comment mentions are in-app only.
 
 | Template | Sent when | Opt-out |
 | --- | --- | --- |
-| `welcome` | the starter workspace is provisioned, once per account; skipped for Clerk test addresses (`+clerk_test@`, the UAT journey actors and seeds) | none |
+| `welcome` | the starter workspace is provisioned, once per account; skipped for Clerk test addresses (`+clerk_test@`, the UAT journey actors) | none |
 | `workspace-invite` | an owner invites someone (an acceptance tells the owner in-app only) | workspace invitations |
 | `subscription-started` | a Pro subscription first entitles, once per subscription | billing |
 | `subscription-cancelled` | cancel-at-period-end turns on, once per period end | billing |
@@ -4582,7 +4582,8 @@ creating accounts. The ignored environment file must select the UAT URLs and
 contain the UAT Clerk backend key. The script also verifies the key's primary
 Clerk domain before changing accounts.
 
-The approved emails are `capy-uat-{owner,editor,viewer,other}+clerk_test@stablestudio.org`.
+The approved emails are `capy-uat-{owner,editor,viewer,other}@stablestudio.org`.
+`+clerk_test` addresses are for the journeys' disposable accounts only.
 Missing users are created through Clerk's backend API with verified email
 addresses and no password or invitation. Existing users must remain active with
 the matching verified primary email. UAT browser tests use short-lived sign-in
@@ -4597,10 +4598,10 @@ restores deleted data or overwrites existing note content. Storage is accounted
 through the normal database triggers.
 
 Every run, including `--accounts-only`, also keeps two plan test accounts for
-manual testing outside the fixture: `capy-uat-free+clerk_test@stablestudio.org`
-and `capy-uat-pro+clerk_test@stablestudio.org`. Clerk's `user.created` webhook
+manual testing outside the fixture: `capy-uat-free@stablestudio.org`
+and `capy-uat-pro@stablestudio.org`. Clerk's `user.created` webhook
 gives each its application user and default workspace. The pro account is kept
-on one live Stripe sandbox Pro subscription (customer with `metadata.user_id`,
+on one live Stripe sandbox Pro subscription (customer found by `metadata.user_id`,
 Stripe's 4242 test card, `STRIPE_PRICE_PRO`) that renews monthly on that card;
 the app's subscription webhook makes the account Pro. A rerun reuses a live
 subscription and subscribes again only after it lapsed. The run that first
@@ -4610,8 +4611,9 @@ The environment file needs a `sk_test_` `STRIPE_SECRET_KEY` for
 `UAT_STRIPE_ACCOUNT_ID`. The free account never subscribes.
 
 Sign in to any seeded account at `https://uat.capynotebook.com` with its
-email and Clerk's fixed test code `424242` (no mail is sent). Automated journeys
-do not use these long-lived accounts; they create their own per run.
+email and the code Clerk mails to it. The `stablestudio.org` catch-all mailbox
+receives that code and the accounts' app mail. Automated journeys do not use
+these long-lived accounts; they create their own per run.
 
 To prepare or verify only the Clerk accounts while the backend is unavailable:
 

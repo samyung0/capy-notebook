@@ -23,7 +23,7 @@ BEGIN
       IS DISTINCT FROM ARRAY['editor','other','owner','viewer']::text[]
     OR EXISTS (SELECT 1 FROM uat_seed_actors WHERE id IS NULL OR id !~ '^user_[A-Za-z0-9]+$'
       OR name IS NULL OR btrim(name) = ''
-      OR email IS DISTINCT FROM 'capy-uat-' || role || '+clerk_test@stablestudio.org') THEN
+      OR email IS DISTINCT FROM 'capy-uat-' || role || '@stablestudio.org') THEN
     RAISE EXCEPTION 'UAT seed requires the four approved roles, distinct Clerk IDs and exact approved emails';
   END IF;
   SELECT id INTO STRICT owner_id FROM uat_seed_actors WHERE role = 'owner';

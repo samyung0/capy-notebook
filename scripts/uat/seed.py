@@ -114,14 +114,15 @@ def ensure_pro(stripe, actor, account_id, price):
     the app's subscription webhook turns the account into Pro."""
     if stripe.request("GET", "/v1/account").get("id") != account_id:
         raise SeedError("Stripe key does not belong to the UAT sandbox account")
-    query = urllib.parse.urlencode({"email": actor["email"], "limit": 2})
-    customers = stripe.request("GET", "/v1/customers?" + query).get("data")
+    # By user rather than email, so a changed address keeps its customer.
+    query = urllib.parse.urlencode(
+        {"query": f"metadata['user_id']:'{actor['id']}'", "limit": 2}
+    )
+    customers = stripe.request("GET", "/v1/customers/search?" + query).get("data")
     if not isinstance(customers, list) or len(customers) > 1:
         raise SeedError("Stripe lookup did not resolve a unique pro customer")
     if customers:
         customer = customers[0]
-        if (customer.get("metadata") or {}).get("user_id") != actor["id"]:
-            raise SeedError("Pro Stripe customer belongs to a different user")
     else:
         customer = stripe.request(
             "POST",
@@ -217,7 +218,8 @@ def verify_user(user, email):
 
 
 def ensure_actor(clerk, role):
-    email = f"capy-uat-{role}+clerk_test@stablestudio.org"
+    # +clerk_test addresses are for the journeys' disposable accounts only.
+    email = f"capy-uat-{role}@stablestudio.org"
     name = "Capy UAT " + role.title()
     query = urllib.parse.urlencode({"email_address": email, "limit": 2})
     users = clerk.request("GET", "/users?" + query)

@@ -25,7 +25,7 @@ class SeedTest(unittest.TestCase):
             "email_addresses": [
                 {
                     "id": "email_1",
-                    "email_address": "capy-uat-owner+clerk_test@stablestudio.org",
+                    "email_address": "capy-uat-owner@stablestudio.org",
                     "verification": {"status": "verified"},
                 }
             ],
@@ -94,7 +94,7 @@ class SeedTest(unittest.TestCase):
                 "POST",
                 "/users",
                 {
-                    "email_address": ["capy-uat-owner+clerk_test@stablestudio.org"],
+                    "email_address": ["capy-uat-owner@stablestudio.org"],
                     "first_name": "Capy UAT Owner",
                     "skip_password_requirement": True,
                 },
@@ -119,7 +119,7 @@ class SeedTest(unittest.TestCase):
         return {
             "role": "pro",
             "id": "user_pro1",
-            "email": "capy-uat-pro+clerk_test@stablestudio.org",
+            "email": "capy-uat-pro@stablestudio.org",
             "name": "Capy UAT Pro",
         }
 
@@ -142,6 +142,10 @@ class SeedTest(unittest.TestCase):
             seed.ensure_pro(client, self.pro(), "acct_uat", "price_pro"), "sub_1"
         )
         self.assertEqual(client.request.call_count, 3)
+        self.assertEqual(
+            client.request.call_args_list[1].args[1],
+            "/v1/customers/search?query=metadata%5B%27user_id%27%5D%3A%27user_pro1%27&limit=2",
+        )
 
     def test_pro_subscribes_a_new_customer_on_the_test_card(self):
         client = Mock()
