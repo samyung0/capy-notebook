@@ -18,6 +18,7 @@ import { Button } from '@/components/ui/Button';
 import { SkeletonList } from '@/components/ui/feedback';
 import { Tabs } from '@/components/ui/Tabs';
 import { userToast } from '@/components/ui/userToast';
+import { ItemFilms } from '@/features/films/ItemFilms';
 import { formatPoints } from '@/features/quizzes/grade';
 import { ASSIGNMENTS_FIRST_SORT } from '@/features/workspace/workspacePreload';
 import { m } from '@/i18n';
@@ -177,7 +178,9 @@ export function AssignmentDetail({
       </PracticeFrame>
     );
   return data.manage && !search.own ? (
-    <AssignmentReport assignment={data} search={search} />
+    <ItemFilms assignmentId={data.id}>
+      <AssignmentReport assignment={data} search={search} />
+    </ItemFilms>
   ) : (
     <MemberAssignment assignment={data} />
   );

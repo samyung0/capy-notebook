@@ -2530,6 +2530,17 @@ export function assignmentTitle(id: string): string | null {
   return rows.get(id)?.title ?? null;
 }
 
+/** The titles of the graded quizzes that show one of these files. */
+export function gradedQuizzesShowing(fileIds: string[]) {
+  seed();
+  return [...rows.values()]
+    .filter(({ questions }) => {
+      const shown = JSON.stringify(questions ?? []);
+      return fileIds.some((id) => shown.includes(`"${id}"`));
+    })
+    .map((row) => row.title);
+}
+
 /** An assignment's kind beside its title in Agent activity; null once gone. */
 export function assignmentKind(id: string) {
   seed();
@@ -2893,7 +2904,10 @@ export const assignmentHandlers = (viewer: Viewer) => {
       const id = addMockGradedQuiz(source.workspaceId, gradedQuiz, copy.id);
       const row = rowOf(id);
       if (!row) return gone();
-      return HttpResponse.json(toAssignment(row, viewer), { status: 201 });
+      return HttpResponse.json(
+        { ...toAssignment(row, viewer), droppedAssets: [] },
+        { status: 201 }
+      );
     }),
     http.post(
       '/api/workspaces/:id/assignments',

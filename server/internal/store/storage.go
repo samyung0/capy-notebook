@@ -77,7 +77,7 @@ type FileTooLargeError struct {
 	LimitBytes int64
 	Text       bool
 	// Name is the file's, when the request named another item (a question's
-	// film).
+	// film, picture or clip).
 	Name string
 }
 
@@ -450,6 +450,21 @@ func (s *Store) gateStorageTx(ctx context.Context, tx pgx.Tx, userID string, req
 		}
 	}
 	return nil
+}
+
+// gateStorageGrowthTx is gateStorageTx for a transaction that already wrote
+// and freed userID's bytes since before was read: what it added on balance
+// must fit, and one that added nothing passes at any usage.
+func (s *Store) gateStorageGrowthTx(ctx context.Context, tx pgx.Tx, userID string, before StorageUsage) error {
+	_, now, err := s.lockedStorageUsageTx(ctx, tx, userID)
+	if err != nil || now.UsedBytes <= before.UsedBytes {
+		return err
+	}
+	err = s.gateStorageTx(ctx, tx, userID, 0)
+	if over := (*QuotaExceededError)(nil); errors.As(err, &over) {
+		over.UsedBytes, over.RequestedBytes = before.UsedBytes, now.UsedBytes-before.UsedBytes
+	}
+	return err
 }
 
 // admitAccountTx admits an assignment answer's bytes (a drawing, a paper's

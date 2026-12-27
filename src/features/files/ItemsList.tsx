@@ -1,6 +1,8 @@
+import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { useCallback, useMemo, useState } from 'react';
 import {
+  filmsShownInQuery,
   useDeleteEditorAsset,
   useDeleteOwnedFile,
   useDeleteOwnedMaterial,
@@ -35,6 +37,7 @@ import { QueryPausedState } from '@/components/app/QueryPausedState';
 import type { ColumnSort } from '@/components/app/SortHeader';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/Dialog';
+import { FormAlert } from '@/components/ui/FormAlert';
 import { SkeletonCardGrid } from '@/components/ui/feedback';
 import { EmbedItem } from '@/features/files/EmbedItem';
 import { canDeleteFile, FileItem } from '@/features/files/FileItem';
@@ -50,6 +53,7 @@ import {
   collectSelectionPages,
   useFileSelection,
 } from '@/features/files/useFileSelection';
+import { filmWarning } from '@/features/films/filmWarning';
 import {
   MaterialCard,
   materialKindLabel,
@@ -61,6 +65,7 @@ import {
 import { AddSourceDialog } from '@/features/workspace/AddSourceDialog';
 import { resumedConnect } from '@/features/workspace/connectResume';
 import { m } from '@/i18n';
+import { errorCopy } from '@/lib/errors';
 import { findWorkspaceIcon } from '@/lib/icon-catalog';
 import {
   csv,
@@ -226,6 +231,24 @@ export function ItemsList({
     }
   };
   const [deleteTargets, setDeleteTargets] = useState<Item[] | null>(null);
+  // Films among them: where they are shown is said first (Epo 2026-12-24,
+  // "warn for any item").
+  const films = (deleteTargets ?? []).flatMap((item) =>
+    item.type === 'file' && item.file.kind === 'film' ? [item.file.id] : []
+  );
+  const { data: shownIn, error: shownInError } = useQuery({
+    ...filmsShownInQuery({ fileIds: films }),
+    enabled: films.length > 0,
+  });
+  const deleting = deleteCopy(deleteTargets ?? []);
+  const warning = filmWarning(
+    shownIn,
+    deleteTargets?.length === 1
+      ? 'film'
+      : films.length === 1
+        ? 'oneSelected'
+        : 'selected'
+  );
   // Stable, so a pick re-renders only the cards whose selection changed.
   const deleteFileRows = useCallback(
     (files: SourceFile[]) =>
@@ -460,14 +483,25 @@ export function ItemsList({
         )}
       </PageBody>
       <ConfirmDialog
-        {...deleteCopy(deleteTargets ?? [])}
+        body={warning ?? deleting.body}
         confirmLabel={m.action_delete()}
+        disabled={films.length > 0 && shownIn === undefined}
         onClose={() => setDeleteTargets(null)}
         onConfirm={() => {
           if (deleteTargets) void selection.run(deleteTargets, deleteItem);
         }}
         open={!!deleteTargets}
-      />
+        title={deleting.title}
+      >
+        {warning && (
+          <p className="mt-3 text-[0.9375rem] sm:text-base">{deleting.body}</p>
+        )}
+        <FormAlert
+          message={
+            shownInError ? errorCopy(shownInError, m.source_try_again()) : null
+          }
+        />
+      </ConfirmDialog>
       {blocks.dialogs}
       {adding && (
         <AddSourceDialog

@@ -354,6 +354,7 @@ export type {
   AnonymousFlashcards,
   CheckBankQuestionReq,
   CheckReviewItemReq,
+  FilmsShownInOutputBody as FilmsShownIn,
   GradeAnonymousQuizReq,
 } from './gen/model';
 /** A card or question in a review session; questions are answer-free and
@@ -890,6 +891,10 @@ export type ItemBankQuestion = Omit<
   import('./gen/model').ItemBankQuestion,
   'question'
 > & { question: Question };
+/** A copy just made and what it left out (Epo 2026-12-23), for a toast. */
+export type Copied<T> = T & {
+  droppedAssets: import('./gen/model').DroppedAsset[];
+};
 
 /* Explore (Epo 2026-12-03, the Gallery mock): one list of what accounts share
    with every signed-in account. A bank's newest question comes answer-free in

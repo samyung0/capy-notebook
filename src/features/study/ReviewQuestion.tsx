@@ -9,6 +9,7 @@ import type {
 } from '@/api/types';
 import { Button } from '@/components/ui/Button';
 import { userToast } from '@/components/ui/userToast';
+import { ItemFilms } from '@/features/films/ItemFilms';
 import type { Question } from '@/features/questions/types';
 import { withCodingOutputs } from '@/features/quizzes/coding/submit';
 import { answersForCheck } from '@/features/quizzes/drawing/drawingValue';
@@ -22,13 +23,18 @@ import { m } from '@/i18n';
 /** A checked question: its result with the key, read only. */
 export function CheckedQuestion({
   answers,
+  materialId,
   question,
 }: {
   answers: Answers;
+  /** Its quiz, which its films play through. */
+  materialId: string;
   question?: Question;
 }) {
   return question ? (
-    <QuestionRunner answers={answers} disabled question={question} review />
+    <ItemFilms materialId={materialId}>
+      <QuestionRunner answers={answers} disabled question={question} review />
+    </ItemFilms>
   ) : null;
 }
 
@@ -90,14 +96,16 @@ export function QuestionItem({
 
   return (
     <>
-      <QuestionRunner
-        answers={answers}
-        disabled={grading}
-        onChange={(partId, value) =>
-          setAnswers((a) => ({ ...a, [partId]: value }))
-        }
-        question={item.question!}
-      />
+      <ItemFilms materialId={item.materialId}>
+        <QuestionRunner
+          answers={answers}
+          disabled={grading}
+          onChange={(partId, value) =>
+            setAnswers((a) => ({ ...a, [partId]: value }))
+          }
+          question={item.question!}
+        />
+      </ItemFilms>
       <div className="flex items-center justify-between gap-3">
         {link ??
           (source ? (

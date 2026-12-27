@@ -260,7 +260,7 @@ func TestAGradedQuizMadeWithManyLostPicturesIsPublishing(t *testing.T) {
 	f.s.ConfigureCanvasPictures(d)
 	drawn := bankQuestion(t, "q1", "Draw it", map[string]any{"type": "canvas", "board": board, "image": image,
 		"pictures": map[string]any{"photo": photo}})
-	got, err := f.s.CopyQuizToGradedQuiz(ctx, QuizCopy{ActorID: f.user, WorkspaceID: f.ws.ID, WorkspaceName: f.ws.Name,
+	got, _, err := f.s.CopyQuizToGradedQuiz(ctx, QuizCopy{ActorID: f.user, WorkspaceID: f.ws.ID, WorkspaceName: f.ws.Name,
 		SourceID: f.quiz.ID, Questions: []map[string]any{drawn}, Title: "Copied", Form: *gradedForm(now.Add(time.Hour))}, now)
 	if err != nil || !got.Draft || got.Manage.Publishing == nil || got.Manage.Publishing.Total != CanvasQueueAt {
 		t.Fatalf("copied: %v, draft %v, publishing %+v", err, got.Draft, got.Manage)
@@ -399,7 +399,7 @@ func TestRefusedQueuedCopiesRollBackAtOpenAssignmentCap(t *testing.T) {
 	}
 	f.s.ConfigureCanvasPictures(d)
 	before := storageUsed(t, f, f.user)
-	_, err = f.s.CopyQuizToGradedQuiz(ctx, QuizCopy{ActorID: f.user, WorkspaceID: f.ws.ID, WorkspaceName: f.ws.Name,
+	_, _, err = f.s.CopyQuizToGradedQuiz(ctx, QuizCopy{ActorID: f.user, WorkspaceID: f.ws.ID, WorkspaceName: f.ws.Name,
 		SourceID: f.quiz.ID, Questions: []map[string]any{drawn}, Title: "Copy", Form: *gradedForm(now.Add(time.Hour))}, now)
 	if !errors.Is(err, ErrTooManyOpenAssignments) {
 		t.Fatalf("from quiz: %v", err)

@@ -2,15 +2,12 @@ package store
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"slices"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/samyung0/capy-notebook/server/internal/materialdoc"
-	"github.com/samyung0/capy-notebook/server/internal/sourceupload"
 )
 
 // Films in question banks (Epo 2026-12-22, "Copy owned by the question"): each
@@ -79,8 +76,9 @@ func (s *Store) EditsBankFilm(ctx context.Context, userID, fileID string) (bool,
 // a bank copy) is copied once onto a new row, charged to the caller after the
 // storage gate; a film gone or not theirs to read is dropped and answered. A
 // film past the caller's per-file cap refuses a save and a move with the
-// upload's error, and a bank copy leaves it out, naming the cap (Epo
-// 2026-12-23, "Leave out, tell them"). A copied question left with an empty
+// upload's error, and a bank copy or Add to bank (from.leaveOut) leaves it out,
+// naming it and the cap (Epo 2026-12-23, "Leave out, tell them"); an added
+// question it would empty is refused with the save's error. A copied question left with an empty
 // part, by this or already by its pictures (whole false), is
 // EmptiedQuestionsError, naming the pictures it lost and every film gone or
 // over the cap (Epo 2026-12-23, "Give both reasons"). Rows the question no
@@ -88,7 +86,7 @@ func (s *Store) EditsBankFilm(ctx context.Context, userID, fileID string) (bool,
 func (s *Store) adoptBankFilmsTx(ctx context.Context, tx pgx.Tx, actorID, questionID string, question map[string]any, from bankAssetSource, pictures []DroppedAsset, whole bool) (dropped []DroppedAsset, thumbnails []ThumbnailCopy, err error) {
 	ids := questionFilmIDs(question)
 	links := map[string]string{}
-	over := map[string]int64{}
+	over := map[string]DroppedAsset{}
 	var copied []string
 	if len(ids) > 0 {
 		// Share-locked as adoptBankAssetsTx locks its pictures.
@@ -132,18 +130,19 @@ func (s *Store) adoptBankFilmsTx(ctx context.Context, tx pgx.Tx, actorID, questi
 			}
 			reads := f.bankQuestionID == from.from
 			if from.from == "" {
-				if reads, err = s.filmReadableTx(ctx, tx, actorID, f.linkedFilm, roles); err != nil {
+				if reads, err = s.filmReadable(ctx, tx, actorID, f.linkedFilm, roles); err != nil {
 					return nil, nil, err
 				}
 			}
 			if fileCap := from.limits.FileBytes(f.name); reads && held[f.blob] == "" && f.size > fileCap {
-				over[f.id] = fileCap
+				over[f.id] = DroppedAsset{LimitBytes: fileCap, Name: f.name}
 			}
+			_, large := over[f.id]
 			switch {
 			case !reads:
 			case held[f.blob] != "":
 				links[f.id] = held[f.blob]
-			case over[f.id] > 0 && from.from != "" && !from.strict:
+			case large && (from.leaveOut || from.from != "" && !from.strict):
 			default:
 				links[f.id] = uid("f")
 				held[f.blob] = links[f.id]
@@ -152,23 +151,29 @@ func (s *Store) adoptBankFilmsTx(ctx context.Context, tx pgx.Tx, actorID, questi
 		}
 		for _, id := range ids {
 			if links[id] == "" {
-				dropped = append(dropped, DroppedAsset{QuestionID: questionID, AssetID: id, LimitBytes: over[id]})
+				lost := over[id]
+				lost.QuestionID, lost.AssetID = questionID, id
+				dropped = append(dropped, lost)
 			}
 		}
 		whole = materialdoc.LinkQuestionFilms(question, func(id string) string { return links[id] }) && whole
 	}
 	if !whole {
 		if from.from == "" {
+			for _, large := range over {
+				return nil, nil, &FileTooLargeError{LimitBytes: large.LimitBytes, Name: large.Name}
+			}
 			return nil, nil, ErrBankQuestionAssets
 		}
 		lost := append(slices.Clone(pictures), dropped...)
 		for _, id := range ids {
 			// A move links it, for copyFilmsTx to refuse.
-			if links[id] != "" && over[id] > 0 {
-				lost = append(lost, DroppedAsset{AssetID: id, LimitBytes: over[id]})
+			if large, ok := over[id]; ok && links[id] != "" {
+				large.AssetID = id
+				lost = append(lost, large)
 			}
 		}
-		return nil, nil, &EmptiedQuestionsError{Dropped: questionLeftOut(question, from.from, lost)}
+		return nil, nil, &EmptiedQuestionsError{Dropped: questionLeftOut(from.from, from.number, lost)}
 	}
 	kept := make([]string, 0, len(links))
 	for _, id := range links {
@@ -177,7 +182,7 @@ func (s *Store) adoptBankFilmsTx(ctx context.Context, tx pgx.Tx, actorID, questi
 	if _, err := tx.Exec(ctx, `DELETE FROM files WHERE bank_question_id=$1 AND NOT (id=ANY($2::text[]))`, questionID, kept); err != nil {
 		return nil, nil, err
 	}
-	thumbnails, err = s.copyFilmsTx(ctx, tx, actorID, "", nil, false, copied, links)
+	thumbnails, err = s.copyFilmsTx(ctx, tx, filmCopies{actorID: actorID, sources: copied, links: links, ungated: from.strict})
 	if err != nil || len(copied) == 0 {
 		return dropped, thumbnails, err
 	}
@@ -189,226 +194,11 @@ func (s *Store) adoptBankFilmsTx(ctx context.Context, tx pgx.Tx, actorID, questi
 	return dropped, thumbnails, err
 }
 
-// linkedFilm is a film an item links, for who may read it.
-type linkedFilm struct {
-	id, bankQuestionID, workspaceID, payer string
-	hidden                                 bool
-}
-
-// filmReadableTx is FileReadRole's rule for a film inside a transaction: a bank
-// question's by its bank, one in no workspace by its payer, any other by the
-// workspace, hidden from members its editors' alone. roles keeps each
-// workspace's answer.
-func (s *Store) filmReadableTx(ctx context.Context, tx pgx.Tx, actorID string, f linkedFilm, roles map[string]WorkspaceRole) (bool, error) {
-	if f.bankQuestionID != "" {
-		_, err := s.bankFilmRole(ctx, tx, actorID, f.id)
-		if errors.Is(err, ErrNotFound) {
-			return false, nil
-		}
-		return err == nil, err
-	}
-	if f.workspaceID == "" {
-		return f.payer == actorID, nil
-	}
-	role, seen := roles[f.workspaceID]
-	if !seen {
-		var err error
-		if _, role, err = workspaceRoles(ctx, tx, actorID, f.workspaceID); err != nil && !errors.Is(err, ErrNotFound) {
-			return false, err
-		}
-		roles[f.workspaceID] = role
-	}
-	if role == "" || !f.hidden || RoleCanEdit(role) {
-		return role != "", nil
-	}
-	shown, err := hiddenQuizFilms(ctx, tx, actorID, f.workspaceID, []string{f.id})
-	return len(shown) > 0, err
-}
-
-// hiddenQuizFilms is which of ids, films of workspaceID hidden from its
-// members, userID plays through a quiz (Epo 2026-12-23: Files and the quiz are
-// two routes, each with its own gate): one a quiz they may open shows, or the
-// questions of an assignment they started, or their own submitted copy of
-// them, which a republish leaves as it was. It reads the workspace's quizzes
-// only when ids name a film. The caller checks they reach the workspace.
-func hiddenQuizFilms(ctx context.Context, q interface {
-	rowQueryer
-	rowsQueryer
-}, userID, workspaceID string, ids []string) ([]string, error) {
-	if len(ids) == 0 {
-		return nil, nil
-	}
-	// Each content is turned to text once, whatever the number of films.
-	rows, err := q.Query(ctx, `WITH film AS (SELECT id FROM files WHERE id=ANY($2) AND kind='film'),
-		content AS (
-			SELECT m.id, m.content AS doc FROM materials m
-				WHERE m.workspace_id=$1 AND m.kind='quiz' AND m.trashed_at IS NULL
-			UNION ALL
-			SELECT '', a.questions FROM assignments a
-				WHERE a.workspace_id=$1 AND EXISTS (SELECT 1 FROM attempts t WHERE t.assignment_id=a.id AND t.user_id=$3)
-			UNION ALL
-			SELECT '', t.questions FROM attempts t JOIN assignments a ON a.id=t.assignment_id
-				WHERE a.workspace_id=$1 AND t.user_id=$3 AND t.submitted_at IS NOT NULL)
-		SELECT c.id, body.text FROM content c CROSS JOIN LATERAL (SELECT c.doc::text AS text OFFSET 0) body
-			WHERE EXISTS (SELECT 1 FROM film) AND strpos(body.text, '"fileId"')>0
-				AND EXISTS (SELECT 1 FROM film WHERE strpos(body.text, film.id)>0)`,
-		workspaceID, ids, userID)
-	if err != nil {
-		return nil, err
-	}
-	type quiz struct{ id, content string }
-	quizzes, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (quiz, error) {
-		var out quiz
-		return out, row.Scan(&out.id, &out.content)
-	})
-	if err != nil {
-		return nil, err
-	}
-	var shown []string
-	for _, quiz := range quizzes {
-		var films []string
-		if quiz.id == "" {
-			for _, id := range ids {
-				if questionsShowFilm(json.RawMessage(quiz.content), id) {
-					films = append(films, id)
-				}
-			}
-		} else if films, err = materialdoc.FilmFileIDs(quiz.content); err != nil {
-			// Content today's rules refuse opens for no one.
-			continue
-		}
-		films = slices.DeleteFunc(films, func(id string) bool { return !slices.Contains(ids, id) || slices.Contains(shown, id) })
-		if len(films) == 0 {
-			continue
-		}
-		if quiz.id != "" {
-			if _, err := materialEffectiveAccess(ctx, q, userID, quiz.id); errors.Is(err, ErrNotFound) {
-				continue
-			} else if err != nil {
-				return nil, err
-			}
-		}
-		shown = append(shown, films...)
-	}
-	return shown, nil
-}
-
-// copyFilmsTx copies the films sources onto new rows links[source] in
-// workspaceID ("" for none), hidden from its members or not, charged to actorID
-// after the workspace's file count and the storage gate. The caller holds the
-// sources (FOR SHARE) and, for a workspace, its locks. A source gone since
-// refuses the copy.
-func (s *Store) copyFilmsTx(ctx context.Context, tx pgx.Tx, actorID, workspaceID string, topicID *string, hidden bool, sources []string, links map[string]string) ([]ThumbnailCopy, error) {
-	if len(sources) == 0 {
-		return nil, nil
-	}
-	films, err := snapshotCloneFilesTx(ctx, tx, `f.id=ANY($1) ORDER BY f.added_at, f.id`, sources)
-	if err != nil {
-		return nil, err
-	}
-	if len(films) != len(sources) {
-		return nil, ErrBankQuestionAssets
-	}
-	limits, err := s.planLimitsTx(ctx, tx, actorID)
-	if err != nil {
-		return nil, err
-	}
-	var bytes int64
-	for _, f := range films {
-		if fileCap := limits.FileBytes(f.name); f.sizeBytes > fileCap {
-			return nil, &FileTooLargeError{LimitBytes: fileCap, Text: sourceupload.IsTextFile(f.name), Name: f.name}
-		}
-		bytes += f.sizeBytes + f.sourceBytes + int64(f.thumbnailBytes)
-	}
-	if err := lockCloneBlobPathsTx(ctx, tx, cloneFileBlobPaths(films)); err != nil {
-		return nil, err
-	}
-	if workspaceID != "" {
-		if err := s.gateWorkspaceFileTotalTx(ctx, tx, workspaceID, len(films)); err != nil {
-			return nil, err
-		}
-	}
-	if err := s.gateStorageTx(ctx, tx, actorID, bytes); err != nil {
-		return nil, err
-	}
-	var thumbnails []ThumbnailCopy
-	for _, f := range films {
-		f.hidden = hidden
-		thumbnail, err := insertCloneFileTx(ctx, tx, f, links[f.id], workspaceID, actorID, topicID, f.name, time.Now().UnixMicro())
-		if err != nil {
-			return nil, err
-		}
-		if thumbnail != nil {
-			thumbnails = append(thumbnails, *thumbnail)
-		}
-	}
-	return thumbnails, nil
-}
-
-// planBankFilms decides what each film of the picked bank questions becomes in
-// a quiz of workspaceID, or of actorID's outside workspaces (Epo 2026-12-22,
-// "Use the one there"): the same stored film already there is linked, hidden
-// from members or not, since they play it through the quiz (hiddenQuizFilms);
-// any other gets one copy, whichever questions show it. owners is each film's
-// bank question, links what it becomes and copies the ones to make; over is
-// each film left out for actorID's per-file cap, with that cap (Epo
-// 2026-12-23). copyQuizFilmsTx makes them.
-func (s *Store) planBankFilms(ctx context.Context, actorID, workspaceID string, ids []string) (owners, links map[string]string, copies []string, over map[string]int64, err error) {
-	owners, links, over = map[string]string{}, map[string]string{}, map[string]int64{}
-	if len(ids) == 0 {
-		return owners, links, nil, over, nil
-	}
-	limits, err := s.PayerPlanLimits(ctx, actorID)
-	if err != nil {
-		return nil, nil, nil, nil, err
-	}
-	place, at := quizFilmPlace(actorID, workspaceID)
-	rows, err := s.pool.Query(ctx, `SELECT b.id, b.bank_question_id, b.blob_path, b.name, b.size_bytes, COALESCE((
-			SELECT f.id FROM files f WHERE f.blob_path=b.blob_path AND `+place+` AND `+liveFilmSQL+`
-			ORDER BY f.added_at, f.id LIMIT 1), '')
-		FROM files b WHERE b.id=ANY($1) AND b.bank_question_id IS NOT NULL ORDER BY b.added_at, b.id`, ids, at)
-	if err != nil {
-		return nil, nil, nil, nil, err
-	}
-	defer rows.Close()
-	byBlob := map[string]string{}
-	for rows.Next() {
-		var id, owner, blob, name, there string
-		var size int64
-		if err := rows.Scan(&id, &owner, &blob, &name, &size, &there); err != nil {
-			return nil, nil, nil, nil, err
-		}
-		owners[id] = owner
-		if there == "" {
-			there = byBlob[blob]
-		}
-		if fileCap := limits.FileBytes(name); there == "" && size > fileCap {
-			over[id] = fileCap
-			continue
-		}
-		if there == "" {
-			there = uid("f")
-			copies = append(copies, id)
-		}
-		byBlob[blob], links[id] = there, there
-	}
-	return owners, links, copies, over, rows.Err()
-}
-
-// quizFilmPlace is where a quiz's films sit, over a files row f with $2 as at:
-// its workspace, or for one outside workspaces its owner's own files.
-func quizFilmPlace(actorID, workspaceID string) (place, at string) {
-	if workspaceID == "" {
-		return `f.workspace_id IS NULL AND f.user_id=$2 AND f.bank_question_id IS NULL`, actorID
-	}
-	return `f.workspace_id=$2`, workspaceID
-}
-
-// copyQuizFilmsTx makes the workspace files planBankFilms promised the quiz, in
+// copyQuizFilmsTx makes the workspace files planFilms promised the quiz, in
 // its topic, hidden from members while the quiz is (Epo 2026-12-23), and holds
-// the ones already there it links: one trashed or moved away since refuses the
-// write, to be tried again (BF-L1). Call it after the material's locks, as
-// copyQuizAssetsTx.
+// the ones it links as they are: one trashed, or no longer there nor managed
+// by the actor, refuses the write, to be tried again (BF-L1). Call it after
+// the material's locks, as copyQuizAssetsTx.
 func (s *Store) copyQuizFilmsTx(ctx context.Context, tx pgx.Tx, actorID, workspaceID string, topicID *string, hidden bool, picked quizCopies) ([]ThumbnailCopy, error) {
 	made := map[string]bool{}
 	for _, source := range picked.films {
@@ -426,17 +216,21 @@ func (s *Store) copyQuizFilmsTx(ctx context.Context, tx pgx.Tx, actorID, workspa
 		return nil, err
 	}
 	if len(there) > 0 {
-		place, at := quizFilmPlace(actorID, workspaceID)
+		place, at := filmTarget{workspaceID: workspaceID, ownerID: actorID}.place()
 		var live int
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM files f WHERE f.id=ANY($1) AND `+place+` AND `+liveFilmSQL,
-			there, at).Scan(&live); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM files f WHERE f.id=ANY($1) AND `+liveFilmSQL+`
+				AND (`+place+` OR f.bank_question_id IS NULL AND `+managesFilmSQL("$3")+`)`,
+			there, at, actorID).Scan(&live); err != nil {
 			return nil, err
 		}
 		if live != len(there) {
 			return nil, ErrBankQuestionAssets
 		}
 	}
-	return s.copyFilmsTx(ctx, tx, actorID, workspaceID, topicID, hidden, picked.films, picked.filmLinks)
+	return s.copyFilmsTx(ctx, tx, filmCopies{
+		actorID: actorID, workspaceID: workspaceID, topicID: topicID, hidden: &hidden,
+		sources: picked.films, links: picked.filmLinks,
+	})
 }
 
 // DiscardFilmCopies deletes film copies the caller just made for a refused
@@ -451,8 +245,7 @@ func (s *Store) DiscardFilmCopies(ctx context.Context, actorID string, ids []str
 			return err
 		}
 		_, err := tx.Exec(ctx, `DELETE FROM files f WHERE f.id=ANY($1) AND f.user_id=$2 AND f.kind='film'
-			AND NOT EXISTS (SELECT 1 FROM materials m WHERE m.workspace_id IS NOT DISTINCT FROM f.workspace_id
-				AND strpos(m.content::text, f.id)>0)`, ids, actorID)
+			AND NOT EXISTS (SELECT 1 FROM file_links l WHERE l.file_id=f.id AND l.shown)`, ids, actorID)
 		return err
 	})
 }

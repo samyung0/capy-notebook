@@ -234,8 +234,8 @@ func (s *Store) submissionMarkAccess(ctx context.Context, tx pgx.Tx, actor, file
 	return scope, true, nil
 }
 
-// annotationLock admits any reader of the file, a hidden question paper's
-// starters too (FileReadRole: their own marks on it, never its room), and on
+// annotationLock admits any reader of the file, an assignment's readers of a
+// hidden one too (FileReadRole: their own marks on it, never its room), and on
 // a submission's file its staff and member (submissionMarkAccess). Saving or
 // deleting a mark (write) is a content edit, refused when the actor or the
 // file's payer is frozen or the payer is at its storage limit; a submission's
@@ -266,12 +266,12 @@ func (s *Store) annotationLock(ctx context.Context, tx pgx.Tx, actor, file strin
 	}
 	_, _, err = s.sourceLockTx(ctx, tx, file, []string{actor}, false, nil, false)
 	if errors.Is(err, ErrNotFound) {
-		// readsAsPaper holds their membership, so the role check is skipped
+		// readsAssigned holds their membership, so the role check is skipped
 		// (admitted); the owner's lifecycle still refuses them.
-		var paper bool
-		if paper, err = readsAsPaper(ctx, tx, file, actor); err == nil {
+		var assigned bool
+		if assigned, err = readsAssigned(ctx, tx, file, actor); err == nil {
 			err = ErrNotFound
-			if paper {
+			if assigned {
 				_, _, err = s.sourceLockTx(ctx, tx, file, []string{actor}, false, nil, true)
 			}
 		}

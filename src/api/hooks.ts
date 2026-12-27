@@ -89,6 +89,7 @@ import type {
   ContentOrderItem,
   Conversation,
   ConversationPage,
+  Copied,
   CreateBlankFileReq,
   CreateCommentReq,
   CreateDiscussionReq,
@@ -111,6 +112,7 @@ import type {
   FileLinks,
   FileListParams,
   FilePage,
+  FilmsShownIn,
   Flashcard,
   FlashcardSet,
   GenerateOptions,
@@ -2022,6 +2024,38 @@ export const useRetryingFileIds = (wsId: string | null) =>
       (mutation.state.variables as Pick<SourceFile, 'id'>).id,
   });
 
+/** Where films the person manages are shown, read afresh each time a delete is
+ * asked about: these films, or every film of a workspace, shown outside it. */
+export const filmsShownInQuery = (
+  films: { fileIds: string[] } | { workspaceId: string }
+) =>
+  queryOptions({
+    gcTime: 0,
+    // Offline the dialog that waits for it says so.
+    networkMode: 'always',
+    queryFn: () => api.post<FilmsShownIn>('/files/shown-in', films),
+    queryKey: ['films', 'shown-in', films],
+    staleTime: 0,
+  });
+
+/** Links films into an item the person edits, before its room saves them: a
+ * film they manage then plays for whoever can open the item (Epo
+ * 2026-12-24). A picker's is 'always': offline it says so at once. */
+export const useLinkFilms = (networkMode?: 'always') =>
+  useMutation({
+    mutationFn: ({
+      fileIds,
+      materialId,
+    }: {
+      fileIds: string[];
+      materialId: string;
+    }) =>
+      api.post<void>(`/materials/${encodeURIComponent(materialId)}/films`, {
+        fileIds,
+      }),
+    networkMode,
+  });
+
 export function useDeleteOwnedFile() {
   const qc = useQueryClient();
   return useMutation({
@@ -2897,7 +2931,7 @@ export function useCreateStandaloneNote() {
 
 /** The films a copied item links may land beside it as files (Epo
  * 2026-12-22). */
-function invalidateFilmCopies(qc: QueryClient, wsId?: string) {
+export function invalidateFilmCopies(qc: QueryClient, wsId?: string) {
   qc.invalidateQueries({ queryKey: qk.ownedFilesRoot });
   if (wsId) qc.invalidateQueries({ queryKey: qk.files(wsId) });
 }
@@ -2909,7 +2943,7 @@ export function useCloneMaterial(options?: MutationUiOptions) {
   return useMutation({
     meta: mutationMeta(options),
     mutationFn: ({ id, body }: { id: string; body: CloneMaterialReq }) =>
-      api.post<Material>(`/materials/${id}/clone`, body),
+      api.post<Copied<Material>>(`/materials/${id}/clone`, body),
     onSuccess: (material, { body }) => {
       trackItemCloned(
         material.kind === 'quiz' || material.kind === 'flashcards'
@@ -3053,9 +3087,10 @@ export function useCreateEmbeddedMaterial() {
       noteId,
       ...body
     }: CreateEmbeddedMaterialReq & { noteId: string }) =>
-      api.post<Material>(`/materials/${noteId}/embedded`, body),
-    onSuccess: () => {
+      api.post<Copied<Material>>(`/materials/${noteId}/embedded`, body),
+    onSuccess: (material, { sourceId }) => {
       invalidateOwnedMaterials(qc);
+      if (sourceId) invalidateFilmCopies(qc, material.workspaceId);
     },
   });
 }
@@ -3953,8 +3988,13 @@ export function useCopyQuizToGradedQuiz(workspaceId: string) {
       gradedQuiz: AssignmentFormReq;
       quizId: string;
     }) =>
-      api.post<Assignment>(`/quizzes/${quizId}/graded-copy`, { gradedQuiz }),
-    onSuccess: () => refreshAssignment(qc, workspaceId),
+      api.post<Copied<Assignment>>(`/quizzes/${quizId}/graded-copy`, {
+        gradedQuiz,
+      }),
+    onSuccess: () => {
+      invalidateFilmCopies(qc, workspaceId);
+      return refreshAssignment(qc, workspaceId);
+    },
   });
 }
 

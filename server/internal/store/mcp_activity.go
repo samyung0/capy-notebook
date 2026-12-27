@@ -423,19 +423,20 @@ type MCPAssignmentRef struct {
 	Title string `json:"title"`
 }
 
-// MCPAssignmentsHolding lists the assignments that list a file or material
-// among their files, in the order posted. They leave it out while it is in
+// MCPAssignmentsHolding lists the assignments of classes userID owns or edits
+// that list a file or material among their files, in the order posted. They leave it out while it is in
 // the trash and show it again once restored (fillAssignmentFiles), so
 // trash_item names them. It admits nothing: trash_item reads it once the
 // route trashed the item for its editor.
-func (s *Store) MCPAssignmentsHolding(ctx context.Context, item MCPItem) ([]MCPAssignmentRef, error) {
+func (s *Store) MCPAssignmentsHolding(ctx context.Context, userID string, item MCPItem) ([]MCPAssignmentRef, error) {
 	column := map[string]string{MCPItemFile: "file_id", MCPItemMaterial: "material_id"}[item.Kind]
 	if column == "" {
 		return nil, nil
 	}
 	rows, err := s.pool.Query(ctx, `SELECT a.id, a.title FROM assignment_files af
 		JOIN assignments a ON a.id=af.assignment_id WHERE af.`+column+`=$1
-		ORDER BY a.posted_at, a.id`, item.ID)
+			AND workspace_item_visible(true, a.workspace_id, $2)
+		ORDER BY a.posted_at, a.id`, item.ID, userID)
 	if err != nil {
 		return nil, err
 	}

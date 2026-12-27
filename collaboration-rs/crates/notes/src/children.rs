@@ -1,5 +1,5 @@
-//! A note's children (`collaboration/src/children.ts`): the asset and quiz
-//! ids a writer's update wrote, what to ask the API for, and repointing or
+//! A note's children (`collaboration/src/children.ts`): the asset, film and
+//! quiz ids a writer's update wrote, what to ask the API for, and repointing or
 //! dropping nodes from its answer. The server makes the API call and applies
 //! the answer in the room.
 
@@ -11,20 +11,33 @@ use yrs::block::ItemContent;
 use yrs::branch::{Branch, BranchID, BranchPtr};
 use yrs::{Any, ReadTxn, TextRef, TransactionMut, Update, UpdateBlock};
 
-use crate::material::MATERIAL_REF_TYPE;
+use crate::material::{FILM_TYPE, MATERIAL_REF_TYPE};
 use crate::slate::editor::{Editor, EditorError};
 use crate::slate::{Path, children, is_element, is_text};
 
 pub const ASSET_KEY: &str = "assetId";
 pub const MATERIAL_KEY: &str = "materialId";
+/// A film block's file. A pasted film becomes a file of the note's workspace
+/// (Epo 2026-12-23, "One rule everywhere").
+pub const FILM_KEY: &str = "fileId";
 
 /// The child ids an update wrote, looked up in the room it was applied to:
-/// the asset ids in write order, and the `material_ref` blocks (by their
-/// Y.XmlText) whose `materialId` it wrote.
+/// the asset ids in write order, the film blocks whose `fileId` it wrote, and
+/// the `material_ref` blocks (by their Y.XmlText) whose `materialId` it wrote.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ChildWrites {
     pub asset_ids: Vec<String>,
+    pub films: Vec<FilmRequest>,
     pub blocks: Vec<BranchID>,
+}
+
+/// A written film block and the file it shows. Other blocks showing the same
+/// film are left as they are (Epo 2026-12-23, OC-M1).
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FilmRequest {
+    pub block_id: String,
+    pub file_id: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -40,13 +53,17 @@ pub struct BlockRequest {
 #[serde(rename_all = "camelCase")]
 pub struct ChildPlan {
     pub asset_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub films: Vec<FilmRequest>,
     pub blocks: Vec<BlockRequest>,
 }
 
-/// Asset id or block id → the material's own child id, or "" to drop it.
+/// Asset id, written film block or block id → the material's own child id, or ""
+/// to drop it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ChildAnswer {
     pub assets: BTreeMap<String, String>,
+    pub films: BTreeMap<FilmRequest, String>,
     pub blocks: BTreeMap<String, String>,
 }
 
@@ -75,6 +92,7 @@ pub fn child_writes<T: ReadTxn>(txn: &T, update: &Update) -> Option<ChildWrites>
     let store = txn.store();
     let mut writes = ChildWrites::default();
     let mut assets = HashSet::new();
+    let mut films = HashSet::new();
     let mut blocks = HashSet::new();
     // Yjs writes (and decodes) clients in descending id order.
     let mut items: Vec<_> = update
@@ -117,21 +135,34 @@ pub fn child_writes<T: ReadTxn>(txn: &T, update: &Update) -> Option<ChildWrites>
             if assets.insert(value.to_string()) {
                 writes.asset_ids.push(value.to_string());
             }
-        } else if key == Some(MATERIAL_KEY) {
+        } else if key == Some(MATERIAL_KEY) || key == Some(FILM_KEY) {
             let Some(parent) = item.parent_branch() else {
                 continue;
             };
-            let is_ref = matches!(parent.type_ref(), yrs::types::TypeRef::XmlText)
-                && matches!(attribute(&parent, "type"), Some(Any::String(t)) if &*t == MATERIAL_REF_TYPE);
-            if is_ref && blocks.insert(parent.id()) {
+            let is = |kind: &str| {
+                matches!(parent.type_ref(), yrs::types::TypeRef::XmlText)
+                    && matches!(attribute(&parent, "type"), Some(Any::String(t)) if &*t == kind)
+            };
+            if key == Some(FILM_KEY) {
+                if is(FILM_TYPE)
+                    && let Some(Any::String(block_id)) = attribute(&parent, "id")
+                    && films.insert(parent.id())
+                {
+                    writes.films.push(FilmRequest {
+                        block_id: block_id.to_string(),
+                        file_id: value.to_string(),
+                    });
+                }
+            } else if is(MATERIAL_REF_TYPE) && blocks.insert(parent.id()) {
                 writes.blocks.push(parent.id());
             }
         }
     }
-    (!writes.asset_ids.is_empty() || !writes.blocks.is_empty()).then_some(writes)
+    (!writes.asset_ids.is_empty() || !writes.films.is_empty() || !writes.blocks.is_empty())
+        .then_some(writes)
 }
 
-/// `planChildren`: every written asset id, and each written quiz block. A
+/// `planChildren`: every written asset id, and each written film and quiz block. A
 /// quiz now in several blocks stays with one of them, the first that the
 /// update did not write (it keeps the original) or else the first in the
 /// document; every other block asks for a copy. Blocks are top-level.
@@ -184,6 +215,7 @@ pub fn plan(root: &Branch, writes: &ChildWrites) -> ChildPlan {
     }
     ChildPlan {
         asset_ids: writes.asset_ids.clone(),
+        films: writes.films.clone(),
         blocks: refs
             .iter()
             .filter(|r| writes.blocks.contains(&r.block))
@@ -221,9 +253,12 @@ pub fn apply(
         // Last first, so removing one does not shift the paths still to go.
         for (node, path) in targets.into_iter().rev() {
             let id = node.get("id").and_then(Value::as_str).unwrap_or("");
-            let is_ref = node.get("type").and_then(Value::as_str) == Some(MATERIAL_REF_TYPE);
-            let (key, value) = if is_ref && answer.blocks.contains_key(id) {
+            let kind = node.get("type").and_then(Value::as_str);
+            let (key, value) = if kind == Some(MATERIAL_REF_TYPE) && answer.blocks.contains_key(id)
+            {
                 (MATERIAL_KEY, answer.blocks.get(id))
+            } else if kind == Some(FILM_TYPE) {
+                (FILM_KEY, film_answer(&node, answer))
             } else {
                 let asset = node.get(ASSET_KEY).and_then(Value::as_str).unwrap_or("");
                 (ASSET_KEY, answer.assets.get(asset))
@@ -241,6 +276,19 @@ pub fn apply(
     Ok(true)
 }
 
+/// The answer for a film block the update wrote, while it still shows the file
+/// asked about.
+fn film_answer<'a>(node: &Value, answer: &'a ChildAnswer) -> Option<&'a String> {
+    if answer.films.is_empty() || node.get("type").and_then(Value::as_str) != Some(FILM_TYPE) {
+        return None;
+    }
+    let text = |key: &str| Some(node.get(key)?.as_str()?.to_owned());
+    answer.films.get(&FilmRequest {
+        block_id: text("id")?,
+        file_id: text(FILM_KEY)?,
+    })
+}
+
 fn collect(nodes: &[Value], answer: &ChildAnswer, path: &mut Path, out: &mut Vec<(Value, Path)>) {
     for (i, node) in nodes.iter().enumerate() {
         path.push(i);
@@ -248,7 +296,10 @@ fn collect(nodes: &[Value], answer: &ChildAnswer, path: &mut Path, out: &mut Vec
             let asset = node.get(ASSET_KEY).and_then(Value::as_str);
             let asset_moves = asset.is_some_and(|a| answer.assets.get(a).is_some_and(|to| to != a));
             let id = node.get("id").and_then(Value::as_str);
-            let is_ref = node.get("type").and_then(Value::as_str) == Some(MATERIAL_REF_TYPE);
+            let kind = node.get("type").and_then(Value::as_str);
+            let film_moves = film_answer(node, answer)
+                .is_some_and(|to| node.get(FILM_KEY).and_then(Value::as_str) != Some(to));
+            let is_ref = kind == Some(MATERIAL_REF_TYPE);
             let current = node.get(MATERIAL_KEY).and_then(Value::as_str);
             let block_moves = is_ref
                 && id.is_some_and(|id| {
@@ -257,7 +308,7 @@ fn collect(nodes: &[Value], answer: &ChildAnswer, path: &mut Path, out: &mut Vec
                         .get(id)
                         .is_some_and(|to| Some(to.as_str()) != current)
                 });
-            if asset_moves || block_moves {
+            if asset_moves || film_moves || block_moves {
                 out.push((node.clone(), path.clone()));
             }
         }

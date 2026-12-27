@@ -30,7 +30,7 @@ export function moveErrorMessage(error: unknown) {
  * file's own workspace and topic preselected and tagged Current, and no No
  * workspace (a move never takes a file out of one). Another topic of the
  * same workspace is a topic move (PATCH); another workspace goes through
- * POST /files/move.
+ * POST /files/move. What shows the file keeps showing it (Epo 2026-12-24).
  */
 export function MoveFileDialog({
   file,
@@ -63,8 +63,7 @@ export function MoveFileDialog({
     dest.topic.topicName === null &&
     dest.topic.topicId === file.topicId;
 
-  async function submit(event: FormEvent) {
-    event.preventDefault();
+  async function submit() {
     if (submitting || !workspaceId || unchanged) return;
     setFormError(null);
     setSubmitting(true);
@@ -113,7 +112,10 @@ export function MoveFileDialog({
       onClose={() => {
         if (!submitting) onClose();
       }}
-      onSubmit={submit}
+      onSubmit={(event: FormEvent) => {
+        event.preventDefault();
+        void submit();
+      }}
       open
       pending={submitting}
       title={m.content_move_file()}

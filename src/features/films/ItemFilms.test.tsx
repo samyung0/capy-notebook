@@ -139,6 +139,34 @@ it('plays a note film and a card film through the note the reader views', async 
   host.remove();
 });
 
+// One a live editor just put there: it can arrive before its link is saved.
+it('plays a film whose link lands a moment after it', async () => {
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  get.mockRejectedValueOnce(new Error('not linked yet'));
+  vi.useFakeTimers();
+  try {
+    await act(async () =>
+      root.render(
+        <ItemFilms materialId="m_live">
+          <FilmEmbed fileId="f_late" />
+        </ItemFilms>
+      )
+    );
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    expect(host.textContent).toContain(m.film_cannot_show());
+    await act(() => vi.advanceTimersByTimeAsync(3000));
+    expect(
+      host.querySelector('[data-film-url]')?.getAttribute('data-film-url')
+    ).toBe('https://film.test/materials/m_live/films/f_late.cmv');
+  } finally {
+    vi.useRealTimers();
+  }
+  await act(async () => root.unmount());
+  host.remove();
+});
+
 it("shows a result card's film through the set it was studied in", async () => {
   const host = document.createElement('div');
   document.body.append(host);
@@ -174,6 +202,28 @@ it("shows a result card's film through the set it was studied in", async () => {
     expect(
       host.querySelector('[data-film-url]')?.getAttribute('data-film-url')
     ).toBe('https://film.test/materials/m_set/films/f_wave.cmv')
+  );
+  await act(async () => root.unmount());
+  host.remove();
+});
+
+// Epo 2026-12-24: a graded quiz's films play through it while it is taken,
+// marked and shown as results.
+it("plays a graded quiz's film through its assignment", async () => {
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () =>
+    root.render(
+      <ItemFilms assignmentId="as_1">
+        <FilmEmbed fileId="f_wave" />
+      </ItemFilms>
+    )
+  );
+  await until(() =>
+    expect(
+      host.querySelector('[data-film-url]')?.getAttribute('data-film-url')
+    ).toBe('https://film.test/assignments/as_1/films/f_wave.cmv')
   );
   await act(async () => root.unmount());
   host.remove();

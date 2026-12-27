@@ -447,6 +447,7 @@ function Session({
             <>
               <CheckedQuestion
                 answers={record.answers}
+                materialId={item.materialId}
                 question={record.question}
               />
               <div className="mt-2.5 flex justify-end">

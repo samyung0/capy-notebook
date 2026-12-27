@@ -40,9 +40,7 @@ var mcpHeldIDsSQL = `WITH hits AS (
 			WHERE t.id = ANY($2) AND t.user_id=$1 AND t.assignment_id IS NOT NULL
 		UNION ALL SELECT m.id, m.assignment_id FROM materials m WHERE m.id = ANY($2) AND m.assignment_id IS NOT NULL
 		UNION ALL SELECT af.file_id, af.assignment_id FROM assignment_files af WHERE af.file_id = ANY($2)
-		UNION ALL SELECT f.id, a.id FROM files f
-			JOIN assignments a ON a.workspace_id=f.workspace_id AND strpos(a.questions::text, f.id)>0
-			WHERE f.id = ANY($2) AND f.kind='film'
+		UNION ALL SELECT l.file_id, l.assignment_id FROM file_links l WHERE l.file_id = ANY($2) AND l.assignment_id IS NOT NULL
 		UNION ALL SELECT f.id, t.assignment_id FROM files f JOIN attempts t ON t.id=f.attempt_id AND t.user_id=$1
 			WHERE f.id = ANY($2)),
 	own AS (

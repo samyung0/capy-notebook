@@ -21,6 +21,7 @@ const { BankQuestionCard } = await import('./BankQuestionItems');
 const item = (question: ItemBankQuestion['question']): ItemBankQuestion => ({
   createdAt: '2026-12-21T10:00:00Z',
   id: 'bq1',
+  number: 7,
   question,
   tags: [],
   updatedAt: '2026-12-21T10:00:00Z',
@@ -51,7 +52,10 @@ it("shows a calculated question's first example, or that it can't", async () => 
   const calculated = calculate(garden()).apply(blankQuestion());
   const [part] = calculated.parts;
   const stored = part.blocks[0]?.type === 'text' ? part.blocks[0].text : '';
-  expect((await shown(calculated)).text).toContain(stored);
+  const card = (await shown(calculated)).text;
+  expect(card).toContain(stored);
+  // Its number in the bank, beside the title.
+  expect(card).toContain('7.');
   const broken = {
     ...calculated,
     parts: [

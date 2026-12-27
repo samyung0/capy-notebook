@@ -17,6 +17,7 @@ import {
   materialRefNode,
 } from '@/features/materials/document';
 import type { PlotBlock } from '@/features/questions/types';
+import { toastLeftOut } from '@/lib/leftOut';
 import { holdInsertPlace, type NoteEditorInstance } from '../insertEditorNode';
 import { YouTubeDialog } from '../YouTubeDialog';
 import { EmbedPickDialog, type EmbedPickKind } from './EmbedPickDialog';
@@ -171,7 +172,10 @@ export function NoteBlockDialogsProvider({
         },
         editor,
         insert: (id) =>
-          createEmbedded({ kind: draft.kind, sourceId: id }).then(put),
+          createEmbedded({ kind: draft.kind, sourceId: id }).then((copy) => {
+            put(copy);
+            toastLeftOut(copy.droppedAssets);
+          }),
         kind: draft.kind,
         release: () => {
           if (!creating) place.release();

@@ -126,7 +126,8 @@ func mcpWriteDefinitions() []Definition {
 			Description: "Delete a file, note, quiz or flashcard set by moving it to the trash. It " +
 				"can be restored with restore_item until the trash deletes it for good (purge_after). Its workspace's members " +
 				"no longer see it, and assignments listing it among their files leave it out until it is " +
-				"restored (hidden_from_assignments names them). Allowed to an editor of the item and to the " +
+				"restored (hidden_from_assignments names them); a film notes, quizzes, sets, canvases or graded " +
+				"quizzes show can't be shown there until then (shown_in names those the user edits, shown_in_others counts the rest). Allowed to an editor of the item and to the " +
 				"user who pays for it. A graded quiz's own quiz (its manage.quizId) is not trashed on its " +
 				"own: delete_assignment deletes it with its graded quiz. Returns the trash episode " +
 				"restore_item names.",
@@ -180,9 +181,9 @@ func mcpWriteDefinitions() []Definition {
 				"from members. With duplicate instead of question_ids, copy the whole bank, its description " +
 				"included, into a new bank of the user's named name or \"<name> copy\". Every copy is its " +
 				"own: later edits to the bank never reach it. Images and films are copied too and count against the " +
-				"user's storage; a quiz links a film its workspace already holds. An image or film Capy cannot copy, a film over the user's plan's file size included, is left out and " +
-				"named in images_dropped, with the whole question when a part of it held nothing else, except that a move, and a copy into a quiz of an image over the user's plan's image " +
-				"size, is refused instead. At most 150 questions go into a quiz, within a quiz's limits. Refused " +
+				"user's storage; a quiz links a film its workspace already holds. An image or film Capy cannot copy, " +
+				"one over the user's plan's size included, is left out and named in images_dropped, with the whole " +
+				"question when a part of it held nothing else, except that a move is refused instead. At most 150 questions go into a quiz, within a quiz's limits. Refused " +
 				"when the target bank is full for its owner's plan, past the user's bank limit for a " +
 				"duplicate, or past their storage. To put a quiz's questions into a bank, fetch the quiz " +
 				"and save them with save_questions and bank_id. Returns how many were copied and where.",
@@ -275,7 +276,8 @@ func mcpWriteDefinitions() []Definition {
 				"A file's copy shares the original's processing, so nothing is processed again: prefer " +
 				"it to downloading and uploading a file again. A class's viewers cannot copy its items. " +
 				"A quiz or flashcard set from explore may be copied too, when the user asks for a copy. " +
-				"Returns the copy's id.",
+				"A film it shows stays linked when the user uploaded it or edits its workspace, else is copied " +
+				"with it; what could not be copied is left out and named in images_dropped. Returns the copy's id.",
 			InputSchema: obj(map[string]any{
 				"type":         itemType(),
 				"id":           str("The item to copy, from list_files or explore."),

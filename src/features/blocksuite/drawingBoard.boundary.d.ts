@@ -1,4 +1,14 @@
 // What the app's tsconfig sees of ./drawingBoard.ts (see tsconfig.json paths).
+/** One the board can link in a card. */
+type WorkspaceLink = {
+  id: string;
+  kind: 'quiz' | 'flashcards' | 'film';
+  title: string;
+  preview?: import('@/api/types').MaterialPreview;
+  /** On the account's page, the workspace it sits in; none when in none. */
+  workspace?: { iconId?: string; iconImageUrl?: string; name: string };
+};
+
 export type DrawingBoardOptions = {
   /** A question board's answer area: its label; `movable` on the teacher's. */
   answerArea?: { label: string; movable?: boolean };
@@ -11,22 +21,17 @@ export type DrawingBoardOptions = {
     /** The account's Canvas page: each tile says its workspace, and New makes one
      * in no workspace. */
     account?: boolean;
-    /** `undefined` until the whole list has loaded. */
-    materials: () =>
-      | {
-          id: string;
-          kind: 'quiz' | 'flashcards' | 'film';
-          title: string;
-          preview?: import('@/api/types').MaterialPreview;
-          /** On the account's page, the workspace it sits in; none when in none. */
-          workspace?: { iconId?: string; iconImageUrl?: string; name: string };
-        }[]
-      | undefined;
+    /** Its quizzes and sets, and the films to place: each `undefined` until all
+     * of it has loaded. */
+    materials: () => WorkspaceLink[] | undefined;
+    films: () => WorkspaceLink[] | undefined;
     /** A quiz or set in its editor, a film in the file viewer. */
     open: (materialId: string, kind: 'quiz' | 'flashcards' | 'film') => void;
     create: (
       kind: 'quiz' | 'flashcards'
     ) => Promise<{ id: string; title: string }>;
+    /** Links a film this tab put on the canvas into it. */
+    linkFilm: (fileId: string) => void;
   };
   fitPadding?: [number, number, number, number];
   /** The board's name now, for the file Download as image saves. */

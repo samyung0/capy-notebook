@@ -36,6 +36,7 @@ import { USE_MSW } from '@/api/auth';
 import { isApiError, qk } from '@/api/client';
 import {
   getMaterialCollaborationToken,
+  invalidateFilmCopies,
   type useMaterialDiscussions,
 } from '@/api/hooks';
 import { queryClient } from '@/api/queryClient';
@@ -111,6 +112,7 @@ import {
   sendLateDrafts,
 } from '@/lib/editDrafts';
 import { editIncidentReporter } from '@/lib/editIncidents';
+import { toastLeftOut } from '@/lib/leftOut';
 import { isBoolean, PREF_KEYS, readPref, writePref } from '@/lib/localPrefs';
 import { dropDeviceCopies } from '@/lib/sourceCache';
 import { GhostTextSync } from './ai/GhostTextView';
@@ -1570,6 +1572,7 @@ export function NoteEditorCore({
       }
       if (event.type === 'children-ready') {
         announceChildrenReady(event);
+        if (event.filesAdded) invalidateFilmCopies(qc, material.workspaceId);
         for (const id of event.materialIds) {
           void qc.invalidateQueries({ queryKey: qk.quiz(id) });
           void qc.invalidateQueries({ queryKey: qk.flashcardSet(id) });
@@ -1585,6 +1588,10 @@ export function NoteEditorCore({
           title: m.editor_paste_storage_refused(),
           variant: 'error',
         });
+        return;
+      }
+      if (event.type === 'children-left-out') {
+        toastLeftOut(event.droppedAssets);
         return;
       }
       if (

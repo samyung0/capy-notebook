@@ -403,7 +403,7 @@ func (a *api) createAgentMaterial(w http.ResponseWriter, r *http.Request, req in
 		if content, embedded, ok = a.convertAgentNote(w, r, req, actor, figures); !ok {
 			return
 		}
-		if err := a.checkAgentFilms(ctx, req.UserID, req.WorkspaceID, nil, embedded, json.RawMessage(content)); err != nil {
+		if _, err := a.checkAgentFilms(ctx, req.UserID, "", nil, embedded, json.RawMessage(content)); err != nil {
 			a.failDocument(w, err)
 			return
 		}
@@ -426,7 +426,7 @@ func (a *api) createAgentMaterial(w http.ResponseWriter, r *http.Request, req in
 				return
 			}
 		}
-	} else if err := a.checkAgentFilms(ctx, req.UserID, req.WorkspaceID, cards, nil, req.Questions); err != nil {
+	} else if _, err := a.checkAgentFilms(ctx, req.UserID, "", cards, nil, req.Questions); err != nil {
 		a.failDocument(w, err)
 		return
 	} else if err := checkAgentCalculations(req.Questions); err != nil {

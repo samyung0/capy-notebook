@@ -316,6 +316,9 @@ func (s *Store) ProjectMaterialContent(
 		append(projection.EditorAssetIDs(), assetIDs...)); err != nil {
 		return ProjectedMaterial{}, err
 	}
+	if err := syncFilmLinksTx(ctx, tx, materialID, "", projection.FilmFileIDs()); err != nil {
+		return ProjectedMaterial{}, err
+	}
 	if _, err := tx.Exec(ctx, `UPDATE material_yjs_documents
 		SET projected_version=$2, projected_sha256=$3, projection_error=NULL, projected_at=$4
 		WHERE material_id=$1`, materialID, yjsVersion, digest[:], projected.UpdatedAt); err != nil {

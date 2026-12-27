@@ -26,6 +26,10 @@ vi.mock('@/api/hooks', () => ({
     data: { items: [{ id: 'qz1', kind: 'quiz', size: 12, title: 'Osmosis' }] },
   }),
 }));
+vi.mock('@/api/itemBanks', async (original) => ({
+  ...(await original<typeof import('@/api/itemBanks')>()),
+  useCheckBankQuiz: () => ({ isPending: false, mutate: vi.fn() }),
+}));
 // Outside a dialog here, where Cancel has nothing to close.
 vi.mock('@/components/ui/Dialog', () => ({ DialogCancel: () => null }));
 // Extract from file's own dialog: the ways it is handed, and what it calls

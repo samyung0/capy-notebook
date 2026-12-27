@@ -214,6 +214,72 @@ describe('sharing an item with members', () => {
   });
 });
 
+// Epo 2026-12-24, "warn for any item": the menu's quick delete opens the
+// dialog, naming the item, for a film something shows, one in no workspace
+// too, and deletes one nothing shows at once.
+it('warns before deleting a film that is shown somewhere', async () => {
+  getLocale();
+  const { document, window } = parseHTML(
+    '<!doctype html><html><body><div id="root"></div></body></html>'
+  );
+  Object.assign(globalThis, {
+    document,
+    IS_REACT_ACT_ENVIRONMENT: true,
+    window,
+  });
+  const { createRoot } = await import('react-dom/client');
+  let titles = ['Waves'];
+  const fetched = vi.fn(async (_url: string, init?: RequestInit) =>
+    init?.method === 'DELETE'
+      ? new Response(null, { status: 204 })
+      : Response.json({ others: 0, titles })
+  );
+  vi.stubGlobal('fetch', fetched);
+  const deletes = () =>
+    fetched.mock.calls.filter(([, init]) => init?.method === 'DELETE').length;
+  const root = createRoot(document.getElementById('root') as never);
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ContentActions
+          confirmInMenu
+          content={file('film', 'ready')}
+          display="menu"
+          topics={[]}
+          workspaceId=""
+        />
+      </QueryClientProvider>
+    )
+  );
+  const clickDelete = () =>
+    act(async () => {
+      await menus
+        .at(-1)
+        ?.find((item) => item.label === m.action_delete())
+        ?.onClick?.();
+      await new Promise((done) => setTimeout(done));
+    });
+  questions.length = 0;
+  await clickDelete();
+  expect(deletes()).toBe(0);
+  expect(questions.at(-1)).toMatchObject({
+    body: `${m.film_shown_in({ names: '"Waves"' })} ${m.film_gone_until_restored(
+      { shown: m.film_cannot_show() }
+    )}`,
+    disabled: false,
+  });
+  await act(async () => questions.at(-1)?.onConfirm());
+  expect(deletes()).toBe(1);
+
+  titles = [];
+  questions.length = 0;
+  await clickDelete();
+  expect(questions).toHaveLength(0);
+  expect(deletes()).toBe(2);
+  await act(async () => root.unmount());
+  vi.unstubAllGlobals();
+});
+
 // Q39, Epo 2026-11-20: an item deleted while its page shows its unsent edits
 // keeps Properties and the page's own downloads, nothing that asks the server.
 it('keeps only Properties and the given downloads for a deleted item', () => {

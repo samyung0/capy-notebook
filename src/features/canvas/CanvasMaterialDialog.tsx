@@ -7,6 +7,7 @@ import {
   isAccessRefused,
   useAccessLostNotice,
 } from '@/features/collaboration/accessLostNotice';
+import { ItemFilms } from '@/features/films/ItemFilms';
 import { EmbedLoading } from '@/features/materials/embeds/EmbedView';
 import type { StudyCardKind } from './materialCardHosts';
 
@@ -52,7 +53,9 @@ export function CanvasMaterialDialog({
         <Suspense fallback={<EmbedLoading />}>
           {/* As the item's own page: with no onEmpty a quiz may lose its last
               question, a set keeps its last card. */}
-          <AppEmbedEdit materialId={material.id} refKind={material.kind} />
+          <ItemFilms materialId={material.id}>
+            <AppEmbedEdit materialId={material.id} refKind={material.kind} />
+          </ItemFilms>
         </Suspense>
       )}
     </SimpleDialog>

@@ -1,4 +1,8 @@
-import { type QueryClient, useQueryClient } from '@tanstack/react-query';
+import {
+  type QueryClient,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { type ReactNode, useState } from 'react';
 import { isApiError } from '@/api/client';
 import {
@@ -6,6 +10,7 @@ import {
   updateMaterialBodyTitleMax,
 } from '@/api/gen/validatorLimits';
 import {
+  filmsShownInQuery,
   useDeleteFile,
   useDeleteMaterial,
   useMoveFile,
@@ -23,6 +28,7 @@ import { PropertyList, PropertyRow } from '@/components/ui/PropertyList';
 import { userToast } from '@/components/ui/userToast';
 import { downloadFile, downloadNote } from '@/features/files/downloadItem';
 import { fileIsTranscribing, formatFileSize } from '@/features/files/fileUtils';
+import { filmWarning } from '@/features/films/filmWarning';
 import { MaterialSettings } from '@/features/materials/MaterialSettings';
 import { MoveToTopicDialog } from '@/features/workspace/MoveToTopicDialog';
 import { m } from '@/i18n';
@@ -178,6 +184,16 @@ export function ContentActions({
     (content.kind === 'quiz' || content.kind === 'flashcards');
   const moveTo = canMoveTo && content?.type === 'file';
   const queryClient = useQueryClient();
+  // Deleting a film first asks where it is shown (Epo 2026-12-24, "warn for
+  // any item").
+  const film = content?.type === 'file' && content.kind === 'film';
+  const shownInQuery = filmsShownInQuery({
+    fileIds: content ? [content.id] : [],
+  });
+  const { data: shownIn, error: shownInError } = useQuery({
+    ...shownInQuery,
+    enabled: film && confirmOpen,
+  });
   // Deleted, it keeps only what needs no server: Properties and the page's
   // own downloads.
   const deleted = !!deletedDownloads;
@@ -275,7 +291,7 @@ export function ContentActions({
             ...(confirmInMenu
               ? {
                   confirmLabel: m.action_confirm_delete(),
-                  onClick: () => void deleteContent(),
+                  onClick: () => void (film ? deleteFilm() : deleteContent()),
                 }
               : {
                   onClick: () => {
@@ -318,6 +334,19 @@ export function ContentActions({
     }
   };
 
+  // The menu's second click deletes a film shown nowhere; for another the
+  // dialog opens with its warning.
+  const deleteFilm = async () => {
+    try {
+      const uses = await queryClient.fetchQuery(shownInQuery);
+      if (!filmWarning(uses)) return await deleteContent();
+      setDeleteError(null);
+      setConfirmOpen(true);
+    } catch (error) {
+      userToast({ title: trashErrorMessage(error), variant: 'error' });
+    }
+  };
+
   const deleteContent = async () => {
     if (!content) {
       setConfirmOpen(false);
@@ -327,7 +356,7 @@ export function ContentActions({
       try {
         await deleteFile(content.id);
       } catch (error) {
-        if (confirmInMenu) {
+        if (confirmInMenu && !confirmOpen) {
           userToast({ title: trashErrorMessage(error), variant: 'error' });
         } else {
           setDeleteError(trashErrorMessage(error));
@@ -421,9 +450,13 @@ export function ContentActions({
 
           {shareDialog}
 
-          {!confirmInMenu && (
+          {(!confirmInMenu || film) && (
             <TrashConfirmDialog
-              error={deleteError}
+              disabled={film && shownIn === undefined}
+              error={
+                deleteError ??
+                (shownInError ? trashErrorMessage(shownInError) : null)
+              }
               isSubmitting={deletingFile}
               name={content.name}
               onClose={() => {
@@ -431,6 +464,7 @@ export function ContentActions({
               }}
               onConfirm={() => void deleteContent()}
               open={confirmOpen}
+              warning={filmWarning(shownIn)}
             />
           )}
 

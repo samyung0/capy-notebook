@@ -1,45 +1,75 @@
 import { expect, it } from 'vitest';
 import { m } from '@/i18n';
-import { leftOutText } from './leftOut';
+import { leftOutText, questionsLeftOut } from './leftOut';
 
 const limitBytes = 10 * 1024 * 1024;
-const big = { assetId: 'f_1', limitBytes, questionId: 'bq_1' };
+const big = {
+  assetId: 'f_1',
+  limitBytes,
+  name: 'Wave.cmv',
+  questionId: 'bq_1',
+};
 const gone = { assetId: 'f_2', questionId: 'bq_1' };
 
-// A copy says which films were over the caller's file limit (Epo 2026-12-23);
-// one that is gone goes unsaid, as its question already shows it.
-it('counts the films a copy left out as too large', () => {
+// A copy names what was over the caller's file limit (Epo 2026-12-23, "leaves
+// it out and names it"); one gone from a question it copied goes unsaid, as the
+// question already shows it, and one gone from a paste is said.
+it('names the files a copy left out as too large', () => {
   expect(leftOutText([])).toBeUndefined();
   expect(leftOutText([gone])).toBeUndefined();
-  expect(leftOutText([big, gone, big])).toBe(m.bank_film_left_out({ mb: 10 }));
-  expect(leftOutText([big, { ...big, assetId: 'f_3' }])).toBe(
-    m.bank_films_left_out({ count: 2, mb: 10 })
+  expect(leftOutText([big, gone, big])).toBe(
+    'Wave.cmv was left out. It is over your 10 MB file limit.'
+  );
+  const map = {
+    ...big,
+    assetId: 'asset_1',
+    limitBytes: 2 * 1024 * 1024,
+    name: 'map.png',
+  };
+  expect(
+    leftOutText([big, { ...big, assetId: 'f_3', name: 'Tide.cmv' }, map])
+  ).toBe(
+    `${m.copy_files_left_out({ mb: 10, names: 'Wave.cmv and Tide.cmv' })} ${m.copy_file_left_out({ mb: 2, names: 'map.png' })}`
+  );
+  expect(leftOutText([{ ...gone, questionId: '' }])).toBe(
+    m.paste_gone_left_out()
   );
 });
 
-// Epo 2026-12-23: "question x is removed because it contains a film over the
-// size limit".
-it('names the questions a copy left out and why', () => {
-  const large = { ...big, question: 'Watch the wave' };
+// Epo 2026-12-23: "simply say question x, y, z cannot be copied (some
+// questions may not have text at all)".
+it('names the questions a copy left out by number, and why', () => {
+  const large = { ...big, number: 4 };
   expect(leftOutText([large, large])).toBe(
-    'Question "Watch the wave" was left out: it contains a film over your 10 MB file limit.'
+    'Question 4 was left out. Question 4 contains a film over your 10 MB file limit.'
   );
-  expect(leftOutText([large, { ...gone, question: 'Watch the wave' }])).toBe(
-    'Question "Watch the wave" was left out: it contains a film over your 10 MB file limit, and a film or picture that is no longer available.'
-  );
-  expect(leftOutText([{ ...gone, question: '' }])).toBe(
-    m.bank_question_left_out_gone({ names: `"${m.quiz_row_figure()}"` })
-  );
-  const others = ['b', 'c'].map((id) => ({
-    ...large,
-    question: id.repeat(80),
-    questionId: id,
-  }));
-  expect(leftOutText([large, ...others, big])).toBe(
-    `${m.bank_questions_left_out_large({
-      count: 3,
+  const other = { ...gone, number: 2, questionId: 'bq_2' };
+  expect(leftOutText([large, other, big])).toBe(
+    `Questions 2 and 4 were left out. ${m.bank_question_film_large({
       mb: 10,
-      names: `"Watch the wave", "${'b'.repeat(60)}…", …`,
-    })} ${m.bank_film_left_out({ mb: 10 })}`
+      numbers: '4',
+    })} ${m.bank_question_film_gone({ numbers: '2' })} ${m.copy_file_left_out({ mb: 10, names: 'Wave.cmv' })}`
   );
+  expect(questionsLeftOut([large, { ...gone, number: 4 }])).toEqual({
+    count: 1,
+    numbers: '4',
+    reasons: [m.bank_question_film_both({ mb: 10, numbers: '4' })],
+  });
+  expect(
+    questionsLeftOut([
+      { ...large, assetId: 'asset_1' },
+      { ...gone, number: 4 },
+    ])?.reasons
+  ).toEqual([
+    m.bank_question_file_large({ mb: 10, numbers: '4' }),
+    m.bank_question_film_gone({ numbers: '4' }),
+  ]);
+  const many = Array.from({ length: 13 }, (_, i) => ({
+    ...gone,
+    number: 13 - i,
+  }));
+  expect(questionsLeftOut(many)?.numbers).toBe(
+    '1, 2, 3, 4, 5, 6, 7, 8, 9, 10, and 3 more'
+  );
+  expect(questionsLeftOut([big, gone])).toBeNull();
 });

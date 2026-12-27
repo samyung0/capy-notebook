@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -593,44 +594,44 @@ func (s *Store) EditorImagesWithoutThumbnails(ctx context.Context, after string,
 // a trashed source is copied too. A source that is unknown (purged), not
 // ready, a frozen copy's image, or unreadable by the actor (the resolve rule) is
 // left out, as is one over the actor's plan cap for its purpose
-// (limits.EditorAssetBytes).
-// When the copies do not fit the actor's quota none is made and refused is
-// true; restores still land.
+// (limits.EditorAssetBytes); the outcome names each.
+// When the copies do not fit the actor's quota none is made and the outcome is
+// Refused; restores still land.
 func (s *Store) AdoptEditorAssets(
 	ctx context.Context,
 	actorID, workspaceID, materialID string,
 	sourceIDs []string,
 	limits planlimits.Limits,
-) (adopted map[string]string, refused bool, err error) {
+) (adopted map[string]string, out PasteOutcome, err error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return nil, false, err
+		return nil, PasteOutcome{}, err
 	}
 	defer tx.Rollback(ctx)
 
 	ownerID, err := s.lockEditorAssetScopeTx(ctx, tx, workspaceID, materialID, actorID)
 	if err != nil {
-		return nil, false, err
+		return nil, PasteOutcome{}, err
 	}
 	// Share-locking the sources holds off their deletion, so each copied path
 	// still has a blob reference when the copies add theirs.
 	rows, err := tx.Query(ctx, `SELECT `+editorAssetCols+` FROM editor_assets
 		WHERE id=ANY($1::text[]) ORDER BY id FOR SHARE`, sourceIDs)
 	if err != nil {
-		return nil, false, err
+		return nil, PasteOutcome{}, err
 	}
 	var sources []EditorAsset
 	for rows.Next() {
 		asset, err := scanEditorAsset(rows)
 		if err != nil {
 			rows.Close()
-			return nil, false, err
+			return nil, PasteOutcome{}, err
 		}
 		sources = append(sources, asset)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return nil, false, err
+		return nil, PasteOutcome{}, err
 	}
 
 	adopted = make(map[string]string, len(sources))
@@ -650,37 +651,49 @@ func (s *Store) AdoptEditorAssets(
 			// once, so the node resolves it.
 			if asset.Trashed {
 				if _, err := tx.Exec(ctx, `UPDATE editor_assets SET trashed_at=NULL WHERE id=$1`, asset.ID); err != nil {
-					return nil, false, err
+					return nil, PasteOutcome{}, err
 				}
 			}
 			adopted[asset.ID] = asset.ID
 			continue
 		}
-		if asset.Status != "ready" || asset.SizeBytes > limits.EditorAssetBytes(asset.Purpose) {
+		if asset.Status != "ready" {
 			continue
 		}
 		readable, err := s.editorAssetReadable(ctx, tx, actorID, asset)
 		if err != nil {
-			return nil, false, err
+			return nil, PasteOutcome{}, err
 		}
 		if !readable {
+			continue
+		}
+		if limit := limits.EditorAssetBytes(asset.Purpose); asset.SizeBytes > limit {
+			out.Dropped = append(out.Dropped, DroppedAsset{AssetID: asset.ID, LimitBytes: limit, Name: asset.Name})
 			continue
 		}
 		copies = append(copies, asset)
 		paths = append(paths, asset.ObjectPath)
 		bytes += asset.SizeBytes
 	}
+	// The rest are gone, or not the actor's to open.
+	for _, id := range sourceIDs {
+		if adopted[id] == "" && !slices.ContainsFunc(copies, func(a EditorAsset) bool { return a.ID == id }) &&
+			!slices.ContainsFunc(out.Dropped, func(d DroppedAsset) bool { return d.AssetID == id }) {
+			out.Dropped = append(out.Dropped, DroppedAsset{AssetID: id})
+		}
+	}
 	if len(copies) == 0 {
-		return adopted, false, tx.Commit(ctx)
+		return adopted, out, tx.Commit(ctx)
 	}
 	if err := lockCloneBlobPathsTx(ctx, tx, paths); err != nil {
-		return nil, false, err
+		return nil, PasteOutcome{}, err
 	}
 	var quota *QuotaExceededError
 	if err := s.gateStorageTx(ctx, tx, ownerID, bytes); errors.As(err, &quota) {
-		return adopted, true, tx.Commit(ctx)
+		out.Refused = err
+		return adopted, out, tx.Commit(ctx)
 	} else if err != nil {
-		return nil, false, err
+		return nil, PasteOutcome{}, err
 	}
 	for _, asset := range copies {
 		newID := copiedAssetID(asset.ID)
@@ -693,11 +706,11 @@ func (s *Store) AdoptEditorAssets(
 			 (SELECT board FROM editor_assets WHERE id=$12))`,
 			newID, nullStr(workspaceID), materialID, ownerID, actorID, asset.Name, asset.Purpose,
 			asset.ObjectPath, asset.ContentType, asset.SizeBytes, nullStr(asset.ETag), asset.ID); err != nil {
-			return nil, false, err
+			return nil, PasteOutcome{}, err
 		}
 		adopted[asset.ID] = newID
 	}
-	return adopted, false, tx.Commit(ctx)
+	return adopted, out, tx.Commit(ctx)
 }
 
 // EditorAssetReadable is resolve's read rule; adopting a pasted image uses it too,

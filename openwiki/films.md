@@ -21,8 +21,8 @@ exporter is queued in `todo-queue.md`.
 ## In notes and on the canvas
 
 Epo 2026-11-27. A note holds a film as a void `film` block `{id, fileId}`
-(Upload media's and the slash menu's Manim film, picked from the workspace's
-films); a workspace canvas as a film card (Misc › From the workspace › Film).
+(Upload media's and the slash menu's Manim film); a canvas as a film card
+(Misc › Film), each picked from [the films the person manages](#who-links-and-who-plays).
 On a device without WebGPU a drawn film in either shows its stored first
 frame, labelled as a still. If no editor has captured one, or the image
 cannot load, the WebGPU notice stays in its place. A video film plays through
@@ -34,38 +34,26 @@ Both are live links to the file, not copies, and play it in place
 card; the file viewer gives it as much of the pane as its proportions allow,
 Epo 2026-11-29), loaded only while on screen and let
 go 3 s after leaving it (a drawn film's player holds hundreds of MB); scrolled
-back, it opens where it was, paused (`resumeAt` in `FilmView`). The
-reader's own access decides: a film they can't read, or one in the Trash,
-says "This film can't be shown" and comes back when restored. On shared notes, a visitor can play a linked film owned by the note owner.
-So can a signed-in reader who may view a shared note or set but not the
-film's file (Epo 2026-12-18): the note's or set's page in the app
-(`MaterialContent`, the set's study page and its run's result) and a set's
-attempt result page provide the item's read (`ItemFilms`; an embedded set's
-read plays only its own cards' films), and a film block whose own read is
-refused (403/404; not a 429, a server error or being offline) plays through
-`GET /api/materials/{id}/films/{fileId}` in `PublicFilmPlayer` instead.
-The refusal is kept per film while the item is open (`useItemFilmRead`), so
-neither a refetch of the own read nor another block or card of the same film
-restarts it. Members keep their own access; the route applies the signed-out
-checks ([access rules](authorization-permissions-lifecycles.md)).
+back, it opens where it was, paused (`resumeAt` in `FilmView`). Whoever can
+open the item plays the film ([who links and who
+plays](#who-links-and-who-plays)); one in the Trash says "This film can't be
+shown" and comes back when restored.
 The player requests a short-lived URL only when the block comes into view
-([access rules](authorization-permissions-lifecycles.md)). A workspace clone points the note's films at the copied files and
-drops one whose file wasn't copied (`materialdoc.RewriteFilmFileIDs`); a single
-note's clone copies them beside the copy ([single clones](#single-clones)). Agents can link uploaded films by file ID. Details:
+([access rules](authorization-permissions-lifecycles.md)). Every copy and paste follows [one rule](#copies-and-pastes) for the films it
+links. Details:
 [plate-editor](frontend/plate-editor.md#picking-an-existing-quiz-set-or-film).
 
 A flashcard face is the third place (Epo 2026-12-18, "Pictures both faces +
 films", "Always open to play"): `film` on the front or `backFilm` on the back,
 `{fileId}`, in place of that face's picture (the live slot `image` or
 `backImage` holding `{fileId}`). The card dialog's Add visual › Manim film
-picks it from the set's workspace films, or the person's own films for a set
-in no workspace. A card never plays it: every card (study, grids, note decks,
+picks it as a note does. A card never plays it: every card (study, grids, note decks,
 canvas cards, share pages, results) shows the film's still, its file
 thumbnail, under a play button, and the button opens the film enlarged in a
 dialog without flipping the card (`CardFilm`, `CardFilmDialog`: `FilmEmbed`
 `contain`, or `PublicFilmPlayer` on a shared page). It is a live link with the
 same access and "can't be shown" rules; signed in, a refused own read takes
-the still and the film from the viewed item's read, as a film block does
+the still and the film from the open item's read, as a film block does
 (`AppFilmFile`, `useItemFilmStill`, which forgets a failed read so the next
 mount reads it again). Signed out, a shared set reads it
 through `GET /api/public/flashcards/{token}/films/{fileId}` and a shared
@@ -80,61 +68,147 @@ sample and student boards still take no film. Details:
 
 ### Quiz playback and agent authoring
 
-Quiz stems, groups and part blocks accept `{"type":"film","fileId":"…"}`. The editor's Insert menu opens the same picker as a flashcard. Readers open the film from its still. A saved thumbnail also replaces an embedded player on load or playback failure. Missing or inaccessible files keep the unavailable notice. Standalone shared quizzes resolve the film through `GET /api/public/quizzes/{token}/films/{fileId}`, and embedded quizzes through their parent note. Workspace and single clones remap film IDs ([single clones](#single-clones)). Item bank questions hold films too ([question banks](#question-banks)). Solutions, the shared exam bank, drawing boards and student answers have no film slot.
+Quiz stems, groups and part blocks accept `{"type":"film","fileId":"…"}`. The editor's Insert menu opens the same picker as a flashcard. Readers open the film from its still. A saved thumbnail also replaces an embedded player on load or playback failure. Missing or inaccessible files keep the unavailable notice. Standalone shared quizzes resolve the film through `GET /api/public/quizzes/{token}/films/{fileId}`, and embedded quizzes through their parent note. Copies remap film IDs ([copies](#copies-and-pastes)). Item bank questions hold films too ([question banks](#question-banks)). Solutions, the shared exam bank, drawing boards and student answers have no film slot.
 
-MCP's `get_guide` topic `films` links to the [open-source exporter](https://github.com/samyung0/cmv-manim/tree/main/manimgx) and covers export, validation, preview and uploading. Prefer Manim over graphs and charts for richer visuals. Use a note's `film` fence, `film` or `backFilm` on a card, a workspace canvas material card or a quiz block. Agent writes require a ready film in the destination workspace or a personal film outside workspaces.
+MCP's `get_guide` topic `films` links to the [open-source exporter](https://github.com/samyung0/cmv-manim/tree/main/manimgx) and covers export, validation, preview and uploading. Prefer Manim over graphs and charts for richer visuals. Use a note's `film` fence, `film` or `backFilm` on a card, a workspace canvas material card or a quiz block. Agent writes take any ready film the user manages (`store.CanLinkFilms`), or one the item shows already.
 
-### Single clones
+### Who links and who plays
 
-A note, set or quiz cloned alone (Clone to…, standalone items included; Epo
-2026-12-22, "Files next to the copy", "Drop it, as workspace clones do")
-takes the films its contents link (`materialdoc.FilmFileIDs`: a note's film
-blocks, card faces, question stems, groups and parts, in the item and a note's
-embedded rows) through `store.materialFilmCopiesTx`, each distinct film once:
+Whoever can open an item plays the films in it (Epo 2026-12-24, "if a person is
+able to link an asset A from another asset B, whoever can view or edit asset B
+can view asset A"). The rules, with the reasons, are in
+[`todo-asset-links.md`](../todo-asset-links.md).
 
-- In the destination already (the copy's workspace, or for a copy in No
-  workspace the cloner's own files there), it keeps its link.
-- Readable by the cloner, it is copied as an ordinary film file next to the
-  copy (the copy's topic, or the cloner's No workspace files), keeping its
-  name, on the same stored object, paid by the cloner, its thumbnail copied
-  after the commit; the copy links it. This is the read rule, as a pasted
-  picture is adopted, not the clone rule (Epo 2026-12-22, FC-M1, "Same as
-  pictures"): their own read, so a film hidden from members is not a
-  viewer's unless a quiz they can open shows it ([hidden films](#hidden-films)),
-  while a class student or a link or public viewer who can play a
-  film of another workspace gets a copy, though Clone to… refuses them the
-  film file itself; from a standalone item, any film of its owner's, which its
-  readers play. The copies count toward the destination workspace's file
-  total only, never an upload's batch cap ("Workspace total only"), and one
-  past the cloner's per-file cap refuses the clone with the upload's error.
-- Otherwise (hidden from the cloner, in a workspace they can't read, trashed,
-  not ready) it is dropped, as a workspace clone drops it, before the copy is
-  measured. In both clones a quiz question whose part held nothing else goes
-  with it, as it does for an image (`RewriteFilmFileIDs`).
+- **Manage** a film: you uploaded it, or you own or edit its workspace
+  (`managesFilmSQL`, `server/internal/store/film_links.go`). Whoever manages it
+  may link it into any item they edit, in any workspace or none: a note, set,
+  quiz, graded quiz or canvas. The pickers list those films, the item's own
+  place first and the others under their workspace's name
+  (`useLinkableFilmRows`, `useCanvasFilms`). A workspace canvas also lists the
+  films there that the person can only open. The lists read what the person can
+  open now, so a film they uploaded to a workspace they have since left is not
+  in them. A slide's picker keeps to the deck's place ([on slides](#on-slides)).
+- **The link** is a `file_links` row (migration 0229): the film, the item (or
+  the graded quiz, for its published questions), `shown` while the item's last
+  save has the film, and `opens` once someone who manages it linked it.
+  `opens` stays when that person loses access, or the film is hidden or moves,
+  or its workspace turns private. It ends when the film leaves the item, or is
+  trashed or deleted; an undo, by whoever edits the item, or a restore brings
+  it back. A film id written by
+  someone who doesn't manage the film gets a row that opens nothing, and plays
+  by the reader's own access.
+- **Who writes it.** Every content write records its films
+  (`syncFilmLinksTx`). A room's save doesn't say who typed, so it opens a film
+  only when everyone who edits the item manages it, as they do the workspace's
+  own. For any other film the writer is named first: a note's pass over what
+  was inserted or pasted (`AdoptFilms`), the pickers of quizzes, sets and
+  canvases (`POST /api/materials/{id}/films`, `useLinkFilms`, `LinkFilms`; a
+  canvas calls it for every film card the tab adds, a paste's in one request),
+  and an agent's edit (`checkAgentFilms`). A canvas copies no film: one pasted
+  by someone who can only open it plays by each reader's own access. Publishing
+  a graded quiz links its films to the assignment (`linkAssignmentFilmsTx`):
+  each opens when its quiz's own link does or it is the class's, not because
+  the publisher manages it.
+- **Reading.** `FilmEmbed` tries the reader's own read of the file, and on a 403
+  or 404 (not a 429, a server error or being offline) plays through the item:
+  `GET /api/materials/{id}/films/{fileId}` (`MaterialFilm`; a note's covers the
+  quizzes and sets in it), `GET /api/assignments/{id}/films/{fileId}` for a
+  graded quiz's staff and whoever started it (`AssignmentFilm`), or the public
+  routes on a shared page. The page around the film provides that read
+  (`ItemFilms`): the item's own page, its study, attempt and review pages, a
+  canvas, and every graded quiz page. The refusal is kept per film while the
+  item is open (`useItemFilmRead`), so neither a refetch nor another block of
+  the film restarts it. A film block a live editor just added can arrive before
+  its link is saved, so a refused item read is made once more after 3 s
+  (`usePublicFilm`'s `live`).
+- **Only there.** They get the film in that item, never its file: not the file
+  page, lists, search, chat, Recent or Clone to…. A closed or suspended owner's
+  films stop. A removed film may play until the item's next save.
+- A film a republish takes out of a graded quiz stops, unless a submitted copy
+  shows it. Before Start, a member plays none of them, and MCP
+  refuses them while the quiz is live for a member ([MCP](mcp.md), Epo
+  2026-12-23, "Every film in the quiz").
+
+### Copies and pastes
+
+Every copy follows one rule for the films it links (Epo 2026-12-23, "One rule
+everywhere"; 2026-12-24, "The same film, linked"): keep the link to a film
+whoever copies manages, wherever it is, with nothing copied or charged; else
+use the same stored film already where the copy goes; else copy it there,
+charged to whoever copies; else leave it out and name it.
+`planFilms` (`server/internal/store/film_copies.go`) decides, over the films a
+content links (`materialdoc.FilmFileIDs`: note blocks, card faces, question
+stems, groups and parts, embedded rows included), and `copyFilmsTx` makes the
+files. It serves a note, set or quiz cloned alone, a workspace clone, a quiz
+made or filled from a bank, a graded quiz made of a quiz, and a paste into a
+note (film blocks, and quizzes and sets with films of their own). A bank
+question's films are rows of its own under the same rule
+([question banks](#question-banks)).
+
+- **Already there**: a file of the destination workspace, or for a copy in No
+  workspace the cloner's own files there, on the same stored object, one
+  members see first, else one hidden from them, which the item plays. A trashed or unready one is not used; a
+  note's own pasted-back film keeps its id in the Trash too (`AdoptFilms`).
+- **Copied**: an ordinary film file next to the copy (its topic, or No
+  workspace), under the film's name, on the same stored object, its thumbnail
+  copied after the commit. A clone keeps the film's hidden flag; a paste, or a
+  quiz's copy, is hidden as its note or quiz is, and showing that later leaves
+  the film hidden in Files. It is the read rule, as a pasted picture is
+  adopted, not the clone rule (Epo 2026-12-22, FC-M1, "Same as pictures"): any
+  film they can open or play in an item (`filmReadable`, `playsFilm`), though
+  Clone to… refuses them the film file itself. The
+  copies are gated last, after the item and its pictures are charged, and count toward the destination workspace's
+  file total only, never an upload's batch cap ("Workspace total only").
+- **Left out**: past the copier's per-file cap, as a picture or clip past its
+  own is in every copy, named with the cap
+  (`droppedAssets`' `limitBytes` and `name`), or gone (one they can't play,
+  trashed, not ready). A quiz question whose part
+  held nothing else goes whole (`RewriteFilmFileIDs`), named by its number with
+  what it lost. A gone film in a question that stays goes unsaid, since the
+  source shows it can't be shown; a paste says how many are gone. The app puts
+  all of it in one toast (`leftOutText`, `src/lib/leftOut.ts`), and MCP's
+  `copy_item` answers `images_dropped`.
+
+A workspace clone takes its own film files with every other file, then copies
+the films its items link from elsewhere that the cloner can play and doesn't
+manage, when they fit the storage and file count left; when they
+do not, it goes on without them (`copyFittingFilmsTx`). It counts what it
+leaves out, oversized pictures and clips too, with its files ("some files
+were not copied"), without names. A graded quiz's copy of a quiz refuses rather
+than lose a question (`bank_questions_emptied`), since its marks are set.
+
+A pasted film block keeps a film the paster manages and copies another to the
+note's place (Epo 2026-12-24). The children pass ([plate-editor](frontend/plate-editor.md#stable-ids-and-persisted-node-data))
+sends the ids as `filmIds`, points the blocks that paste wrote at the answer's
+file or drops them, and leaves other blocks showing the same film alone. A film
+the note already showed when last saved, or was linked to before, keeps its id
+wherever its file is, so moving or duplicating a block, or undoing its removal,
+never drops it ("Blocks deleted"). The pass tells every editor to list files again (`children-ready` with `filesAdded`) and
+tells only the paster what was left out (`children-left-out`). Over the
+paster's storage or the workspace's file count, the block goes and they see the
+storage toast. Films are adopted after the pictures and quizzes, so a pass that
+fails makes no file; undoing a paste takes the block out and leaves the file it
+made in Files.
 
 Every cloned file records the files it descends from, nearest last, at most
 the nearest 32 ("Cap lineage at 32"; `files.copied_from`, migration 0227), so
 a slide's film link can find the film's copy ([on slides](#on-slides)).
 
-### Hidden films
+### Deleting a shown film
 
-A film in a class quiz has two routes, each with its own gate (Epo
-2026-12-23): Files, shut to members while the film is hidden, and the quiz,
-open to whoever can open the quiz. `hiddenQuizFilms`
-(`server/internal/store/bank_films.go`) is that second gate: a hidden film
-reads as a viewer's file (`FileReadRole`: `GET /api/files/{id}` and its links)
-for a member who can open a quiz of the workspace that shows it, or who started
-the graded quiz whose questions show it, or submitted a copy that does, which
-a republish without the film leaves as it was. A hidden quiz, or a graded quiz
-not started, leaves no way in. The check reads the workspace's quizzes for a
-hidden film only, never another hidden file, and once for all of a clone's.
-While a graded quiz is live for a member, MCP refuses every film its questions
-show, hidden or not ([MCP](mcp.md), Epo 2026-12-23, "Every film in the quiz").
-What a member plays this way their copies take too:
-a bank question, a single clone, and their workspace clone. Everything else
-keeps the hidden rule (`FileEffectiveRole`: lists, search, chat, Recent, Clone
-to… of the file itself). Notes and flashcard sets have no such route: a hidden
-film in one shows "can't be shown" to members.
+A deleted film leaves "This film can't be shown" wherever it is linked until it
+is restored. Deleting one, a selection with one, or a whole workspace that
+holds some says so first (Epo 2026-12-24, "warn for any item"): *Shown in
+"Waves" and 1 private file.* `POST /api/files/shown-in` (`{fileIds}`, or
+`{workspaceId}` for its films shown outside it; `store.FilmsShownIn`) answers
+the titles of the items the caller edits and the count of the others, only for
+films they manage. An item of someone else's where the film doesn't open isn't
+counted. A quiz or set inside a note counts as the note, a graded
+quiz's own quiz as the graded quiz. The trash dialogs and the workspace's delete
+dialog add the sentence (`filmsShownInQuery`, `filmWarning.ts`,
+`WorkspaceDeleteDialog.tsx`); other files ask nothing, and neither does moving,
+since the link stays. MCP's `trash_item` answers `shown_in` and
+`shown_in_others`. The in-app assistant's trash gives no warning.
 
 ### Question banks
 
@@ -145,26 +219,28 @@ film, in no workspace, charged to whoever added it.
 
 - Every bank write (`writeBankQuestionTx`: the bank dialog, Add to bank, MCP's
   `save_questions`, a bank copy, move or duplicate) keeps the question's own
-  films, copies any other the caller reads as they read files (a film hidden
-  from members is a viewer's only [through a quiz](#hidden-films); a bank copy takes the source question's
-  without asking) and deletes the rows the question no longer names. A film
+  films, copies any other the caller can open or play in an item (a bank copy
+  takes the source question's without asking) and deletes the rows the question no longer names. A film
   already the question's under another id (the same one picked again) keeps
   that row and charges nothing. A film gone or not theirs is left out and named
   in `droppedAssets`, and one that would leave a part empty refuses a save.
 - One past the caller's per-file cap (Epo 2026-12-23, "Leave out, tell them")
-  is left out of a bank copy, a duplicate and a quiz's copies, the rest copied,
-  with the cap as `droppedAssets`' `limitBytes`, which the app says in a toast
-  (`leftOutText`, `src/lib/leftOut.ts`). A save and a move refuse instead
-  (`file_too_large` with the film's `name`).
+  is left out of a bank copy, a duplicate, a quiz's copies and Add to bank
+  (`POST …/questions?copied=true`), the rest copied, and named in a toast
+  ([copies](#copies-and-pastes)). A save and a move refuse instead
+  (`file_too_large` with the film's `name`), as a move does a picture or clip
+  past its own cap, and a save one a part held alone.
 - A copied question that would be left with an empty part, a film or picture
   it held alone too large or gone, is left out whole (Epo 2026-12-23): its
-  `droppedAssets` carry `question`, its first text, and every film and picture
-  it would lose, and the toast names it and each reason. A copy with no question
+  `droppedAssets` carry `number`, the one its card shows, and every film and
+  picture it would lose, and the toast names it and each reason. A copy with no question
   left, and a move of one, refuse with
   `bank_questions_emptied` and the same list (`EmptiedQuestionsError`). A copy
   between banks checks storage and the bank's question cap with that question
   counted, so on a nearly full account the others are copied on their own
-  (known limit, Epo 2026-12-23).
+  (known limit, Epo 2026-12-23). A move needs storage only for what it adds to
+  the mover's account once the source questions are gone, nothing for their own
+  (Epo 2026-12-23, "Bank move storage"; `gateStorageGrowthTx`).
 - It opens for whoever reads the bank (`FileReadRole`, `bankFilmRole`): the
   question's card, dialog and viewer play it by `GET /api/files/{id}` and its
   links. As a file it does not exist: no file list, search, Recent or chat
@@ -185,8 +261,7 @@ film, in no workspace, charged to whoever added it.
   films"; `FilmPick` with no `materialId`). Save copies the one picked.
 - A quiz made from bank picks, or taking them (From the bank, MCP
   `copy_bank_questions`), links the same stored film already in its workspace
-  ("Use the one there"; `planBankFilms`), hidden or not, since the quiz plays
-  it ([hidden films](#hidden-films)); a trashed or unready one is not used, and
+  ("Use the one there"; `planFilms`), hidden or not; a trashed or unready one is not used, and
   one that goes before the quiz is written refuses the write. Any other film
   becomes one ordinary film file in the quiz's topic, whichever questions show
   it, counted toward the workspace's file total and hidden from members when
@@ -222,7 +297,8 @@ frame, the smallest valid CMV. Its tagged tube mesh rotates and scales
 without a timeline or sliders. Its file settings keep the background
 transparent and playback controls hidden.
 
-Notes and slides share the film picker. It opens in a grid and remembers the
+Notes and slides share the film picker, each with its own list of films ([who
+links and who plays](#who-links-and-who-plays)). It opens in a grid and remembers the
 last view on the device (`capy.filmPicker.view`). Both views use the file
 list's thumbnail URLs and show a film icon when an image is missing. Browsing
 doesn't open any players. The MSW gallery uses stills from the example scenes,

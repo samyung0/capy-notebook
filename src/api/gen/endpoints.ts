@@ -20,6 +20,7 @@ import type {
   AssignmentAnswersInputBody,
   AssignmentAttempt,
   AssignmentClosedInputBody,
+  AssignmentCopy,
   AssignmentDoneInputBody,
   AssignmentFormReq,
   AssignmentGradeInputBody,
@@ -40,6 +41,7 @@ import type {
   BankQuestionBatchParams,
   BankQuestionsCopyReq,
   BankQuestionsParams,
+  BankQuizCheckReq,
   BankQuizMade,
   BankQuizReq,
   BankReviewInputBody,
@@ -57,6 +59,7 @@ import type {
   CanvasSnapshotBody,
   ChatPageReq,
   CheckBankQuestionReq,
+  CheckBankQuizOutputBody,
   CheckQuizQuestionParams,
   CheckQuizQuestionReq,
   CheckReviewItemReq,
@@ -86,6 +89,7 @@ import type {
   CreateEventReq,
   CreateExtractionReq,
   CreateFlashcardSetReq,
+  CreateItemBankQuestionParams,
   CreateItemBankReq,
   CreateMaterialReq,
   CreateQuizReq,
@@ -115,6 +119,8 @@ import type {
   FileGradedQuizReq,
   FileLinks,
   FilePage,
+  FilmsShownInInputBody,
+  FilmsShownInOutputBody,
   Flashcard,
   FlashcardSet,
   Generate200,
@@ -150,6 +156,7 @@ import type {
   Label,
   LearningOverview,
   LibraryFigure,
+  LinkFilmsInputBody,
   ListAccountConversationsParams,
   ListAssignmentsParams,
   ListCanvasesParams,
@@ -182,6 +189,7 @@ import type {
   MaterialChildrenOutputBody,
   MaterialCollaborationState,
   MaterialCollaborationTokenBody,
+  MaterialCopy,
   MaterialIndexOutputBody,
   MaterialPage,
   MaterialRef,
@@ -1457,6 +1465,58 @@ const res = await fetch(getSetAssignmentDoneUrl(id),
 
   const data: setAssignmentDoneResponse['data'] = body ? JSON.parse(body) : undefined
   return { data, status: res.status, headers: res.headers } as setAssignmentDoneResponse
+}
+
+
+
+export type getAssignmentFilmResponse200 = {
+  data: AnonymousFilm
+  status: 200
+}
+
+export type getAssignmentFilmResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getAssignmentFilmResponseSuccess = (getAssignmentFilmResponse200) & {
+  headers: Headers;
+};
+export type getAssignmentFilmResponseError = (getAssignmentFilmResponseDefault) & {
+  headers: Headers;
+};
+
+export type getAssignmentFilmResponse = (getAssignmentFilmResponseSuccess | getAssignmentFilmResponseError)
+
+export const getGetAssignmentFilmUrl = (id: string,
+    fileId: string,) => {
+
+
+
+
+  return `/api/assignments/${id}/films/${fileId}`
+}
+
+/**
+ * @summary Get a film a graded quiz’s questions show, for its staff and members who started it
+ */
+export const getAssignmentFilm = async (id: string,
+    fileId: string, options?: RequestInit): Promise<getAssignmentFilmResponse> => {
+
+  const res = await fetch(getGetAssignmentFilmUrl(id,fileId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getAssignmentFilmResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getAssignmentFilmResponse
 }
 
 
@@ -5885,6 +5945,70 @@ const res = await fetch(getMoveFilesUrl(),
 
 
 
+export type listFilmsShownInResponse200 = {
+  data: FilmsShownInOutputBody
+  status: 200
+}
+
+export type listFilmsShownInResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listFilmsShownInResponseSuccess = (listFilmsShownInResponse200) & {
+  headers: Headers;
+};
+export type listFilmsShownInResponseError = (listFilmsShownInResponseDefault) & {
+  headers: Headers;
+};
+
+export type listFilmsShownInResponse = (listFilmsShownInResponseSuccess | listFilmsShownInResponseError)
+
+export const getListFilmsShownInUrl = () => {
+
+
+
+
+  return `/api/files/shown-in`
+}
+
+/**
+ * @summary Where films the caller manages are shown, for the warning before they are deleted
+ */
+export const listFilmsShownIn = async (filmsShownInInputBody: NonReadonly<FilmsShownInInputBody>, options?: RequestInit): Promise<listFilmsShownInResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+const res = await fetch(getListFilmsShownInUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(filmsShownInInputBody)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listFilmsShownInResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listFilmsShownInResponse
+}
+
+
+
 export type deleteFileResponse204 = {
   data: void
   status: 204
@@ -7847,19 +7971,28 @@ export type createItemBankQuestionResponseError = (createItemBankQuestionRespons
 
 export type createItemBankQuestionResponse = (createItemBankQuestionResponseSuccess | createItemBankQuestionResponseError)
 
-export const getCreateItemBankQuestionUrl = (bankId: string,) => {
+export const getCreateItemBankQuestionUrl = (bankId: string,
+    params?: CreateItemBankQuestionParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/api/item-banks/${bankId}/questions`
+  return stringifiedParams.length > 0 ? `/api/item-banks/${bankId}/questions?${stringifiedParams}` : `/api/item-banks/${bankId}/questions`
 }
 
 /**
  * @summary Copy a question into a bank the caller edits
  */
 export const createItemBankQuestion = async (bankId: string,
-    itemBankQuestionReq: NonReadonly<ItemBankQuestionReq>, options?: RequestInit): Promise<createItemBankQuestionResponse> => {
+    itemBankQuestionReq: NonReadonly<ItemBankQuestionReq>,
+    params?: CreateItemBankQuestionParams, options?: RequestInit): Promise<createItemBankQuestionResponse> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -7875,7 +8008,7 @@ export const createItemBankQuestion = async (bankId: string,
     }
     return headers;
   };
-const res = await fetch(getCreateItemBankQuestionUrl(bankId),
+const res = await fetch(getCreateItemBankQuestionUrl(bankId,params),
   {
     ...options,
     method: 'POST',
@@ -8138,6 +8271,71 @@ const res = await fetch(getCreateBankQuizUrl(bankId),
 
   const data: createBankQuizResponse['data'] = body ? JSON.parse(body) : {}
   return { data, status: res.status, headers: res.headers } as createBankQuizResponse
+}
+
+
+
+export type checkBankQuizResponse200 = {
+  data: CheckBankQuizOutputBody
+  status: 200
+}
+
+export type checkBankQuizResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type checkBankQuizResponseSuccess = (checkBankQuizResponse200) & {
+  headers: Headers;
+};
+export type checkBankQuizResponseError = (checkBankQuizResponseDefault) & {
+  headers: Headers;
+};
+
+export type checkBankQuizResponse = (checkBankQuizResponseSuccess | checkBankQuizResponseError)
+
+export const getCheckBankQuizUrl = (bankId: string,) => {
+
+
+
+
+  return `/api/item-banks/${bankId}/quizzes/check`
+}
+
+/**
+ * @summary What a quiz of picked bank questions would leave out; 422 bank_questions_emptied when none could be copied
+ */
+export const checkBankQuiz = async (bankId: string,
+    bankQuizCheckReq: NonReadonly<BankQuizCheckReq>, options?: RequestInit): Promise<checkBankQuizResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+const res = await fetch(getCheckBankQuizUrl(bankId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(bankQuizCheckReq)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: checkBankQuizResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as checkBankQuizResponse
 }
 
 
@@ -9233,7 +9431,7 @@ const res = await fetch(getCreateMaterialBoardUrl(id),
 
 
 export type cloneMaterialResponse201 = {
-  data: Material
+  data: MaterialCopy
   status: 201
 }
 
@@ -9537,7 +9735,7 @@ const res = await fetch(getCreateMaterialDiscussionUrl(id),
 
 
 export type createEmbeddedMaterialResponse201 = {
-  data: Material
+  data: MaterialCopy
   status: 201
 }
 
@@ -9601,6 +9799,71 @@ const res = await fetch(getCreateEmbeddedMaterialUrl(id),
 
 
 
+export type linkMaterialFilmsResponse204 = {
+  data: void
+  status: 204
+}
+
+export type linkMaterialFilmsResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type linkMaterialFilmsResponseSuccess = (linkMaterialFilmsResponse204) & {
+  headers: Headers;
+};
+export type linkMaterialFilmsResponseError = (linkMaterialFilmsResponseDefault) & {
+  headers: Headers;
+};
+
+export type linkMaterialFilmsResponse = (linkMaterialFilmsResponseSuccess | linkMaterialFilmsResponseError)
+
+export const getLinkMaterialFilmsUrl = (id: string,) => {
+
+
+
+
+  return `/api/materials/${id}/films`
+}
+
+/**
+ * @summary Link films the caller puts in a quiz, set or canvas they edit: ones they manage then play for whoever opens it
+ */
+export const linkMaterialFilms = async (id: string,
+    linkFilmsInputBody: NonReadonly<LinkFilmsInputBody>, options?: RequestInit): Promise<linkMaterialFilmsResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+const res = await fetch(getLinkMaterialFilmsUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(linkFilmsInputBody)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: linkMaterialFilmsResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as linkMaterialFilmsResponse
+}
+
+
+
 export type getMaterialFilmResponse200 = {
   data: AnonymousFilm
   status: 200
@@ -9630,7 +9893,7 @@ export const getGetMaterialFilmUrl = (id: string,
 }
 
 /**
- * @summary Get a film a shared material links, for a signed-in reader who may view it
+ * @summary Get a film an item shows, for a signed-in reader who may view the item
  */
 export const getMaterialFilm = async (id: string,
     fileId: string, options?: RequestInit): Promise<getMaterialFilmResponse> => {
@@ -11193,7 +11456,7 @@ export const getGetAnonymousFlashcardFilmUrl = (token: string,
 }
 
 /**
- * @summary Get a film a shared set’s card links, owned by the set’s owner
+ * @summary Get a film a shared set’s card shows
  */
 export const getAnonymousFlashcardFilm = async (token: string,
     fileId: string, options?: RequestInit): Promise<getAnonymousFlashcardFilmResponse> => {
@@ -11399,7 +11662,7 @@ export const getGetAnonymousNoteFilmUrl = (token: string,
 }
 
 /**
- * @summary Get a film linked and owned by a shared note’s owner
+ * @summary Get a film a shared note shows
  */
 export const getAnonymousNoteFilm = async (token: string,
     fileId: string, options?: RequestInit): Promise<getAnonymousNoteFilmResponse> => {
@@ -11912,7 +12175,7 @@ export const getGetAnonymousQuizFilmUrl = (token: string,
 }
 
 /**
- * @summary Get a film a shared quiz question links, owned by the quiz’s owner
+ * @summary Get a film a shared quiz question shows
  */
 export const getAnonymousQuizFilm = async (token: string,
     fileId: string, options?: RequestInit): Promise<getAnonymousQuizFilmResponse> => {
@@ -12694,7 +12957,7 @@ export const getQuizForEdit = async (id: string, options?: RequestInit): Promise
 
 
 export type copyQuizToGradedQuizResponse201 = {
-  data: Assignment
+  data: AssignmentCopy
   status: 201
 }
 

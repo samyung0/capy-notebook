@@ -10,6 +10,7 @@ import { ErrorState } from '@/components/app/ErrorState';
 import { SkeletonList } from '@/components/ui/feedback';
 import { IconButton } from '@/components/ui/IconButton';
 import { UnderlineLink } from '@/components/ui/UnderlineLink';
+import { ItemFilms } from '@/features/films/ItemFilms';
 import { m } from '@/i18n';
 import { unexpectedErrorId } from '@/lib/errors';
 import { PracticeFrame } from '../practice/studyPage';
@@ -137,30 +138,32 @@ export function AssignmentAttemptPage({
     );
   if (data.status === 'running')
     return (
-      <AssignmentTake
-        attempt={data}
-        leave={
-          <IconButton
-            asChild
-            className="rounded-input p-1.5"
-            icon="navigationBack"
-            label={m.assignment_leave()}
-            size="sm"
-            variant="ghost-hover"
-          >
-            <Link
-              {...assignmentsLink(data.workspaceId, {
-                assignment: data.assignmentId,
-                // Staff taking their own come back to their own view too.
-                own: true,
-              })}
-            />
-          </IconButton>
-        }
-        onClosed={closedHere}
-        questionPaper={questionPaperOf(assignment)}
-        workspaceId={data.workspaceId}
-      />
+      <ItemFilms assignmentId={data.assignmentId}>
+        <AssignmentTake
+          attempt={data}
+          leave={
+            <IconButton
+              asChild
+              className="rounded-input p-1.5"
+              icon="navigationBack"
+              label={m.assignment_leave()}
+              size="sm"
+              variant="ghost-hover"
+            >
+              <Link
+                {...assignmentsLink(data.workspaceId, {
+                  assignment: data.assignmentId,
+                  // Staff taking their own come back to their own view too.
+                  own: true,
+                })}
+              />
+            </IconButton>
+          }
+          onClosed={closedHere}
+          questionPaper={questionPaperOf(assignment)}
+          workspaceId={data.workspaceId}
+        />
+      </ItemFilms>
     );
   if (ranHere.current && !seenResults && assignment)
     return (
@@ -177,10 +180,12 @@ export function AssignmentAttemptPage({
       </PracticeFrame>
     );
   return (
-    <AttemptResults
-      assignment={assignment}
-      attempt={data}
-      fromProfile={fromProfile}
-    />
+    <ItemFilms assignmentId={data.assignmentId}>
+      <AttemptResults
+        assignment={assignment}
+        attempt={data}
+        fromProfile={fromProfile}
+      />
+    </ItemFilms>
   );
 }

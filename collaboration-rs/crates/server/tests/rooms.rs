@@ -3155,6 +3155,85 @@ async fn a_graded_quiz_refuses_viewers_its_room() {
     refused(assignee, "the assignee after the close").await;
 }
 
+/// A hidden note attached to a posted assignment (Epo 2026-12-24) opens its
+/// read room to the member given it, not to another member, nor to either
+/// while the assignment is a draft (Go's materialHiddenFromSQL).
+#[tokio::test]
+async fn an_attached_hidden_note_opens_for_the_member_given_it() {
+    let Some(env) = env() else { return };
+    let server = start(&env).await;
+    let client = db(&env).await;
+    let (owner, note) = note(&env, "read me").await;
+    let (assignee, other) = (user(&env).await, user(&env).await);
+    let workspace = format!("ws_it_{}", uuid_like());
+    let assignment = format!("as_it_{}", uuid_like());
+    client
+        .execute(
+            "INSERT INTO workspaces (id,user_id,name,kind) VALUES ($1,$2,'IT','class')",
+            &[&workspace, &owner],
+        )
+        .await
+        .expect("workspace");
+    client
+        .execute(
+            "INSERT INTO workspace_members (workspace_id,user_id,role) VALUES ($1,$2,'viewer'), ($1,$3,'viewer')",
+            &[&workspace, &assignee, &other],
+        )
+        .await
+        .expect("members");
+    client
+        .execute(
+            "UPDATE materials SET workspace_id=$2, workspace_name='IT', hidden=true WHERE id=$1",
+            &[&note, &workspace],
+        )
+        .await
+        .expect("note in the class");
+    client
+        .execute(
+            "INSERT INTO assignments (id,workspace_id,created_by,kind,title,due_at,assign_all,draft)
+             VALUES ($1,$2,$3,'unmarked','IT',now()+interval '1 hour',false,true)",
+            &[&assignment, &workspace, &owner],
+        )
+        .await
+        .expect("assignment");
+    client
+        .execute(
+            "INSERT INTO assignment_files (assignment_id,material_id,position) VALUES ($1,$2,0)",
+            &[&assignment, &note],
+        )
+        .await
+        .expect("attached");
+    client
+        .execute(
+            "INSERT INTO assignment_assignees (assignment_id,user_id) VALUES ($1,$2)",
+            &[&assignment, &assignee],
+        )
+        .await
+        .expect("assignee");
+    let room = format!("material:{note}:schema:1");
+    let refused = |user: String, why: &'static str| {
+        let (room, port) = (room.clone(), server.port);
+        async move {
+            let mut peer = Client::open(port).await;
+            peer.join(&room, &token(&room, &user, "read")).await;
+            let reason = text_payload(&peer.until(2).await.expect(why));
+            assert_eq!(reason, "collaboration-forbidden", "{why}");
+        }
+    };
+    refused(assignee.clone(), "while a draft").await;
+    client
+        .execute(
+            "UPDATE assignments SET draft=false WHERE id=$1",
+            &[&assignment],
+        )
+        .await
+        .expect("post");
+    refused(other, "a member it was not given to").await;
+    let mut reader = Client::open(server.port).await;
+    reader.joined(&room, &token(&room, &assignee, "read")).await;
+    assert!(reader.settle(|c| c.block_text() == "read me").await);
+}
+
 /// The version gate: a JOIN or draft send without the client protocol (a tab
 /// from before the gate), below its family's minimum (`MIN_MATERIAL`,
 /// `MIN_SOURCE`, read from `protocol.rs`) or above the server's own (a
@@ -11862,6 +11941,10 @@ async fn asset_trashed(client: &tokio_postgres::Client, id: &str) -> bool {
         .get(0)
 }
 
+fn film_block(id: &str, file: &str) -> serde_json::Value {
+    serde_json::json!({ "type": "film", "id": id, "fileId": file, "children": [{ "text": "" }] })
+}
+
 fn image_block(id: &str, asset: &str) -> serde_json::Value {
     serde_json::json!({ "type": "img", "id": id, "assetId": asset, "children": [{ "text": "" }] })
 }
@@ -11971,9 +12054,12 @@ async fn an_image_the_agent_removes_is_trashed_and_its_undo_restores_it() {
 /// object and a new set under the note, charged to the note's payer). The
 /// note's own trashed image (a cut whose save trashed it, then the paste or
 /// an undo) keeps its id, comes out of the trash, and every editor hears
-/// `children-ready` naming it. Over the payer's quota the copy is refused:
-/// the block goes for both peers and only the writer hears
-/// `children-refused`.
+/// `children-ready` naming it. A pasted film the writer manages stays linked
+/// (Epo 2026-12-24); one they only watch becomes a file of the note's place,
+/// which every editor hears of (`filesAdded`), and one
+/// that is gone is dropped, which only the writer hears (`children-left-out`).
+/// Over the payer's quota the copy is refused: the block goes for both peers
+/// and only the writer hears `children-refused`.
 #[tokio::test]
 async fn pasted_children_become_the_notes_own_for_both_peers() {
     let Some(env) = env() else { return };
@@ -12025,6 +12111,34 @@ async fn pasted_children_become_the_notes_own_for_both_peers() {
         )
         .await
         .expect("trash own");
+    let teacher = crate::user(&env).await;
+    let workspace = format!("ws_it_{suffix}");
+    client
+        .execute(
+            "INSERT INTO workspaces (id,user_id,name,privacy) VALUES ($1,$2,'IT','private')",
+            &[&workspace, &teacher],
+        )
+        .await
+        .expect("workspace");
+    client
+        .execute(
+            "INSERT INTO workspace_members (workspace_id,user_id,role) VALUES ($1,$2,'viewer')",
+            &[&workspace, &user],
+        )
+        .await
+        .expect("membership");
+    let film = format!("f_it_film_{suffix}");
+    let managed = format!("f_it_managed_{suffix}");
+    let gone = format!("f_it_gone_{suffix}");
+    for (id, uploader) in [(&film, &teacher), (&managed, &user)] {
+        client
+            .execute(
+                "INSERT INTO files (id,workspace_id,user_id,name,kind,size_bytes,status,blob_path) VALUES ($1,$2,$3,'wave.cmv','film',100,'ready','films/'||$1)",
+                &[id, &workspace, uploader],
+            )
+            .await
+            .expect("film");
+    }
     let charged_before = charged(&client, &user).await;
 
     let room = format!("material:{target}:schema:1");
@@ -12042,6 +12156,9 @@ async fn pasted_children_become_the_notes_own_for_both_peers() {
                 "type": "material_ref", "id": "set-pasted", "materialId": set,
                 "refKind": "flashcards", "children": [{ "text": "" }],
             }),
+            film_block("film-pasted", &film),
+            film_block("film-managed", &managed),
+            film_block("film-gone", &gone),
             image_block("img-own", &own),
         ],
     )
@@ -12058,6 +12175,9 @@ async fn pasted_children_become_the_notes_own_for_both_peers() {
             .is_some_and(|block| block["assetId"] != foreign.as_str())
             && c.block("set-pasted")
                 .is_some_and(|block| block["materialId"] != set.as_str())
+            && c.block("film-pasted")
+                .is_some_and(|block| block["fileId"] != film.as_str())
+            && c.block("film-gone").is_none()
     };
     assert!(a.settle(moved).await, "{:?}", a.block("img-pasted"));
     assert!(b.settle(moved).await, "{:?}", b.block("img-pasted"));
@@ -12071,9 +12191,28 @@ async fn pasted_children_become_the_notes_own_for_both_peers() {
         .to_owned();
     assert_eq!(a.block("img-pasted").unwrap()["assetId"], copy.as_str());
     assert_eq!(b.block("img-own").unwrap()["assetId"], own.as_str());
-    for peer in [&mut a, &mut b] {
-        let (ready, _) = peer.stateless("children-ready").await;
+    for peer in [&a, &b] {
+        assert_eq!(
+            peer.block("film-managed").unwrap()["fileId"],
+            managed.as_str()
+        );
+    }
+    let film_copy = b.block("film-pasted").unwrap()["fileId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(
+        a.block("film-pasted").unwrap()["fileId"],
+        film_copy.as_str()
+    );
+    let (left, _) = a.stateless("children-left-out").await;
+    assert_eq!(left["droppedAssets"].as_array().map(Vec::len), Some(1));
+    assert_eq!(left["droppedAssets"][0]["assetId"], gone.as_str(), "{left}");
+    for (writer, peer) in [(true, &mut a), (false, &mut b)] {
+        let (ready, before) = peer.stateless("children-ready").await;
         assert_eq!(ready["assetIds"], serde_json::json!([own]), "{ready}");
+        assert_eq!(ready["filesAdded"], true, "{ready}");
+        assert!(writer || before.iter().all(|m| m["type"] != "children-left-out"));
     }
 
     // The copies: the note's own rows, the image on the source's object.
@@ -12098,6 +12237,16 @@ async fn pasted_children_become_the_notes_own_for_both_peers() {
     assert_eq!(row.get::<_, String>(0), target);
     assert_eq!(row.get::<_, String>(1), "flashcards");
     let set_bytes: i64 = row.get(2);
+    let row = client
+        .query_one(
+            "SELECT workspace_id IS NULL, user_id, blob_path FROM files WHERE id=$1",
+            &[&film_copy],
+        )
+        .await
+        .expect("film copy");
+    assert!(row.get::<_, bool>(0), "the note is in no workspace");
+    assert_eq!(row.get::<_, String>(1), user);
+    assert_eq!(row.get::<_, String>(2), format!("films/{film}"));
     let restored: bool = client
         .query_one(
             "SELECT trashed_at IS NULL FROM editor_assets WHERE id=$1",
@@ -12109,7 +12258,7 @@ async fn pasted_children_become_the_notes_own_for_both_peers() {
     assert!(restored, "the note's own image left the trash");
     assert_eq!(
         charged(&client, &user).await - charged_before,
-        100 + set_bytes
+        200 + set_bytes
     );
 
     // 50 bytes short of the payer's quota (under it, so the owner still
@@ -19551,7 +19700,7 @@ async fn canvas_of(
         "schemaVersion": 1,
         "value": [{
             "type": "canvas_board", "id": "board", "children": [{ "text": "" }],
-            "version": 0, "images": [],
+            "version": 0, "images": [], "films": [],
         }],
     });
     db(env)
@@ -21509,7 +21658,7 @@ async fn a_board_projects_its_block_with_the_version_and_sorted_images() {
             "content": { "schemaVersion": 1, "value": [{
                 "type": "canvas_board", "id": "board", "children": [{ "text": "" }],
                 "version": version,
-                "images": images_of(&[a, b, later]),
+                "images": images_of(&[a, b, later]), "films": [],
             }] },
         }))
     );
@@ -21640,7 +21789,7 @@ async fn a_boards_fold_sends_the_projection_of_its_new_base() {
     let erased = stored_version(&env, &material).await;
     let block = serde_json::json!({
         "type": "canvas_board", "id": "board", "children": [{ "text": "" }],
-        "version": erased, "images": [],
+        "version": erased, "images": [], "films": [],
     });
     let sent = kept
         .at(&material, erased)
@@ -22007,7 +22156,7 @@ async fn a_board_with_a_stale_base_projection_is_replayed() {
     assert!(log_folded(&env, &material).await);
     let seed = serde_json::json!([{
         "type": "canvas_board", "id": "board", "children": [{ "text": "" }],
-        "version": 1, "images": [],
+        "version": 1, "images": [], "films": [],
     }]);
     db(&env)
         .await
@@ -22125,9 +22274,9 @@ async fn agent_edits_and_commands_are_refused_for_a_canvas() {
     );
     let command = serde_json::json!({
         "actorUserId": user,
-        "expectedBlock": { "type": "canvas_board", "id": "board", "children": [{ "text": "" }], "version": 0, "images": [] },
+        "expectedBlock": { "type": "canvas_board", "id": "board", "children": [{ "text": "" }], "version": 0, "images": [], "films": [] },
         "materialId": material,
-        "replacementBlock": { "type": "canvas_board", "id": "board", "children": [{ "text": "" }], "version": 1, "images": [] },
+        "replacementBlock": { "type": "canvas_board", "id": "board", "children": [{ "text": "" }], "version": 1, "images": [], "films": [] },
         "room": room,
         "type": "replace-block",
     });

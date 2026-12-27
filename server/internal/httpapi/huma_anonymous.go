@@ -77,10 +77,12 @@ func (a *api) registerAnonymousMaterials(api huma.API) {
 	reg(api, http.MethodGet, "/api/public/flashcards/{token}/assets/{assetId}", "getAnonymousFlashcardAsset", "Sharing", "Get a shared flashcard image URL", http.StatusOK, a.getAnonymousFlashcardAsset)
 	reg(api, http.MethodGet, "/api/public/notes/{token}", "getAnonymousNote", "Sharing", "Get a shared note for signed-out visitors", http.StatusOK, a.getAnonymousNote)
 	reg(api, http.MethodGet, "/api/public/notes/{token}/assets/{assetId}", "getAnonymousNoteAsset", "Sharing", "Get a shared note image URL", http.StatusOK, a.getAnonymousNoteAsset)
-	reg(api, http.MethodGet, "/api/public/notes/{token}/films/{fileId}", "getAnonymousNoteFilm", "Sharing", "Get a film linked and owned by a shared note’s owner", http.StatusOK, a.getAnonymousNoteFilm)
-	reg(api, http.MethodGet, "/api/public/flashcards/{token}/films/{fileId}", "getAnonymousFlashcardFilm", "Sharing", "Get a film a shared set’s card links, owned by the set’s owner", http.StatusOK, a.getAnonymousFlashcardFilm)
-	reg(api, http.MethodGet, "/api/public/quizzes/{token}/films/{fileId}", "getAnonymousQuizFilm", "Sharing", "Get a film a shared quiz question links, owned by the quiz’s owner", http.StatusOK, a.getAnonymousQuizFilm)
-	reg(api, http.MethodGet, "/api/materials/{id}/films/{fileId}", "getMaterialFilm", "Sharing", "Get a film a shared material links, for a signed-in reader who may view it", http.StatusOK, a.getMaterialFilm)
+	reg(api, http.MethodGet, "/api/public/notes/{token}/films/{fileId}", "getAnonymousNoteFilm", "Sharing", "Get a film a shared note shows", http.StatusOK, a.getAnonymousNoteFilm)
+	reg(api, http.MethodGet, "/api/public/flashcards/{token}/films/{fileId}", "getAnonymousFlashcardFilm", "Sharing", "Get a film a shared set’s card shows", http.StatusOK, a.getAnonymousFlashcardFilm)
+	reg(api, http.MethodGet, "/api/public/quizzes/{token}/films/{fileId}", "getAnonymousQuizFilm", "Sharing", "Get a film a shared quiz question shows", http.StatusOK, a.getAnonymousQuizFilm)
+	reg(api, http.MethodGet, "/api/materials/{id}/films/{fileId}", "getMaterialFilm", "Sharing", "Get a film an item shows, for a signed-in reader who may view the item", http.StatusOK, a.getMaterialFilm)
+	reg(api, http.MethodPost, "/api/materials/{id}/films", "linkMaterialFilms", "Sharing", "Link films the caller puts in a quiz, set or canvas they edit: ones they manage then play for whoever opens it", http.StatusNoContent, a.linkMaterialFilms)
+	reg(api, http.MethodGet, "/api/assignments/{id}/films/{fileId}", "getAssignmentFilm", "Assignments", "Get a film a graded quiz’s questions show, for its staff and members who started it", http.StatusOK, a.getAssignmentFilm)
 	reg(api, http.MethodGet, "/api/public/quizzes/{token}/boards/{assetId}", "getAnonymousQuizBoard", "Sharing", "Get a board a shared quiz shows, as board JSON", http.StatusOK, a.getAnonymousQuizBoard)
 	reg(api, http.MethodGet, "/api/public/notes/{token}/boards/{assetId}", "getAnonymousNoteBoard", "Sharing", "Get a board a shared note's embedded quiz shows, as board JSON", http.StatusOK, a.getAnonymousNoteBoard)
 	a.registerAnonymousGrading(api)
@@ -270,7 +272,7 @@ func (a *api) getAnonymousNoteFilm(ctx context.Context, in *anonymousFilmInput) 
 	if err != nil {
 		return nil, err
 	}
-	film, err := a.s.AnonymousNoteFilm(ctx, id, in.FileID)
+	film, err := a.s.AnonymousFilm(ctx, id, "note", in.FileID)
 	if err != nil {
 		return nil, hErr(err)
 	}
@@ -283,7 +285,7 @@ func (a *api) getAnonymousFlashcardFilm(ctx context.Context, in *anonymousFilmIn
 	if err != nil {
 		return nil, err
 	}
-	film, err := a.s.AnonymousFlashcardFilm(ctx, id, in.FileID)
+	film, err := a.s.AnonymousFilm(ctx, id, "flashcards", in.FileID)
 	if err != nil {
 		return nil, hErr(err)
 	}
@@ -295,7 +297,7 @@ func (a *api) getAnonymousQuizFilm(ctx context.Context, in *anonymousFilmInput) 
 	if err != nil {
 		return nil, err
 	}
-	film, err := a.s.AnonymousQuizFilm(ctx, id, in.FileID)
+	film, err := a.s.AnonymousFilm(ctx, id, "quiz", in.FileID)
 	if err != nil {
 		return nil, hErr(err)
 	}
@@ -307,9 +309,9 @@ type materialFilmInput struct {
 	FileID string `path:"fileId"`
 }
 
-// getMaterialFilm plays a film a shared material links for a signed-in
-// reader who may view the item, even without access to the film's file or
-// workspace, as a signed-out visitor plays it (Epo 2026-12-18).
+// getMaterialFilm plays a film an item shows for a signed-in reader who may
+// view the item, even without access to the film's file or workspace, as a
+// signed-out visitor plays it (Epo 2026-12-18, 2026-12-24).
 func (a *api) getMaterialFilm(ctx context.Context, in *materialFilmInput) (*anonymousFilmOutput, error) {
 	if _, err := a.s.MaterialEffectiveRole(ctx, userID(ctx), in.ID); err != nil {
 		return nil, hErr(err)
@@ -321,7 +323,30 @@ func (a *api) getMaterialFilm(ctx context.Context, in *materialFilmInput) (*anon
 	return a.signedAnonymousFilm(ctx, film)
 }
 
-func (a *api) signedAnonymousFilm(ctx context.Context, film store.AnonymousFilmFile) (*anonymousFilmOutput, error) {
+// getAssignmentFilm is getMaterialFilm for a graded quiz's frozen questions.
+func (a *api) getAssignmentFilm(ctx context.Context, in *materialFilmInput) (*anonymousFilmOutput, error) {
+	film, err := a.s.AssignmentFilm(ctx, userID(ctx), in.ID, in.FileID)
+	if err != nil {
+		return nil, hErr(err)
+	}
+	return a.signedAnonymousFilm(ctx, film)
+}
+
+type linkFilmsInput struct {
+	ID   string `path:"id"`
+	Body struct {
+		FileIDs []string `json:"fileIds" minItems:"1" maxItems:"100" nullable:"false"`
+	}
+}
+
+func (a *api) linkMaterialFilms(ctx context.Context, in *linkFilmsInput) (*struct{}, error) {
+	if err := a.requireAccountEdit(ctx); err != nil {
+		return nil, err
+	}
+	return nil, hErr(a.s.LinkFilms(ctx, userID(ctx), in.ID, in.Body.FileIDs))
+}
+
+func (a *api) signedAnonymousFilm(ctx context.Context, film store.ItemFilmFile) (*anonymousFilmOutput, error) {
 	if a.blob == nil {
 		return nil, hErr(errors.New("blob store not configured"))
 	}

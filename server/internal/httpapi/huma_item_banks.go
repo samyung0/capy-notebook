@@ -158,6 +158,7 @@ type ItemBankQuestionReq struct {
 
 type createItemBankQuestionInput struct {
 	BankID string `path:"bankId" maxLength:"64"`
+	Copied bool   `query:"copied" doc:"The question is a copy of another item's (Add to bank): a film over the caller's per-file plan cap is left out and named (droppedAssets), where a save is refused"`
 	Body   ItemBankQuestionReq
 }
 
@@ -176,7 +177,7 @@ type updateItemBankQuestionInput struct {
 // write left out.
 type ItemBankQuestionWrite struct {
 	store.ItemBankQuestion
-	DroppedAssets []store.DroppedAsset `json:"droppedAssets" nullable:"false" doc:"Images and films (by file id) the question named that were left out: the caller cannot read them, they are not ready, a cover, an image over the caller's plan cap, or neither"`
+	DroppedAssets []store.DroppedAsset `json:"droppedAssets" nullable:"false" doc:"Images and films (by file id) the question named that were left out: the caller cannot read them, they are not ready, a cover, over the caller's plan cap for one, or neither"`
 }
 
 type itemBankQuestionOutput struct {
@@ -198,7 +199,7 @@ type BankQuizReq struct {
 type BankQuizMade struct {
 	apimodel.Material
 	QuestionIDs   []string             `json:"questionIds" nullable:"false" doc:"The new quiz's question ids, in the order of questionIds, without a question left out (droppedAssets)"`
-	DroppedAssets []store.DroppedAsset `json:"droppedAssets" nullable:"false" doc:"Images and films the copies left out, by the bank question copied: not ready, no longer there, or a film over the caller's per-file plan cap"`
+	DroppedAssets []store.DroppedAsset `json:"droppedAssets" nullable:"false" doc:"Images and films the copies left out, by the bank question copied: not ready, no longer there, or over the caller's plan cap for one"`
 }
 
 type bankQuizOutput struct {
@@ -208,6 +209,24 @@ type bankQuizOutput struct {
 type createBankQuizInput struct {
 	BankID string `path:"bankId" maxLength:"64"`
 	Body   BankQuizReq
+}
+
+// BankQuizCheckReq asks what a quiz of picked bank questions would leave out.
+type BankQuizCheckReq struct {
+	WorkspaceID string `json:"workspaceId" minLength:"1" maxLength:"64" doc:"The workspace the quiz would be made in; the caller edits it"`
+	// maxItems is fieldlimits.QuizParts: every question holds a part.
+	QuestionIDs []string `json:"questionIds" nullable:"false" minItems:"1" maxItems:"150" uniqueItems:"true" doc:"The bank questions picked"`
+}
+
+type checkBankQuizInput struct {
+	BankID string `path:"bankId" maxLength:"64"`
+	Body   BankQuizCheckReq
+}
+
+type checkBankQuizOutput struct {
+	Body struct {
+		DroppedAssets []store.DroppedAsset `json:"droppedAssets" nullable:"false" doc:"Images and films the copies would leave out, as createBankQuiz answers them; one with a number names a question that cannot be copied"`
+	}
 }
 
 // BankQuestionsCopyReq copies picked bank questions for a quiz's editor
@@ -227,7 +246,7 @@ type copyBankQuestionsInput struct {
 type copyBankQuestionsOutput struct {
 	Body struct {
 		Questions     []map[string]any     `json:"questions" nullable:"false" doc:"The copies in the shared question format, in the order asked: for the editor to insert through the quiz's live rooms, or with insert as added"`
-		DroppedAssets []store.DroppedAsset `json:"droppedAssets" nullable:"false" doc:"Images and films the copies left out, by the bank question copied: not ready, no longer there, or a film over the caller's per-file plan cap"`
+		DroppedAssets []store.DroppedAsset `json:"droppedAssets" nullable:"false" doc:"Images and films the copies left out, by the bank question copied: not ready, no longer there, or over the caller's plan cap for one"`
 	}
 }
 
@@ -263,6 +282,8 @@ func (a *api) registerItemBanks(api huma.API) {
 		"Replace a bank question and its tags", http.StatusOK, materialRequestMaxBytes, a.updateItemBankQuestion)
 	reg(api, http.MethodDelete, "/api/item-banks/{bankId}/questions/{id}", "deleteItemBankQuestion", tag,
 		"Delete a bank question", http.StatusNoContent, a.deleteItemBankQuestion)
+	reg(api, http.MethodPost, "/api/item-banks/{bankId}/quizzes/check", "checkBankQuiz", tag,
+		"What a quiz of picked bank questions would leave out; 422 bank_questions_emptied when none could be copied", http.StatusOK, a.checkBankQuiz)
 	reg(api, http.MethodPost, "/api/item-banks/{bankId}/quizzes", "createBankQuiz", tag,
 		"Copy picked bank questions, images and all, into a new quiz in a workspace the caller edits", http.StatusCreated, a.createBankQuiz)
 	reg(api, http.MethodPost, "/api/quizzes/{id}/bank-questions", "copyBankQuestionsToQuiz", tag,
@@ -459,7 +480,11 @@ func (a *api) createItemBankQuestion(ctx context.Context, in *createItemBankQues
 	if err := a.requireAccountEdit(ctx); err != nil {
 		return nil, err
 	}
-	item, err := a.s.CreateItemBankQuestion(ctx, userID(ctx), in.BankID, in.Body.Question, tags)
+	create := a.s.CreateItemBankQuestion
+	if in.Copied {
+		create = a.s.AddToItemBank
+	}
+	item, err := create(ctx, userID(ctx), in.BankID, in.Body.Question, tags)
 	if err != nil {
 		return nil, bankError(err)
 	}
@@ -543,6 +568,22 @@ func (a *api) createBankQuiz(ctx context.Context, in *createBankQuizInput) (*ban
 		return nil, err
 	}
 	return &bankQuizOutput{Body: BankQuizMade{Material: made.Body, QuestionIDs: ids, DroppedAssets: droppedList(copied.Dropped)}}, nil
+}
+
+func (a *api) checkBankQuiz(ctx context.Context, in *checkBankQuizInput) (*checkBankQuizOutput, error) {
+	if err := a.assertWorkspaceEditor(ctx, in.Body.WorkspaceID); err != nil {
+		return nil, hErr(err)
+	}
+	dropped, err := a.s.CheckBankQuiz(ctx, userID(ctx), in.BankID, in.Body.WorkspaceID, in.Body.QuestionIDs)
+	if errors.Is(err, materialdoc.ErrInvalid) {
+		return nil, huma.Error422UnprocessableEntity(err.Error())
+	}
+	if err != nil {
+		return nil, bankError(err)
+	}
+	out := &checkBankQuizOutput{}
+	out.Body.DroppedAssets = droppedList(dropped)
+	return out, nil
 }
 
 // quizQuestionIDs lists a quiz document's question ids, in order.

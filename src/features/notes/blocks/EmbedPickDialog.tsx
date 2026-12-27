@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useOwnedFiles, useOwnedMaterials } from '@/api/hooks';
+import type { SourceFile } from '@/api/types';
 import { ListViewToggle, useListView } from '@/components/app/ListToolbar';
 import { Button } from '@/components/ui/Button';
 import { SimpleDialog } from '@/components/ui/Dialog';
@@ -30,8 +31,7 @@ const SEARCH = {
 };
 
 /** Where a note sits: its workspace's items, or the person's own items in no
- * workspace for a note in none (Epo 2026-11-27); undefined is everything they
- * can open, for a bank's question (Epo 2026-12-22). */
+ * workspace for a note in none (Epo 2026-11-27). */
 const scopeOf = (workspaceId: string | undefined) => ({
   scope: 'member' as const,
   ...(workspaceId && { workspaceIds: [workspaceId] }),
@@ -80,12 +80,31 @@ function useMaterialRows(
   return { list, rows };
 }
 
-/** The films a note (or a deck) in this workspace can place, or with none a
- * bank's question (scopeOf). */
+/** The films a deck in this workspace can place. */
 export function useFilmRows(workspaceId: string | undefined) {
   const list = useOwnedFiles({ kinds: ['film'], ...scopeOf(workspaceId) });
   const items = useAllPages(list);
   return { list, rows: items && paperFileRows(items) };
+}
+
+/** The films an item in this workspace ('' for none) can link: every one the
+ * person manages, wherever it is (Epo 2026-12-24), the item's own place first
+ * and each other's workspace named. With `workspaceId` undefined, a bank's
+ * question, every film they can open: saving copies it (Epo 2026-12-22). */
+function useLinkableFilmRows(workspaceId: string | undefined) {
+  const list = useOwnedFiles({ kinds: ['film'], scope: 'member' });
+  const items = useAllPages(list);
+  if (!items || workspaceId === undefined)
+    return { list, rows: items && paperFileRows(items) };
+  const here = (file: SourceFile) => file.workspaceId === workspaceId;
+  const managed = items.filter((file) => file.rights?.trash);
+  return {
+    list,
+    rows: paperFileRows(
+      [...managed.filter(here), ...managed.filter((file) => !here(file))],
+      (file) => (here(file) ? undefined : file.workspaceName || undefined)
+    ),
+  };
 }
 
 type Choices = {
@@ -151,7 +170,8 @@ type PickProps = {
 };
 
 /** A note's Quiz, Flashcards or Film (Epo 2026-11-27, mock A): the Existing
- * file dialog's search and pick list over what the note's workspace holds.
+ * file dialog's search and pick list over what the note's workspace holds, or
+ * the films the person can link.
  * Insert hands on the one picked; a quiz or set may instead be made new
  * (`onCreate`), as the one-click insert does when the workspace holds none. */
 export function EmbedPickDialog({
@@ -166,7 +186,7 @@ export function EmbedPickDialog({
 }
 
 function FilmPick(props: PickProps) {
-  const { list, rows } = useFilmRows(props.workspaceId);
+  const { list, rows } = useLinkableFilmRows(props.workspaceId);
   return <PickDialog kind="film" list={list} rows={rows} {...props} />;
 }
 

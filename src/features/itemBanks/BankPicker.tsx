@@ -1,12 +1,14 @@
 import { type ReactNode, useMemo, useRef, useState } from 'react';
 import { useCopyBankQuestions, useCreateBankQuiz } from '@/api/hooks';
 import {
+  useCheckBankQuiz,
   useItemBankQuestions,
   useItemBanks,
   useItemBankTags,
 } from '@/api/itemBanks';
 import type {
   AssignmentFormReq,
+  DroppedAsset,
   ItemBank,
   ItemBankQuestion,
   Question,
@@ -16,7 +18,7 @@ import { ItemGrid, ItemPick } from '@/components/app/ItemCard';
 import { ListEnd } from '@/components/app/ListEnd';
 import { FilterPopover, toggleValue } from '@/components/app/ListToolbar';
 import { Button } from '@/components/ui/Button';
-import { SimpleDialog } from '@/components/ui/Dialog';
+import { ConfirmDialog, SimpleDialog } from '@/components/ui/Dialog';
 import { SkeletonList, Spinner } from '@/components/ui/feedback';
 import { SearchInput } from '@/components/ui/SearchInput';
 import {
@@ -39,9 +41,10 @@ import { quizCapsIssue, quizCounts } from '@/features/questions/validation';
 import type { GradedSource } from '@/features/study/assignments/gradedSource';
 import { m } from '@/i18n';
 import { unexpectedErrorId } from '@/lib/errors';
+import { questionsLeftOut, toastLeftOut } from '@/lib/leftOut';
 import { useDebounced } from '@/lib/useDebounced';
 import { PickerQuestionCard } from './BankQuestionItems';
-import { bankName, toastLeftOut } from './bankText';
+import { bankName } from './bankText';
 
 /** The questions picked from one bank, in the order picked. */
 interface Picked {
@@ -78,18 +81,22 @@ export function useBankPicker({
   title: () => string;
   workspaceId: string;
 }) {
-  const { body, note, picked, tooLarge } = useBankPicks({ active });
+  const { body, note, picked, setPicked, tooLarge } = useBankPicks({ active });
   const { isPending: creating, mutateAsync: create } = useCreateBankQuiz(
     workspaceId,
     graded ? { errorToast: false } : undefined
   );
   const ready = picked.items.length > 0 && !tooLarge;
   // Made with its graded quiz when there is one, else on its own.
-  const make = (name: string, gradedQuiz?: AssignmentFormReq) =>
+  const make = (
+    name: string,
+    { bankId, items }: Picked,
+    gradedQuiz?: AssignmentFormReq
+  ) =>
     create({
-      bankId: picked.bankId,
+      bankId,
       gradedQuiz,
-      questionIds: picked.items.map((item) => item.id),
+      questionIds: items.map((item) => item.id),
       title: name,
     }).then((material) => {
       toastLeftOut(material.droppedAssets);
@@ -98,19 +105,93 @@ export function useBankPicker({
   const action = (
     <Button
       disabled={creating || !ready}
-      onClick={() => void make(title()).catch(() => undefined)}
+      onClick={() => void make(title(), picked).catch(() => undefined)}
       type="button"
     >
       {creating ? <Spinner /> : label}
     </Button>
   );
-  // New graded quiz's pick, sent from its Settings.
-  const name = graded && ready ? title() : '';
-  const source: GradedSource | undefined =
-    graded && ready
-      ? { name, send: (gradedQuiz) => make(name, gradedQuiz) }
-      : undefined;
-  return { action, body, note, source };
+  // New graded quiz's Next: the picks go on to its Settings, which sends them,
+  // once each can be copied into the workspace; else a dialog names those that
+  // can't and why, and goes on without them (Epo 2026-12-23, "On Continue").
+  const {
+    isPending: checking,
+    mutate: check,
+    reset: stopCheck,
+  } = useCheckBankQuiz();
+  const [dropped, setDropped] = useState<DroppedAsset[]>([]);
+  const leftOut = questionsLeftOut(dropped);
+  const source = (picks: Picked): GradedSource => {
+    const name = title();
+    return { name, send: (gradedQuiz) => make(name, picks, gradedQuiz) };
+  };
+  const next = (onNext: (source: GradedSource) => void) =>
+    check(
+      {
+        bankId: picked.bankId,
+        questionIds: picked.items.map((item) => item.id),
+        workspaceId,
+      },
+      {
+        onSuccess: ({ droppedAssets }) => {
+          if (questionsLeftOut(droppedAssets)) setDropped(droppedAssets);
+          else onNext(source(picked));
+        },
+      }
+    );
+  const leftOutDialog = (onNext: (source: GradedSource) => void) =>
+    leftOut && (
+      <ConfirmDialog
+        confirmBelow
+        confirmLabel={
+          leftOut.count === 1
+            ? m.bank_continue_without_one()
+            : m.bank_continue_without()
+        }
+        danger={false}
+        onClose={() => setDropped([])}
+        onConfirm={() => {
+          const gone = new Set(
+            dropped
+              .filter((asset) => asset.number)
+              .map((asset) => asset.questionId)
+          );
+          const rest = {
+            ...picked,
+            items: picked.items.filter((item) => !gone.has(item.id)),
+          };
+          setPicked(rest);
+          onNext(source(rest));
+        }}
+        open
+        title={
+          leftOut.count === 1
+            ? m.bank_question_cannot_copy(leftOut)
+            : m.bank_questions_cannot_copy(leftOut)
+        }
+      >
+        <div className="flex flex-col gap-2 text-[0.9375rem] sm:text-base">
+          {leftOut.reasons.map((reason) => (
+            <p key={reason}>{reason}</p>
+          ))}
+        </div>
+      </ConfirmDialog>
+    );
+  return {
+    action,
+    // Next sends the picks it checked, so they hold still until it answers.
+    body: body && (
+      <div className="contents" inert={checking}>
+        {body}
+      </div>
+    ),
+    checking,
+    leftOutDialog,
+    next,
+    note,
+    ready,
+    stopCheck,
+  };
 }
 
 /**
@@ -249,7 +330,7 @@ function useBankPicks({
   const body = shown.opens ? (
     <BankPickerBody key={shown.opens} onPick={setPicked} picked={picked} />
   ) : null;
-  return { body, note, picked, tooLarge };
+  return { body, note, picked, setPicked, tooLarge };
 }
 
 /** A column's heading over a group of banks, as a menu's. */

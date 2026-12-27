@@ -389,10 +389,10 @@ func TestAdoptEmbeddedMaterials(t *testing.T) {
 		return out
 	}
 	free := mustPlanLimits(t, s, PlanFree)
-	list, refused, err := s.AdoptEmbeddedMaterials(ctx, editorID, target.ID,
+	list, out, err := s.AdoptEmbeddedMaterials(ctx, editorID, target.ID,
 		blocks(own.ID, quiz.ID, cards.ID, cut.ID, foreign.ID, "mat_purged"), free)
-	if err != nil || refused {
-		t.Fatal(err, refused)
+	if err != nil || out.Refused != nil {
+		t.Fatal(err, out)
 	}
 	adopted := map[string]string{}
 	for i, id := range []string{own.ID, quiz.ID, cards.ID, cut.ID, foreign.ID, "mat_purged"} {
@@ -494,9 +494,9 @@ func TestAdoptEmbeddedMaterials(t *testing.T) {
 	}
 	// Over the note payer's quota the copy is left out and the call says so;
 	// the own row still answers.
-	if list, refused, err := s.AdoptEmbeddedMaterials(ctx, editorID, target.ID, blocks(own.ID, quiz.ID), free); err != nil || !refused ||
+	if list, out, err := s.AdoptEmbeddedMaterials(ctx, editorID, target.ID, blocks(own.ID, quiz.ID), free); err != nil || out.Refused == nil ||
 		list[0] != own.ID || list[1] != "" {
-		t.Fatalf("adopt over quota = %v refused %v, %v", list, refused, err)
+		t.Fatalf("adopt over quota = %v refused %v, %v", list, out.Refused, err)
 	}
 }
 
@@ -733,9 +733,9 @@ func TestEmbeddedCopiesKeepTheirCredits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	adopted, refused, err := s.AdoptEmbeddedMaterials(ctx, ownerID, other.ID, []EmbeddedAdoption{{SourceID: quiz.ID}}, mustPlanLimits(t, s, PlanFree))
-	if err != nil || refused || len(adopted) != 1 {
-		t.Fatal(adopted, refused, err)
+	adopted, out, err := s.AdoptEmbeddedMaterials(ctx, ownerID, other.ID, []EmbeddedAdoption{{SourceID: quiz.ID}}, mustPlanLimits(t, s, PlanFree))
+	if err != nil || out.Refused != nil || len(adopted) != 1 {
+		t.Fatal(adopted, out.Refused, err)
 	}
 	credited(adopted[0])
 
@@ -757,9 +757,9 @@ func TestEmbeddedCopiesKeepTheirCredits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	adopted, refused, err = s.AdoptEmbeddedMaterials(ctx, ownerID, saNote.ID, []EmbeddedAdoption{{SourceID: ncQuiz.ID}, {SourceID: quiz.ID}}, mustPlanLimits(t, s, PlanFree))
-	if err != nil || refused || len(adopted) != 2 || adopted[0] != "" || adopted[1] == "" {
-		t.Fatalf("adopted = %v refused %v, %v; want the NonCommercial copy left out and the other copied", adopted, refused, err)
+	adopted, out, err = s.AdoptEmbeddedMaterials(ctx, ownerID, saNote.ID, []EmbeddedAdoption{{SourceID: ncQuiz.ID}, {SourceID: quiz.ID}}, mustPlanLimits(t, s, PlanFree))
+	if err != nil || out.Refused != nil || len(adopted) != 2 || adopted[0] != "" || adopted[1] == "" {
+		t.Fatalf("adopted = %v refused %v, %v; want the NonCommercial copy left out and the other copied", adopted, out.Refused, err)
 	}
 
 	if _, err := s.UpdateStandaloneMaterialPrivacy(ctx, ownerID, note.ID, "", PrivacyLink); err != nil {

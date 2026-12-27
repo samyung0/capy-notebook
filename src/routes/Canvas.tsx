@@ -20,7 +20,9 @@ import {
 } from '@/features/canvas/CanvasMaterialDialog';
 import { useCanvasBoard } from '@/features/canvas/useCanvasBoard';
 import {
+  linkFilm,
   linkMaterial,
+  useCanvasFilms,
   useCanvasLinks,
   useCanvasMaterials,
 } from '@/features/canvas/useCanvasMaterials';
@@ -31,7 +33,7 @@ import { useOpenLink } from '@/lib/openLink';
 
 /** One of the person's own canvases as the page's board, in its room as a
  * workspace's is, with no workspace. Its cards are every quiz and set the person
- * can open, each tile in Misc saying its workspace; New makes one in no
+ * can open and every film they can link, each tile in Misc saying its workspace; New makes one in no
  * workspace, and a card opens in a dialog (Epo 2026-11-13, mock
  * DnhMYffHEjdxiUansbBDde A + W1). */
 function OwnCanvas({
@@ -58,6 +60,7 @@ function OwnCanvas({
       })
   );
   const { materials, readAt } = useCanvasMaterials();
+  const films = useCanvasFilms();
   const { data: workspaces } = useWorkspaces();
   const linked = useMemo(() => {
     const icons = new Map(
@@ -66,15 +69,17 @@ function OwnCanvas({
         { iconId, iconImageUrl },
       ])
     );
-    return materials?.flatMap((item) =>
-      linkMaterial(
-        item,
-        item.workspaceId
-          ? { ...icons.get(item.workspaceId), name: item.workspaceName }
-          : undefined
-      )
-    );
-  }, [materials, workspaces]);
+    const placeOf = (workspaceId: string, name: string) =>
+      workspaceId ? { ...icons.get(workspaceId), name } : undefined;
+    return {
+      films: films?.map((file) =>
+        linkFilm(file, placeOf(file.workspaceId, file.workspaceName ?? ''))
+      ),
+      materials: materials?.flatMap((item) =>
+        linkMaterial(item, placeOf(item.workspaceId, item.workspaceName))
+      ),
+    };
+  }, [films, materials, workspaces]);
   const { mutateAsync: createQuiz } = useCreateQuiz();
   const { mutateAsync: createSet } = useCreateFlashcardSet();
   const [editing, setEditing] = useState<DialogMaterial | null>(null);
@@ -84,6 +89,7 @@ function OwnCanvas({
     onBoard,
   } = useCanvasLinks({
     account: true,
+    canvasId: id,
     // Quiz 1, Quiz 2…: the first number no listed one has, one just made too.
     create: async (kind) => {
       const taken = new Set(links.materials()?.map(({ title }) => title));
@@ -99,16 +105,20 @@ function OwnCanvas({
           : await createSet({ name: title(n) });
       return { id, title: name };
     },
-    materials: linked,
+    ...linked,
     // A card's header opens a listed one, New the one it made (listed as it
     // lands): the dialog needs no read of its own to know which editor to show.
-    open: (materialId) => {
+    open: (materialId, kind) => {
+      if (kind === 'film')
+        return void navigate({
+          params: { fileId: materialId },
+          to: '/files/$fileId',
+        });
       const known = links.materials()?.find(({ id }) => id === materialId);
       // A card whose quiz or set is not listed (gone, or the list is still
       // loading) says so itself and opens nothing.
-      // No film is listed here: the account's page has no films.
-      if (!known || known.kind === 'film') return;
-      setEditing({ id: known.id, kind: known.kind, title: known.title });
+      if (!known) return;
+      setEditing({ id: known.id, kind, title: known.title });
     },
     readAt,
   });
@@ -130,7 +140,7 @@ function OwnCanvas({
         ref={container}
       >
         <CanvasBoardPanel onRetry={onRetry} state={state} />
-        <CanvasMaterialCards link={link} materials={listed} />
+        <CanvasMaterialCards canvasId={id} link={link} materials={listed} />
         <BoardPresenceMarks presence={state.presence} />
         {planeEditor}
         {statisticsEditor}

@@ -218,7 +218,8 @@ pub async fn live_access<C: GenericClient>(
 /// charged to (uploader pays): its frozen, locked or full state makes the
 /// material read-only (Go's canEditMaterial). `hidden` is the owner's flag,
 /// or a graded quiz's own quiz (`assignment_id`), held for good from everyone
-/// who does not edit the workspace (Go's materialHiddenSQL).
+/// who does not edit the workspace, but not an item attached to a posted
+/// assignment the actor staffs or was given (Go's materialHiddenFromSQL).
 static LIVE_ROLE_SQL: LazyLock<String> = LazyLock::new(|| {
     format!(
         "SELECT m.owner_user_id, m.privacy, m.workspace_id,
@@ -226,7 +227,19 @@ static LIVE_ROLE_SQL: LazyLock<String> = LazyLock::new(|| {
            CASE WHEN canvas_owner.id IS NULL THEN ''
              WHEN canvas_owner.id=$2 THEN 'owner'
              ELSE COALESCE(canvas_member.role, '') END AS canvas_workspace_role,
-           m.hidden OR m.assignment_id IS NOT NULL AS hidden,
+           (m.hidden OR m.assignment_id IS NOT NULL) AND NOT EXISTS (
+             SELECT 1 FROM assignment_files af
+             JOIN assignments a ON a.id=af.assignment_id AND NOT a.draft
+             JOIN workspaces aw ON aw.id=a.workspace_id
+             JOIN users class_owner ON class_owner.id=aw.user_id
+               AND class_owner.deleted_at IS NULL AND class_owner.deletion_requested_at IS NULL
+               AND class_owner.suspended_at IS NULL
+             LEFT JOIN workspace_members cm ON cm.workspace_id=aw.id AND cm.user_id=$2
+             WHERE af.material_id=m.id AND (aw.user_id=$2 OR cm.role IN ('owner', 'editor')
+               OR aw.kind='class' AND (a.assign_all AND cm.role='viewer'
+                 OR EXISTS (SELECT 1 FROM assignment_assignees aa
+                   WHERE aa.assignment_id=a.id AND aa.user_id=cm.user_id)))
+           ) AS hidden,
            owner.id AS owner_id,
            (owner.deleted_at IS NOT NULL OR owner.deletion_requested_at IS NOT NULL) AS owner_gone,
            (owner.suspended_at IS NOT NULL) AS owner_suspended,

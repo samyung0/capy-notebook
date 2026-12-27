@@ -1466,7 +1466,7 @@ func (s *Store) CreateMaterial(ctx context.Context, mt Material) (Material, erro
 		return Material{}, err
 	}
 	defer tx.Rollback(ctx)
-	id, err := s.createMaterialTx(ctx, tx, mt)
+	id, err := s.createWrittenMaterialTx(ctx, tx, mt)
 	if err != nil {
 		return Material{}, err
 	}
@@ -1478,6 +1478,23 @@ func (s *Store) CreateMaterial(ctx context.Context, mt Material) (Material, erro
 		return Material{}, err
 	}
 	return s.GetMaterial(ctx, id)
+}
+
+// createWrittenMaterialTx is createMaterialTx for content the caller wrote,
+// not copied: a quiz whose canvas names another item's picture is refused, as
+// its save would be (Epo 2026-12-23, LF-L3). The new quiz holds no picture yet,
+// so any row there is another's; a picture with no row is the caller's to add,
+// or shows as missing.
+func (s *Store) createWrittenMaterialTx(ctx context.Context, tx pgx.Tx, mt Material) (string, error) {
+	id, err := s.createMaterialTx(ctx, tx, mt)
+	if err != nil || mt.Kind != "quiz" {
+		return id, err
+	}
+	pictures, err := materialdoc.CanvasPictureIDs(mt.Content)
+	if err != nil {
+		return "", err
+	}
+	return id, checkCanvasPicturesTx(ctx, tx, pictures, func(EditorAsset) bool { return false })
 }
 
 // createMaterialTx validates, gates and inserts one material inside the
@@ -1607,7 +1624,7 @@ func (s *Store) createMaterialTx(ctx context.Context, tx pgx.Tx, mt Material) (s
 			return "", err
 		}
 	}
-	return mt.ID, nil
+	return mt.ID, linkContentFilmsTx(ctx, tx, mt.ID, creatorID, mt.Content)
 }
 
 // ErrEmptyMaterial means a draft carried no questions, cards or diagram, or a
@@ -1782,7 +1799,7 @@ func (s *Store) CreateMaterialDraft(ctx context.Context, draft MaterialDraft) (M
 			return Material{}, err
 		}
 	}
-	id, err := s.createMaterialTx(ctx, tx, mt)
+	id, err := s.createWrittenMaterialTx(ctx, tx, mt)
 	if err != nil {
 		return Material{}, err
 	}
@@ -1830,7 +1847,7 @@ func (s *Store) CreateMaterialOperation(ctx context.Context, draft MaterialDraft
 	if existing != nil {
 		return *existing, false, nil
 	}
-	id, err := s.createMaterialTx(ctx, tx, mt)
+	id, err := s.createWrittenMaterialTx(ctx, tx, mt)
 	if err != nil {
 		return AgentOperation{}, false, err
 	}
@@ -2259,6 +2276,11 @@ func (s *Store) UpdateMaterial(ctx context.Context, id string, p MaterialPatch) 
 			return Material{}, err
 		}
 		if err := pruneMaterialAssetsTx(ctx, tx, id, kept); err != nil {
+			return Material{}, err
+		}
+		// Whoever saves need not have written what is in it: only what every
+		// editor manages is linked here.
+		if err := linkContentFilmsTx(ctx, tx, id, "", *p.Content); err != nil {
 			return Material{}, err
 		}
 	}

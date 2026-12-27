@@ -415,6 +415,22 @@ func TestFileGradedQuiz(t *testing.T) {
 	if _, err := f.s.FileReadRole(ctx, f.viewer, file.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("read before start: err %v", err)
 	}
+	// Nor one moved to another workspace, hidden or not.
+	away, err := f.s.CreateWorkspace(ctx, f.user, WorkspaceCreate{Name: "Away"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	place := func(workspaceID string, hidden bool) {
+		t.Helper()
+		if _, err := f.s.pool.Exec(ctx, `UPDATE files SET workspace_id=$2, hidden=$3 WHERE id=$1`, file.ID, workspaceID, hidden); err != nil {
+			t.Fatal(err)
+		}
+	}
+	place(away.ID, false)
+	if given, err = f.s.GetAssignment(ctx, f.viewer, created.ID, now); err != nil || len(given.Files) != 1 || given.Files[0].ThumbnailKey != "" {
+		t.Fatalf("moved, the member's = %+v, err %v", given.Files, err)
+	}
+	place(f.ws.ID, true)
 	run, err := f.s.StartAssignment(ctx, f.viewer, created.ID, true, now)
 	if err != nil {
 		t.Fatal(err)

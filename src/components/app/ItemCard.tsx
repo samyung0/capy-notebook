@@ -152,8 +152,8 @@ export function ItemCard({
   thumbnail,
 }: {
   view: ListView;
-  /** A file kind's glyph, or another icon drawn at its size (a bank
-   * question's answer type). */
+  /** A file kind's glyph, or what a card shows in its place (a bank
+   * question's number). */
   icon: FileIconName | ReactElement;
   title: string;
   /** Grid view only: the search the title matched (lower-cased), marked in

@@ -41,6 +41,9 @@ vi.mock('@/components/ui/Dialog', () => ({
 }));
 vi.mock('@/components/ui/SearchInput', () => ({ SearchInput: () => null }));
 vi.mock('./CloneWorkspaceDialog', () => ({ CloneWorkspaceDialog: () => null }));
+vi.mock('./WorkspaceDeleteDialog', () => ({
+  WorkspaceDeleteDialog: () => null,
+}));
 vi.mock('./WorkspaceFormEditDialog', () => ({
   WorkspaceFormEditDialog: () => null,
 }));

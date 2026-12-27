@@ -744,6 +744,111 @@ components:
       required:
         - closed
       type: object
+    AssignmentCopy:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          example: https://example.com/schemas/AssignmentCopy.json
+          format: uri
+          readOnly: true
+          type: string
+        allowUploads:
+          type: boolean
+        attempts:
+          format: int64
+          type: integer
+        closed:
+          type: boolean
+        closedAt:
+          format: date-time
+          type: string
+        closedForGood:
+          type: boolean
+        draft:
+          type: boolean
+        droppedAssets:
+          description: Films, pictures and clips over the caller's plan cap for one that the copy left out
+          items:
+            $ref: "#/components/schemas/DroppedAsset"
+          type: array
+        dueAt:
+          format: date-time
+          type: string
+        files:
+          items:
+            $ref: "#/components/schemas/AssignmentFile"
+          type: array
+        gradesHidden:
+          type: boolean
+        id:
+          type: string
+        kind:
+          enum:
+            - marked
+            - unmarked
+          type: string
+        latePenaltyPct:
+          format: int64
+          type: integer
+        manage:
+          $ref: "#/components/schemas/AssignmentManage"
+        marks:
+          format: double
+          type: number
+        mine:
+          $ref: "#/components/schemas/AssignmentMine"
+        noLate:
+          type: boolean
+        paperFile:
+          type: boolean
+        points:
+          format: int64
+          type: integer
+        postedAt:
+          format: date-time
+          type: string
+        postedBy:
+          type: string
+        questions:
+          format: int64
+          type: integer
+        timeLimitMin:
+          format: int64
+          type: integer
+        title:
+          type: string
+        topicIds:
+          items:
+            type: string
+          type: array
+        uploadOnly:
+          type: boolean
+        workspaceId:
+          type: string
+      required:
+        - droppedAssets
+        - id
+        - workspaceId
+        - kind
+        - title
+        - postedAt
+        - postedBy
+        - closed
+        - closedForGood
+        - draft
+        - noLate
+        - latePenaltyPct
+        - attempts
+        - questions
+        - marks
+        - allowUploads
+        - uploadOnly
+        - paperFile
+        - topicIds
+        - files
+        - gradesHidden
+      type: object
     AssignmentDoneInputBody:
       additionalProperties: false
       properties:
@@ -1729,6 +1834,32 @@ components:
         - bankId
         - questionIds
       type: object
+    BankQuizCheckReq:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          example: https://example.com/schemas/BankQuizCheckReq.json
+          format: uri
+          readOnly: true
+          type: string
+        questionIds:
+          description: The bank questions picked
+          items:
+            type: string
+          maxItems: 150
+          minItems: 1
+          type: array
+          uniqueItems: true
+        workspaceId:
+          description: The workspace the quiz would be made in; the caller edits it
+          maxLength: 64
+          minLength: 1
+          type: string
+      required:
+        - workspaceId
+        - questionIds
+      type: object
     BankQuizMade:
       additionalProperties: false
       properties:
@@ -1761,7 +1892,7 @@ components:
         description:
           type: string
         droppedAssets:
-          description: "Images and films the copies left out, by the bank question copied: not ready, no longer there, or a film over the caller's per-file plan cap"
+          description: "Images and films the copies left out, by the bank question copied: not ready, no longer there, or over the caller's plan cap for one"
           items:
             $ref: "#/components/schemas/DroppedAsset"
           type: array
@@ -2484,6 +2615,23 @@ components:
       required:
         - answers
       type: object
+    CheckBankQuizOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          example: https://example.com/schemas/CheckBankQuizOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        droppedAssets:
+          description: Images and films the copies would leave out, as createBankQuiz answers them; one with a number names a question that cannot be copied
+          items:
+            $ref: "#/components/schemas/DroppedAsset"
+          type: array
+      required:
+        - droppedAssets
+      type: object
     CheckQuizQuestionReq:
       additionalProperties: false
       properties:
@@ -2938,7 +3086,7 @@ components:
           readOnly: true
           type: string
         droppedAssets:
-          description: "Images and films the copies left out, by the bank question copied: not ready, no longer there, or a film over the caller's per-file plan cap"
+          description: "Images and films the copies left out, by the bank question copied: not ready, no longer there, or over the caller's plan cap for one"
           items:
             $ref: "#/components/schemas/DroppedAsset"
           type: array
@@ -3812,12 +3960,16 @@ components:
         assetId:
           type: string
         limitBytes:
-          description: "Set for a film left out as over the caller's per-file plan cap: that cap"
+          description: "Set for a film, picture or clip left out as over the caller's plan cap for one: that cap"
           format: int64
           type: integer
-        question:
-          description: "Set when the copy left the whole question out, a part of it having held nothing else: the question's first text, empty for one that only shows figures"
+        name:
+          description: Its file name, with limitBytes
           type: string
+        number:
+          description: "Set when the copy left the whole question out, a part of it having held nothing else: the question's number in the bank or quiz it was copied from"
+          format: int64
+          type: integer
         questionId:
           type: string
       required:
@@ -4590,6 +4742,47 @@ components:
       required:
         - transparent
         - hideControls
+      type: object
+    FilmsShownInInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          example: https://example.com/schemas/FilmsShownInInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        fileIds:
+          items:
+            type: string
+          maxItems: 500
+          nullable: true
+          type: array
+        workspaceId:
+          description: Every film of this workspace, shown outside it
+          type: string
+      type: object
+    FilmsShownInOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          example: https://example.com/schemas/FilmsShownInOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        others:
+          description: How many other items show them
+          format: int64
+          type: integer
+        titles:
+          description: The items the caller edits, by title; an untitled one is empty
+          items:
+            type: string
+          type: array
+      required:
+        - titles
+        - others
       type: object
     Flashcard:
       additionalProperties: false
@@ -5404,6 +5597,10 @@ components:
           type: string
         id:
           type: string
+        number:
+          description: Its number in the bank, from 1, newest first, whatever the search, tags or order; absent from a write's answer
+          format: int64
+          type: integer
         question:
           additionalProperties: {}
           type: object
@@ -5458,12 +5655,16 @@ components:
           format: date-time
           type: string
         droppedAssets:
-          description: "Images and films (by file id) the question named that were left out: the caller cannot read them, they are not ready, a cover, an image over the caller's plan cap, or neither"
+          description: "Images and films (by file id) the question named that were left out: the caller cannot read them, they are not ready, a cover, over the caller's plan cap for one, or neither"
           items:
             $ref: "#/components/schemas/DroppedAsset"
           type: array
         id:
           type: string
+        number:
+          description: Its number in the bank, from 1, newest first, whatever the search, tags or order; absent from a write's answer
+          format: int64
+          type: integer
         question:
           additionalProperties: {}
           type: object
@@ -5796,6 +5997,24 @@ components:
         - image
         - width
         - height
+      type: object
+    LinkFilmsInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          example: https://example.com/schemas/LinkFilmsInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        fileIds:
+          items:
+            type: string
+          maxItems: 100
+          minItems: 1
+          type: array
+      required:
+        - fileIds
       type: object
     LocaleInputBody:
       additionalProperties: false
@@ -6366,6 +6585,12 @@ components:
             type: string
           maxItems: 50
           type: array
+        filmIds:
+          description: The files of the film blocks written
+          items:
+            type: string
+          maxItems: 50
+          type: array
         materials:
           items:
             $ref: "#/components/schemas/MaterialChildBlock"
@@ -6389,6 +6614,17 @@ components:
           items:
             $ref: "#/components/schemas/AdoptedMaterialChild"
           type: array
+        droppedAssets:
+          items:
+            $ref: "#/components/schemas/DroppedAsset"
+          type: array
+        filesAdded:
+          description: Film files were made, for the note's readers to list again
+          type: boolean
+        films:
+          items:
+            $ref: "#/components/schemas/AdoptedMaterialChild"
+          type: array
         materials:
           items:
             $ref: "#/components/schemas/AdoptedMaterialChild"
@@ -6397,8 +6633,11 @@ components:
           type: boolean
       required:
         - assets
+        - films
         - materials
         - storageRefused
+        - filesAdded
+        - droppedAssets
       type: object
     MaterialCollaborationState:
       additionalProperties: false
@@ -6445,6 +6684,141 @@ components:
         previousToken:
           maxLength: 8192
           type: string
+      type: object
+    MaterialCopy:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          example: https://example.com/schemas/MaterialCopy.json
+          format: uri
+          readOnly: true
+          type: string
+        assignmentId:
+          type: string
+        audioMaxBytes:
+          format: int64
+          type: integer
+        capabilities:
+          $ref: "#/components/schemas/AccessCapabilities"
+        color:
+          $ref: "#/components/schemas/UserColor"
+        content:
+          $ref: "#/components/schemas/Envelope"
+        contentBytes:
+          description: UTF-8 byte length of persisted content JSON
+          format: int64
+          type: integer
+        cover:
+          $ref: "#/components/schemas/Cover"
+        createdAt:
+          format: date-time
+          type: string
+        description:
+          type: string
+        droppedAssets:
+          description: Films, pictures and clips over the caller's plan cap for one that the copy left out, and the images and films of each quiz question left out whole (number); empty for a material that is no copy
+          items:
+            $ref: "#/components/schemas/DroppedAsset"
+          type: array
+        embedCredits:
+          additionalProperties:
+            $ref: "#/components/schemas/Provenance"
+          type: object
+        hidden:
+          type: boolean
+        id:
+          type: string
+        imageMaxBytes:
+          format: int64
+          type: integer
+        isOwner:
+          type: boolean
+        kind:
+          $ref: "#/components/schemas/MaterialKind"
+        lastEditedBy:
+          type: string
+        maxDepth:
+          format: int64
+          type: integer
+        nodeCount:
+          format: int64
+          type: integer
+        noteFont:
+          $ref: "#/components/schemas/NoteFont"
+        parentMaterialId:
+          type: string
+        position:
+          format: int64
+          type: integer
+        privacy:
+          $ref: "#/components/schemas/Privacy"
+        provenance:
+          $ref: "#/components/schemas/Provenance"
+        removedAssetIds:
+          items:
+            type: string
+          nullable: true
+          type: array
+        revision:
+          format: int64
+          type: integer
+        role:
+          $ref: "#/components/schemas/WorkspaceRole"
+        scopeFileNames:
+          items:
+            type: string
+          type: array
+        scopeTopics:
+          items:
+            type: string
+          type: array
+        sharePath:
+          type: string
+        storageFull:
+          $ref: "#/components/schemas/StorageFullBy"
+        tags:
+          items:
+            $ref: "#/components/schemas/Tag"
+          nullable: true
+          type: array
+        title:
+          type: string
+        topicId:
+          nullable: true
+          type: string
+        trash:
+          $ref: "#/components/schemas/Trashed"
+        updatedAt:
+          format: date-time
+          type: string
+        workspaceId:
+          type: string
+        workspaceName:
+          type: string
+      required:
+        - droppedAssets
+        - id
+        - workspaceId
+        - workspaceName
+        - kind
+        - title
+        - content
+        - contentBytes
+        - nodeCount
+        - maxDepth
+        - topicId
+        - position
+        - scopeTopics
+        - scopeFileNames
+        - privacy
+        - createdAt
+        - updatedAt
+        - revision
+        - isOwner
+        - capabilities
+        - imageMaxBytes
+        - audioMaxBytes
       type: object
     MaterialIndexOutputBody:
       additionalProperties: false
@@ -12009,6 +12383,40 @@ paths:
       summary: A member's tick on an unmarked assignment
       tags:
         - Assignments
+  /api/assignments/{id}/films/{fileId}:
+    get:
+      operationId: getAssignmentFilm
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: fileId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnonymousFilm"
+          description: OK
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get a film a graded quiz’s questions show, for its staff and members who started it
+      tags:
+        - Assignments
   /api/assignments/{id}/grades/{userId}:
     put:
       operationId: setAssignmentGrade
@@ -14288,6 +14696,31 @@ paths:
       summary: Move files into a workspace
       tags:
         - Content
+  /api/files/shown-in:
+    post:
+      operationId: listFilmsShownIn
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FilmsShownInInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FilmsShownInOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Where films the caller manages are shown, for the warning before they are deleted
+      tags:
+        - Content
   /api/files/{id}:
     delete:
       operationId: deleteFile
@@ -15233,6 +15666,13 @@ paths:
           schema:
             maxLength: 64
             type: string
+        - description: "The question is a copy of another item's (Add to bank): a film over the caller's per-file plan cap is left out and named (droppedAssets), where a save is refused"
+          explode: false
+          in: query
+          name: copied
+          schema:
+            description: "The question is a copy of another item's (Add to bank): a film over the caller's per-file plan cap is left out and named (droppedAssets), where a save is refused"
+            type: boolean
       requestBody:
         content:
           application/json:
@@ -15382,6 +15822,38 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: Copy picked bank questions, images and all, into a new quiz in a workspace the caller edits
+      tags:
+        - Item banks
+  /api/item-banks/{bankId}/quizzes/check:
+    post:
+      operationId: checkBankQuiz
+      parameters:
+        - in: path
+          name: bankId
+          required: true
+          schema:
+            maxLength: 64
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BankQuizCheckReq"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CheckBankQuizOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: What a quiz of picked bank questions would leave out; 422 bank_questions_emptied when none could be copied
       tags:
         - Item banks
   /api/item-banks/{bankId}/shares/{workspaceId}:
@@ -16130,7 +16602,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Material"
+                $ref: "#/components/schemas/MaterialCopy"
           description: Created
         default:
           content:
@@ -16283,7 +16755,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Material"
+                $ref: "#/components/schemas/MaterialCopy"
           description: Created
         default:
           content:
@@ -16294,6 +16766,33 @@ paths:
       summary: Create a quiz or flashcard set embedded in a note
       tags:
         - Materials
+  /api/materials/{id}/films:
+    post:
+      operationId: linkMaterialFilms
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LinkFilmsInputBody"
+        required: true
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: "Link films the caller puts in a quiz, set or canvas they edit: ones they manage then play for whoever opens it"
+      tags:
+        - Sharing
   /api/materials/{id}/films/{fileId}:
     get:
       operationId: getMaterialFilm
@@ -16325,7 +16824,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
-      summary: Get a film a shared material links, for a signed-in reader who may view it
+      summary: Get a film an item shows, for a signed-in reader who may view the item
       tags:
         - Sharing
   /api/materials/{id}/hidden:
@@ -17010,7 +17509,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
-      summary: Get a film a shared set’s card links, owned by the set’s owner
+      summary: Get a film a shared set’s card shows
       tags:
         - Sharing
   /api/public/notes/{token}:
@@ -17137,7 +17636,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
-      summary: Get a film linked and owned by a shared note’s owner
+      summary: Get a film a shared note shows
       tags:
         - Sharing
   /api/public/notes/{token}/quizzes/{quizId}/answer:
@@ -17444,7 +17943,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
-      summary: Get a film a shared quiz question links, owned by the quiz’s owner
+      summary: Get a film a shared quiz question shows
       tags:
         - Sharing
   /api/public/quizzes/{token}/grade:
@@ -17899,7 +18398,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Assignment"
+                $ref: "#/components/schemas/AssignmentCopy"
           description: Created
         default:
           content:

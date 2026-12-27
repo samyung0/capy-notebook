@@ -332,16 +332,17 @@ func fitBankQuestion(row map[string]any, room int) map[string]any {
 // imageDropped is an image or film a bank write or copy left out (§3.3, Epo
 // 2026-11-18: no silent deletes).
 type imageDropped struct {
-	QuestionID      string `json:"question_id" jsonschema:"The question written, or for a copy the bank question copied"`
+	QuestionID      string `json:"question_id,omitempty" jsonschema:"The question written, or for a copy the question copied; absent for what copy_item left out while keeping its question, if any"`
 	AssetID         string `json:"asset_id" jsonschema:"The image's id, or a film's file id"`
-	LimitBytes      int64  `json:"limit_bytes,omitempty" jsonschema:"Set for a film over the user's plan's file size, which this is; absent for one that is gone, unfinished or not the user's to open"`
+	LimitBytes      int64  `json:"limit_bytes,omitempty" jsonschema:"Set for one over the user's plan's size for its kind, which this is; absent for one that is gone, unfinished or not the user's to open"`
+	Name            string `json:"name,omitempty" jsonschema:"Its file name, with limit_bytes"`
 	QuestionLeftOut bool   `json:"question_left_out,omitempty" jsonschema:"The question was not copied: a part of it held nothing else"`
 }
 
 func droppedImages(dropped []store.DroppedAsset) []imageDropped {
 	var out []imageDropped
 	for _, d := range dropped {
-		out = append(out, imageDropped{QuestionID: d.QuestionID, AssetID: d.AssetID, LimitBytes: d.LimitBytes, QuestionLeftOut: d.Question != nil})
+		out = append(out, imageDropped{QuestionID: d.QuestionID, AssetID: d.AssetID, LimitBytes: d.LimitBytes, Name: d.Name, QuestionLeftOut: d.Number > 0})
 	}
 	return out
 }
@@ -757,7 +758,7 @@ func checkBankQuestion(item any, i int) (bankQuestion, error) {
 
 // heldBackAssets refuses a bank write naming an image or film of what heldBack
 // holds (D33): a graded quiz live for the user, whose images
-// frozenAssetReadable and films FileReadRole open to its assignees, would
+// frozenAssetReadable and films AssignmentFilm open to its assignees, would
 // otherwise reach a bank of theirs, where download_file serves the copy with
 // nothing left to hold it back. An id that names neither is the route's to drop
 // and report.
@@ -837,7 +838,7 @@ type copyBankOut struct {
 	Created       bool           `json:"created,omitempty" jsonschema:"A new quiz was made, hidden from members until shown"`
 	QuestionIDs   []string       `json:"question_ids" jsonschema:"The copies' ids, in the order of question_ids, without a question left out (images_dropped); a duplicate's newest first, as browse_bank lists the new bank"`
 	Bank          *bankRow       `json:"bank,omitempty" jsonschema:"With duplicate: the new bank"`
-	ImagesDropped []imageDropped `json:"images_dropped,omitempty" jsonschema:"Images and films left out, by the bank question copied: the user cannot open them, they are unfinished, or a film is over their plan's file size"`
+	ImagesDropped []imageDropped `json:"images_dropped,omitempty" jsonschema:"Images and films left out, by the bank question copied: the user cannot open them, they are unfinished, or they are over their plan's image or file size"`
 }
 
 // copyBankQuestions copies a bank's questions into another bank, the end of

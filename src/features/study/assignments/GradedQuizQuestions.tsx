@@ -7,6 +7,7 @@ import {
   type RoomCopy,
   useRoomSeed,
 } from '@/features/collaboration/deviceCopy';
+import { ItemFilms } from '@/features/films/ItemFilms';
 import { SourcesLine } from '@/features/materials/MaterialAttributionFooter';
 import { storedQuestions } from '@/features/materials/storedItems';
 import type { NoteEditorStatus } from '@/features/notes/editorMode';
@@ -50,26 +51,30 @@ export function GradedQuizQuestions({
   );
   if (!material.capabilities.canEditContent)
     return (
-      <QuizReadSplit
-        questions={storedQuestions(material.content)}
-        sources={sources}
-      />
+      <ItemFilms materialId={quizId}>
+        <QuizReadSplit
+          questions={storedQuestions(material.content)}
+          sources={sources}
+        />
+      </ItemFilms>
     );
   const copy: RoomCopy = {
     keep: me && keepsCopyOf(material) ? copyLabel(material, me.id) : undefined,
     seed,
   };
   return (
-    <QuizEditor
-      copy={copy}
-      key={quizId}
-      onStatusChange={onStatusChange}
-      quizId={quizId}
-      sources={sources}
-      stored={storedQuestions(material.content)}
-      title={material.title}
-      topicId={material.topicId}
-      workspaceId={material.workspaceId}
-    />
+    <ItemFilms materialId={quizId}>
+      <QuizEditor
+        copy={copy}
+        key={quizId}
+        onStatusChange={onStatusChange}
+        quizId={quizId}
+        sources={sources}
+        stored={storedQuestions(material.content)}
+        title={material.title}
+        topicId={material.topicId}
+        workspaceId={material.workspaceId}
+      />
+    </ItemFilms>
   );
 }

@@ -87,6 +87,7 @@ export function useItemDestination({
     topic,
     topics,
     workspaceId,
+    workspaceName: editable.find((ws) => ws.id === workspaceId)?.name,
   };
 }
 

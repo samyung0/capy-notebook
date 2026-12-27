@@ -1,3 +1,4 @@
+import { QueryClient, useMutation } from '@tanstack/react-query';
 import { parseHTML } from 'linkedom';
 import { expect, it, vi } from 'vitest';
 import type {
@@ -6,6 +7,7 @@ import type {
   ItemBank,
   ItemBankQuestion,
 } from '@/api/types';
+import type { GradedSource } from '@/features/study/assignments/gradedSource';
 import { getLocale, m } from '@/i18n';
 
 // The locale resolves before a window exists, then linkedom's document goes
@@ -49,6 +51,11 @@ const create = vi.hoisted(() =>
   )
 );
 const copy = vi.hoisted(() => vi.fn());
+// Next's check: what it answers would be left out.
+const dropped = vi.hoisted((): { now: DroppedAsset[] } => ({ now: [] }));
+const check = vi.hoisted(() =>
+  vi.fn(() => Promise.resolve({ droppedAssets: dropped.now }))
+);
 const toast = vi.hoisted(() => vi.fn());
 vi.mock('@/components/ui/userToast', () => ({ userToast: toast }));
 vi.mock('@/api/hooks', () => ({
@@ -76,7 +83,10 @@ const bank = (
   shares: [],
   updatedAt: '2026-12-01T10:00:00Z',
 });
+// The check is a mutation of its own, so leaving before it answers is real.
+const client = new QueryClient();
 vi.mock('@/api/itemBanks', () => ({
+  useCheckBankQuiz: () => useMutation({ mutationFn: check }, client),
   useItemBankQuestions: () => ({
     data: {
       pageParams: [''],
@@ -124,6 +134,25 @@ vi.mock('@/components/ui/Select', () => ({
 }));
 // The dialog stays mounted while closed, as Radix keeps it for its animation.
 vi.mock('@/components/ui/Dialog', () => ({
+  ConfirmDialog: ({
+    children,
+    confirmLabel,
+    onConfirm,
+    title,
+  }: {
+    children: import('react').ReactNode;
+    confirmLabel: string;
+    onConfirm: () => void;
+    title: string;
+  }) => (
+    <div data-confirm>
+      <h2>{title}</h2>
+      {children}
+      <button onClick={onConfirm} type="button">
+        {confirmLabel}
+      </button>
+    </div>
+  ),
   SimpleDialog: ({
     action,
     children,
@@ -143,9 +172,11 @@ const { BankQuestionsDialog, useBankPicker } = await import('./BankPicker');
 
 const form = { kind: 'marked', title: 'Cells check' } as AssignmentFormReq;
 
-// New graded quiz's: the pick goes on, and its Settings sends it.
+// New graded quiz's: Next checks the pick and hands it on, and its Settings
+// sends it.
 function Harness() {
-  const { body, note, source } = useBankPicker({
+  const send = (source: GradedSource) => void source.send(form);
+  const { body, leftOutDialog, next, note, stopCheck } = useBankPicker({
     active: true,
     graded: true,
     label: m.action_continue(),
@@ -157,9 +188,13 @@ function Harness() {
     <>
       {body}
       <p data-note>{note}</p>
-      <button onClick={() => void source?.send(form)} type="button">
-        {m.action_continue()}
+      <button onClick={() => next(send)} type="button">
+        {m.action_next()}
       </button>
+      <button onClick={stopCheck} type="button">
+        {m.action_back()}
+      </button>
+      {leftOutDialog(send)}
     </>
   );
 }
@@ -167,6 +202,12 @@ function Harness() {
 const click = (element: Element | null | undefined) =>
   act(async () => {
     element?.dispatchEvent(new window.Event('click', { bubbles: true }));
+  });
+/** Waits for what the check's answer brings. */
+const answered = (seen: () => void) =>
+  vi.waitFor(async () => {
+    await act(async () => {});
+    seen();
   });
 const byText = (selector: string, text: string) =>
   [...document.querySelectorAll(selector)].find((element) =>
@@ -202,7 +243,7 @@ it('copies the questions picked from the bank shown', async () => {
   await click(pick('Define osmosis.'));
   expect(note()).toContain(m.question_ui_question_count({ count: 2 }));
   expect(note()).toContain(m.question_ui_marks({ count: 3 }));
-  await click(byText('button', m.action_continue()));
+  await click(byText('button', m.action_next()));
   expect(create).toHaveBeenCalledWith({
     bankId: 'bk_me',
     gradedQuiz: form,
@@ -219,7 +260,7 @@ it('copies the questions picked from the bank shown', async () => {
   create.mockClear();
   await click(byText('[role=tab]', 'Year 10 Chemistry'));
   await click(pick('Explain turgor.'));
-  await click(byText('button', m.action_continue()));
+  await click(byText('button', m.action_next()));
   expect(create).toHaveBeenCalledWith(
     expect.objectContaining({ bankId: 'bk_chem', questionIds: ['bq2'] })
   );
@@ -229,8 +270,13 @@ it('copies the questions picked from the bank shown', async () => {
 // A film over the caller's file limit stays out of the copy, which says so
 // (Epo 2026-12-23): the new quiz's and the quiz editor's.
 it('says a film was left out as too large', async () => {
-  const film = { assetId: 'f_1', limitBytes: 10 << 20, questionId: 'bq2' };
-  const title = m.bank_film_left_out({ mb: 10 });
+  const film = {
+    assetId: 'f_1',
+    limitBytes: 10 << 20,
+    name: 'Wave.cmv',
+    questionId: 'bq2',
+  };
+  const title = m.copy_file_left_out({ mb: 10, names: 'Wave.cmv' });
   create.mockResolvedValueOnce({
     assignmentId: 'as_1',
     droppedAssets: [film],
@@ -239,7 +285,7 @@ it('says a film was left out as too large', async () => {
   const root = createRoot(document.getElementById('root') as never);
   await act(async () => root.render(<Harness />));
   await click(pick('Explain turgor.'));
-  await click(byText('button', m.action_continue()));
+  await click(byText('button', m.action_next()));
   expect(toast).toHaveBeenCalledExactlyOnceWith({ title });
 
   toast.mockClear();
@@ -262,6 +308,62 @@ it('says a film was left out as too large', async () => {
   await click(byText('button', m.bank_add_one_question()));
   expect(toast).toHaveBeenCalledExactlyOnceWith({ title });
   expect(onAdd).toHaveBeenCalledWith([]);
+  await act(async () => root.unmount());
+});
+
+// A picked question that cannot be copied is named on Next, by number and why
+// (Epo 2026-12-23, "On Continue"); going on leaves it out of the picks.
+it('names the picked questions that cannot be copied on Next', async () => {
+  dropped.now = [{ assetId: 'f_1', number: 2, questionId: 'bq2' }];
+  create.mockClear();
+  const root = createRoot(document.getElementById('root') as never);
+  await act(async () => root.render(<Harness />));
+  await click(byText('button', m.bank_select_all({ count: 2 })));
+  await click(byText('button', m.action_next()));
+  await answered(() =>
+    expect(document.querySelector('[data-confirm]')?.textContent).toBe(
+      [
+        m.bank_question_cannot_copy({ numbers: '2' }),
+        m.bank_question_film_gone({ numbers: '2' }),
+        m.bank_continue_without_one(),
+      ].join('')
+    )
+  );
+  expect(create).not.toHaveBeenCalled();
+  await click(byText('button', m.bank_continue_without_one()));
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({ questionIds: ['bq1'] })
+  );
+  expect(note()).toContain(m.question_ui_one_question());
+  dropped.now = [];
+  await act(async () => root.unmount());
+});
+
+// Back while Next checks leaves the picker, on a phone the only way out, and
+// the answer then goes nowhere.
+it('drops the check when left before it answers', async () => {
+  let answer = (_: { droppedAssets: DroppedAsset[] }) => {};
+  check.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        answer = resolve;
+      })
+  );
+  create.mockClear();
+  const root = createRoot(document.getElementById('root') as never);
+  await act(async () => root.render(<Harness />));
+  await click(byText('button', m.bank_select_all({ count: 2 })));
+  await click(byText('button', m.action_next()));
+  await answered(() =>
+    expect(document.querySelector('[inert]')).not.toBeNull()
+  );
+  await click(byText('button', m.action_back()));
+  await answered(() => expect(document.querySelector('[inert]')).toBeNull());
+  await act(async () => {
+    answer({ droppedAssets: [] });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+  expect(create).not.toHaveBeenCalled();
   await act(async () => root.unmount());
 });
 

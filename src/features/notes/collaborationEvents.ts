@@ -1,3 +1,4 @@
+import type { DroppedAsset } from '@/api/types';
 import { m } from '@/i18n';
 import { MATERIAL_DOCUMENT_LIMITS } from '@/lib/const';
 
@@ -94,11 +95,20 @@ export type CollaborationEvent =
    * a block this version cannot edit). */
   | { code?: ReadOnlyCode; room: string; type: 'room-read-only' }
   /** The children pass kept these ids as the note's own (some just left the
-   * trash): blocks waiting on one load it again. */
-  | { assetIds: string[]; materialIds: string[]; type: 'children-ready' }
+   * trash): blocks waiting on one load it again. filesAdded: it made film
+   * files, for the lists of files. */
+  | {
+      assetIds: string[];
+      filesAdded: boolean;
+      materialIds: string[];
+      type: 'children-ready';
+    }
   /** A pasted copy did not fit the payer's storage; its block was removed.
    * Sent only to the writer who pasted. */
-  | { type: 'children-refused' };
+  | { type: 'children-refused' }
+  /** What else a paste left out: films and pictures over the writer's file
+   * limit or no longer there. Sent only to the writer who pasted. */
+  | { droppedAssets: DroppedAsset[]; type: 'children-left-out' };
 
 const LIMIT_CODES = new Set<string>([
   'document_depth_exceeded',
@@ -194,12 +204,17 @@ export function parseCollaborationEvent(
           : [];
       return {
         assetIds: ids(raw.assetIds),
+        filesAdded: raw.filesAdded === true,
         materialIds: ids(raw.materialIds),
         type: 'children-ready',
       };
     }
     case 'children-refused':
       return { type: 'children-refused' };
+    case 'children-left-out':
+      return Array.isArray(raw.droppedAssets)
+        ? { droppedAssets: raw.droppedAssets, type: 'children-left-out' }
+        : null;
     default:
       return null;
   }

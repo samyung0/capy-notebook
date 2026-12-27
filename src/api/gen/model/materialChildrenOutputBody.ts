@@ -5,11 +5,16 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { AdoptedMaterialChild } from './adoptedMaterialChild.ts';
+import type { DroppedAsset } from './droppedAsset.ts';
 
 export interface MaterialChildrenOutputBody {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   assets: AdoptedMaterialChild[];
+  droppedAssets: DroppedAsset[];
+  /** Film files were made, for the note's readers to list again */
+  filesAdded: boolean;
+  films: AdoptedMaterialChild[];
   materials: AdoptedMaterialChild[];
   storageRefused: boolean;
 }

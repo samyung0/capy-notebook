@@ -566,7 +566,8 @@ export const EMBED_CATALOG = {
         "id",
         "children",
         "version",
-        "images"
+        "images",
+        "films"
       ],
       "forbidden": [
         "color",

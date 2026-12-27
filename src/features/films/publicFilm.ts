@@ -40,10 +40,16 @@ function readStill(read: PublicFilmRead, fileId: string, retry: boolean) {
   return film;
 }
 
+/** When a refused film is read once more (`usePublicFilm`'s `live`). */
+const LATE_LINK_MS = 3000;
+
 /** The film as the page's link reads it, read afresh: its play link is
- * short-lived. Undefined while read, null when the page may not show it. */
-export function usePublicFilm(fileId: string) {
-  return useFilmRead(useContext(PublicFilmContext), fileId, 'afresh');
+ * short-lived. Undefined while read, null when the page may not show it.
+ * `live`, an item others edit: one they just put there can arrive before its
+ * link is saved, so a refused one is read once more. */
+export function usePublicFilm(fileId: string, live = false) {
+  const read = useContext(PublicFilmContext);
+  return useFilmRead(read, fileId, live ? 'live' : 'afresh');
 }
 
 /** A card film's still (`thumbnailUrl`, an hour-stable link): read once per
@@ -62,7 +68,7 @@ export function useItemFilmStill(read: PublicFilmRead | null, fileId: string) {
 function useFilmRead(
   read: PublicFilmRead | null,
   fileId: string,
-  how: 'afresh' | 'still' | 'stillRetried'
+  how: 'afresh' | 'live' | 'still' | 'stillRetried'
 ): AnonymousFilm | null | undefined {
   const [link, setLink] = useState<{
     fileId: string;
@@ -71,18 +77,26 @@ function useFilmRead(
   useEffect(() => {
     if (!read) return;
     const controller = new AbortController();
-    (how === 'afresh'
-      ? read(fileId, controller.signal)
-      : readStill(read, fileId, how === 'stillRetried')
-    ).then(
-      (film) => {
-        if (!controller.signal.aborted) setLink({ fileId, film });
-      },
-      () => {
-        if (!controller.signal.aborted) setLink({ fileId, film: null });
-      }
-    );
-    return () => controller.abort();
+    let late: ReturnType<typeof setTimeout> | undefined;
+    const load = (again: boolean) =>
+      (how === 'still' || how === 'stillRetried'
+        ? readStill(read, fileId, how === 'stillRetried')
+        : read(fileId, controller.signal)
+      ).then(
+        (film) => {
+          if (!controller.signal.aborted) setLink({ fileId, film });
+        },
+        () => {
+          if (controller.signal.aborted) return;
+          setLink({ fileId, film: null });
+          if (again) late = setTimeout(() => void load(false), LATE_LINK_MS);
+        }
+      );
+    void load(how === 'live');
+    return () => {
+      controller.abort();
+      clearTimeout(late);
+    };
   }, [read, fileId, how]);
   if (!read) return null;
   return link?.fileId === fileId ? link.film : undefined;

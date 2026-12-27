@@ -645,7 +645,10 @@ export const itemBankHandlers = (
       const q = search.get('q')?.toLowerCase() ?? '';
       const tags = search.get('tags')?.split(',').filter(Boolean) ?? [];
       const ascending = search.get('ascending') === 'true';
-      const matching = bank.questions
+      // Numbered newest first, whatever the search, tags or order.
+      const matching = [...bank.questions]
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        .map((item, i) => ({ ...item, number: i + 1 }))
         .filter((item) => !q || searchText(item.question).includes(q))
         .filter(
           (item) => !tags.length || item.tags.some((t) => tags.includes(t))
@@ -700,7 +703,10 @@ export const itemBankHandlers = (
         };
         bank.questions.unshift(item);
         touch(bank);
-        return HttpResponse.json(item, { status: 201 });
+        return HttpResponse.json(
+          { ...item, droppedAssets: [] },
+          { status: 201 }
+        );
       }
     ),
     http.put(
@@ -766,6 +772,11 @@ export const itemBankHandlers = (
         return HttpResponse.json({ count: picked.length, droppedAssets: [] });
       }
     ),
+    // New graded quiz's Next: every mock question can be copied.
+    http.post('/api/item-banks/:bankId/quizzes/check', ({ params }) => {
+      const { error } = find(params.bankId);
+      return error ?? HttpResponse.json({ droppedAssets: [] });
+    }),
     // From the bank: a new quiz of copies, in the order picked.
     http.post(
       '/api/item-banks/:bankId/quizzes',

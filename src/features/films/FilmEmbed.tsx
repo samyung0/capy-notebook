@@ -88,6 +88,7 @@ export function FilmEmbed({
               contain={contain}
               fileId={fileId}
               hideControls={hideControls}
+              live
               transparent={transparent}
             />
           </PublicFilmContext.Provider>

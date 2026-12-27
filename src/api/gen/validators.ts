@@ -1017,6 +1017,25 @@ export const SetAssignmentDoneResponse = zod.void()
 
 
 /**
+ * @summary Get a film a graded quiz’s questions show, for its staff and members who started it
+ */
+export const GetAssignmentFilmParams = zod.object({
+  "id": zod.string(),
+  "fileId": zod.string()
+})
+
+export const GetAssignmentFilmResponse = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "filmDisplay": zod.object({
+  "hideControls": zod.boolean(),
+  "transparent": zod.boolean()
+}).optional(),
+  "thumbnailUrl": zod.string().optional().describe('Hour-stable presigned GET of the film\'s first frame; absent when it has none'),
+  "url": zod.string()
+})
+
+
+/**
  * @summary Set or clear a member's grade on an assignment graded on points
  */
 export const SetAssignmentGradeParams = zod.object({
@@ -4128,6 +4147,25 @@ export const MoveFilesResponse = zod.array(MoveFilesResponseItem)
 
 
 /**
+ * @summary Where films the caller manages are shown, for the warning before they are deleted
+ */
+export const listFilmsShownInBodyFileIdsMax = 500;
+
+
+
+export const ListFilmsShownInBody = zod.object({
+  "fileIds": zod.array(zod.string()).max(listFilmsShownInBodyFileIdsMax).nullish(),
+  "workspaceId": zod.string().optional().describe('Every film of this workspace, shown outside it')
+})
+
+export const ListFilmsShownInResponse = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "others": zod.int().describe('How many other items show them'),
+  "titles": zod.array(zod.string()).describe('The items the caller edits, by title; an untitled one is empty')
+})
+
+
+/**
  * @summary Move a file to the trash
  */
 export const DeleteFileParams = zod.object({
@@ -5854,8 +5892,9 @@ export const DuplicateItemBankResponse = zod.object({
   "description": zod.string(),
   "droppedAssets": zod.array(zod.object({
   "assetId": zod.string(),
-  "limitBytes": zod.int().optional().describe('Set for a film left out as over the caller\'s per-file plan cap: that cap'),
-  "question": zod.string().optional().describe('Set when the copy left the whole question out, a part of it having held nothing else: the question\'s first text, empty for one that only shows figures'),
+  "limitBytes": zod.int().optional().describe('Set for a film, picture or clip left out as over the caller\'s plan cap for one: that cap'),
+  "name": zod.string().optional().describe('Its file name, with limitBytes'),
+  "number": zod.int().optional().describe('Set when the copy left the whole question out, a part of it having held nothing else: the question\'s number in the bank or quiz it was copied from'),
   "questionId": zod.string()
 })).describe('Images and films the copy left out, by the question copied: the caller cannot read them, they are not ready, or one is over the caller\'s plan cap'),
   "id": zod.string(),
@@ -5919,6 +5958,7 @@ export const ListItemBankQuestionsResponse = zod.object({
   "items": zod.array(zod.object({
   "createdAt": zod.iso.datetime({"offset":true}),
   "id": zod.string(),
+  "number": zod.int().optional().describe('Its number in the bank, from 1, newest first, whatever the search, tags or order; absent from a write\'s answer'),
   "question": zod.record(zod.string(), zod.unknown()),
   "tags": zod.array(zod.string()),
   "updatedAt": zod.iso.datetime({"offset":true})
@@ -5939,6 +5979,10 @@ export const CreateItemBankQuestionParams = zod.object({
   "bankId": zod.string().max(createItemBankQuestionPathBankIdMax)
 })
 
+export const CreateItemBankQuestionQueryParams = zod.object({
+  "copied": zod.boolean().optional().describe('The question is a copy of another item\'s (Add to bank): a film over the caller\'s per-file plan cap is left out and named (droppedAssets), where a save is refused')
+})
+
 export const createItemBankQuestionBodyTagsItemMax = 35;
 
 export const createItemBankQuestionBodyTagsMax = 10;
@@ -5955,11 +5999,13 @@ export const CreateItemBankQuestionResponse = zod.object({
   "createdAt": zod.iso.datetime({"offset":true}),
   "droppedAssets": zod.array(zod.object({
   "assetId": zod.string(),
-  "limitBytes": zod.int().optional().describe('Set for a film left out as over the caller\'s per-file plan cap: that cap'),
-  "question": zod.string().optional().describe('Set when the copy left the whole question out, a part of it having held nothing else: the question\'s first text, empty for one that only shows figures'),
+  "limitBytes": zod.int().optional().describe('Set for a film, picture or clip left out as over the caller\'s plan cap for one: that cap'),
+  "name": zod.string().optional().describe('Its file name, with limitBytes'),
+  "number": zod.int().optional().describe('Set when the copy left the whole question out, a part of it having held nothing else: the question\'s number in the bank or quiz it was copied from'),
   "questionId": zod.string()
-})).describe('Images and films (by file id) the question named that were left out: the caller cannot read them, they are not ready, a cover, an image over the caller\'s plan cap, or neither'),
+})).describe('Images and films (by file id) the question named that were left out: the caller cannot read them, they are not ready, a cover, over the caller\'s plan cap for one, or neither'),
   "id": zod.string(),
+  "number": zod.int().optional().describe('Its number in the bank, from 1, newest first, whatever the search, tags or order; absent from a write\'s answer'),
   "question": zod.record(zod.string(), zod.unknown()),
   "tags": zod.array(zod.string()),
   "updatedAt": zod.iso.datetime({"offset":true})
@@ -5994,8 +6040,9 @@ export const CopyItemBankQuestionsResponse = zod.object({
   "count": zod.int().describe('Questions copied'),
   "droppedAssets": zod.array(zod.object({
   "assetId": zod.string(),
-  "limitBytes": zod.int().optional().describe('Set for a film left out as over the caller\'s per-file plan cap: that cap'),
-  "question": zod.string().optional().describe('Set when the copy left the whole question out, a part of it having held nothing else: the question\'s first text, empty for one that only shows figures'),
+  "limitBytes": zod.int().optional().describe('Set for a film, picture or clip left out as over the caller\'s plan cap for one: that cap'),
+  "name": zod.string().optional().describe('Its file name, with limitBytes'),
+  "number": zod.int().optional().describe('Set when the copy left the whole question out, a part of it having held nothing else: the question\'s number in the bank or quiz it was copied from'),
   "questionId": zod.string()
 })).describe('Images and films the copy left out, by the question copied; a move refuses instead'),
   "questionIds": zod.array(zod.string()).describe('The copies\' ids in the target, in the order of questionIds, without a question left out (droppedAssets)')
@@ -6049,11 +6096,13 @@ export const UpdateItemBankQuestionResponse = zod.object({
   "createdAt": zod.iso.datetime({"offset":true}),
   "droppedAssets": zod.array(zod.object({
   "assetId": zod.string(),
-  "limitBytes": zod.int().optional().describe('Set for a film left out as over the caller\'s per-file plan cap: that cap'),
-  "question": zod.string().optional().describe('Set when the copy left the whole question out, a part of it having held nothing else: the question\'s first text, empty for one that only shows figures'),
+  "limitBytes": zod.int().optional().describe('Set for a film, picture or clip left out as over the caller\'s plan cap for one: that cap'),
+  "name": zod.string().optional().describe('Its file name, with limitBytes'),
+  "number": zod.int().optional().describe('Set when the copy left the whole question out, a part of it having held nothing else: the question\'s number in the bank or quiz it was copied from'),
   "questionId": zod.string()
-})).describe('Images and films (by file id) the question named that were left out: the caller cannot read them, they are not ready, a cover, an image over the caller\'s plan cap, or neither'),
+})).describe('Images and films (by file id) the question named that were left out: the caller cannot read them, they are not ready, a cover, over the caller\'s plan cap for one, or neither'),
   "id": zod.string(),
+  "number": zod.int().optional().describe('Its number in the bank, from 1, newest first, whatever the search, tags or order; absent from a write\'s answer'),
   "question": zod.record(zod.string(), zod.unknown()),
   "tags": zod.array(zod.string()),
   "updatedAt": zod.iso.datetime({"offset":true})
@@ -6182,10 +6231,11 @@ export const CreateBankQuizResponse = zod.object({
   "description": zod.string().optional(),
   "droppedAssets": zod.array(zod.object({
   "assetId": zod.string(),
-  "limitBytes": zod.int().optional().describe('Set for a film left out as over the caller\'s per-file plan cap: that cap'),
-  "question": zod.string().optional().describe('Set when the copy left the whole question out, a part of it having held nothing else: the question\'s first text, empty for one that only shows figures'),
+  "limitBytes": zod.int().optional().describe('Set for a film, picture or clip left out as over the caller\'s plan cap for one: that cap'),
+  "name": zod.string().optional().describe('Its file name, with limitBytes'),
+  "number": zod.int().optional().describe('Set when the copy left the whole question out, a part of it having held nothing else: the question\'s number in the bank or quiz it was copied from'),
   "questionId": zod.string()
-})).describe('Images and films the copies left out, by the bank question copied: not ready, no longer there, or a film over the caller\'s per-file plan cap'),
+})).describe('Images and films the copies left out, by the bank question copied: not ready, no longer there, or over the caller\'s plan cap for one'),
   "embedCredits": zod.record(zod.string(), zod.object({
   "books": zod.array(zod.object({
   "authors": zod.array(zod.string()),
@@ -6312,6 +6362,40 @@ export const CreateBankQuizResponse = zod.object({
   "updatedAt": zod.iso.datetime({"offset":true}),
   "workspaceId": zod.string(),
   "workspaceName": zod.string()
+})
+
+
+/**
+ * @summary What a quiz of picked bank questions would leave out; 422 bank_questions_emptied when none could be copied
+ */
+export const checkBankQuizPathBankIdMax = 64;
+
+
+
+export const CheckBankQuizParams = zod.object({
+  "bankId": zod.string().max(checkBankQuizPathBankIdMax)
+})
+
+export const checkBankQuizBodyQuestionIdsMax = 150;
+
+export const checkBankQuizBodyWorkspaceIdMax = 64;
+
+
+
+export const CheckBankQuizBody = zod.object({
+  "questionIds": zod.array(zod.string()).min(1).max(checkBankQuizBodyQuestionIdsMax).describe('The bank questions picked'),
+  "workspaceId": zod.string().min(1).max(checkBankQuizBodyWorkspaceIdMax).describe('The workspace the quiz would be made in; the caller edits it')
+})
+
+export const CheckBankQuizResponse = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "droppedAssets": zod.array(zod.object({
+  "assetId": zod.string(),
+  "limitBytes": zod.int().optional().describe('Set for a film, picture or clip left out as over the caller\'s plan cap for one: that cap'),
+  "name": zod.string().optional().describe('Its file name, with limitBytes'),
+  "number": zod.int().optional().describe('Set when the copy left the whole question out, a part of it having held nothing else: the question\'s number in the bank or quiz it was copied from'),
+  "questionId": zod.string()
+})).describe('Images and films the copies would leave out, as createBankQuiz answers them; one with a number names a question that cannot be copied')
 })
 
 
@@ -7505,6 +7589,13 @@ export const CloneMaterialResponse = zod.object({
 }).optional(),
   "createdAt": zod.iso.datetime({"offset":true}),
   "description": zod.string().optional(),
+  "droppedAssets": zod.array(zod.object({
+  "assetId": zod.string(),
+  "limitBytes": zod.int().optional().describe('Set for a film, picture or clip left out as over the caller\'s plan cap for one: that cap'),
+  "name": zod.string().optional().describe('Its file name, with limitBytes'),
+  "number": zod.int().optional().describe('Set when the copy left the whole question out, a part of it having held nothing else: the question\'s number in the bank or quiz it was copied from'),
+  "questionId": zod.string()
+})).describe('Films, pictures and clips over the caller\'s plan cap for one that the copy left out, and the images and films of each quiz question left out whole (number); empty for a material that is no copy'),
   "embedCredits": zod.record(zod.string(), zod.object({
   "books": zod.array(zod.object({
   "authors": zod.array(zod.string()),
@@ -7852,6 +7943,13 @@ export const CreateEmbeddedMaterialResponse = zod.object({
 }).optional(),
   "createdAt": zod.iso.datetime({"offset":true}),
   "description": zod.string().optional(),
+  "droppedAssets": zod.array(zod.object({
+  "assetId": zod.string(),
+  "limitBytes": zod.int().optional().describe('Set for a film, picture or clip left out as over the caller\'s plan cap for one: that cap'),
+  "name": zod.string().optional().describe('Its file name, with limitBytes'),
+  "number": zod.int().optional().describe('Set when the copy left the whole question out, a part of it having held nothing else: the question\'s number in the bank or quiz it was copied from'),
+  "questionId": zod.string()
+})).describe('Films, pictures and clips over the caller\'s plan cap for one that the copy left out, and the images and films of each quiz question left out whole (number); empty for a material that is no copy'),
   "embedCredits": zod.record(zod.string(), zod.object({
   "books": zod.array(zod.object({
   "authors": zod.array(zod.string()),
@@ -7981,7 +8079,25 @@ export const CreateEmbeddedMaterialResponse = zod.object({
 
 
 /**
- * @summary Get a film a shared material links, for a signed-in reader who may view it
+ * @summary Link films the caller puts in a quiz, set or canvas they edit: ones they manage then play for whoever opens it
+ */
+export const LinkMaterialFilmsParams = zod.object({
+  "id": zod.string()
+})
+
+export const linkMaterialFilmsBodyFileIdsMax = 100;
+
+
+
+export const LinkMaterialFilmsBody = zod.object({
+  "fileIds": zod.array(zod.string()).min(1).max(linkMaterialFilmsBodyFileIdsMax)
+})
+
+export const LinkMaterialFilmsResponse = zod.void()
+
+
+/**
+ * @summary Get a film an item shows, for a signed-in reader who may view the item
  */
 export const GetMaterialFilmParams = zod.object({
   "id": zod.string(),
@@ -8894,7 +9010,7 @@ export const GetAnonymousFlashcardAssetResponse = zod.object({
 
 
 /**
- * @summary Get a film a shared set’s card links, owned by the set’s owner
+ * @summary Get a film a shared set’s card shows
  */
 export const GetAnonymousFlashcardFilmParams = zod.object({
   "token": zod.string(),
@@ -9080,7 +9196,7 @@ export const GetAnonymousNoteBoardResponse = zod.unknown().describe('The board a
 
 
 /**
- * @summary Get a film linked and owned by a shared note’s owner
+ * @summary Get a film a shared note shows
  */
 export const GetAnonymousNoteFilmParams = zod.object({
   "token": zod.string(),
@@ -9294,7 +9410,7 @@ export const SharedCodingInputsResponse = zod.object({
 
 
 /**
- * @summary Get a film a shared quiz question links, owned by the quiz’s owner
+ * @summary Get a film a shared quiz question shows
  */
 export const GetAnonymousQuizFilmParams = zod.object({
   "token": zod.string(),
@@ -9765,10 +9881,11 @@ export const CopyBankQuestionsToQuizResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "droppedAssets": zod.array(zod.object({
   "assetId": zod.string(),
-  "limitBytes": zod.int().optional().describe('Set for a film left out as over the caller\'s per-file plan cap: that cap'),
-  "question": zod.string().optional().describe('Set when the copy left the whole question out, a part of it having held nothing else: the question\'s first text, empty for one that only shows figures'),
+  "limitBytes": zod.int().optional().describe('Set for a film, picture or clip left out as over the caller\'s plan cap for one: that cap'),
+  "name": zod.string().optional().describe('Its file name, with limitBytes'),
+  "number": zod.int().optional().describe('Set when the copy left the whole question out, a part of it having held nothing else: the question\'s number in the bank or quiz it was copied from'),
   "questionId": zod.string()
-})).describe('Images and films the copies left out, by the bank question copied: not ready, no longer there, or a film over the caller\'s per-file plan cap'),
+})).describe('Images and films the copies left out, by the bank question copied: not ready, no longer there, or over the caller\'s plan cap for one'),
   "questions": zod.array(zod.record(zod.string(), zod.unknown())).describe('The copies in the shared question format, in the order asked: for the editor to insert through the quiz\'s live rooms, or with insert as added')
 })
 
@@ -10047,6 +10164,13 @@ export const CopyQuizToGradedQuizResponse = zod.object({
   "closedAt": zod.iso.datetime({"offset":true}).optional(),
   "closedForGood": zod.boolean(),
   "draft": zod.boolean(),
+  "droppedAssets": zod.array(zod.object({
+  "assetId": zod.string(),
+  "limitBytes": zod.int().optional().describe('Set for a film, picture or clip left out as over the caller\'s plan cap for one: that cap'),
+  "name": zod.string().optional().describe('Its file name, with limitBytes'),
+  "number": zod.int().optional().describe('Set when the copy left the whole question out, a part of it having held nothing else: the question\'s number in the bank or quiz it was copied from'),
+  "questionId": zod.string()
+})).describe('Films, pictures and clips over the caller\'s plan cap for one that the copy left out'),
   "dueAt": zod.iso.datetime({"offset":true}).optional(),
   "files": zod.array(zod.object({
   "fileId": zod.string().optional(),
@@ -15188,6 +15312,8 @@ export const AdoptMaterialChildrenHeader = zod.object({
 
 export const adoptMaterialChildrenBodyAssetIdsMax = 50;
 
+export const adoptMaterialChildrenBodyFilmIdsMax = 50;
+
 
 export const adoptMaterialChildrenBodyMaterialsMax = 20;
 
@@ -15196,6 +15322,7 @@ export const adoptMaterialChildrenBodyMaterialsMax = 20;
 export const AdoptMaterialChildrenBody = zod.object({
   "actorUserId": zod.string().min(1),
   "assetIds": zod.array(zod.string()).max(adoptMaterialChildrenBodyAssetIdsMax),
+  "filmIds": zod.array(zod.string()).max(adoptMaterialChildrenBodyFilmIdsMax).optional().describe('The files of the film blocks written'),
   "materials": zod.array(zod.object({
   "copy": zod.boolean().optional(),
   "materialId": zod.string().min(1)
@@ -15205,6 +15332,18 @@ export const AdoptMaterialChildrenBody = zod.object({
 export const AdoptMaterialChildrenResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "assets": zod.array(zod.object({
+  "id": zod.string(),
+  "sourceId": zod.string()
+})),
+  "droppedAssets": zod.array(zod.object({
+  "assetId": zod.string(),
+  "limitBytes": zod.int().optional().describe('Set for a film, picture or clip left out as over the caller\'s plan cap for one: that cap'),
+  "name": zod.string().optional().describe('Its file name, with limitBytes'),
+  "number": zod.int().optional().describe('Set when the copy left the whole question out, a part of it having held nothing else: the question\'s number in the bank or quiz it was copied from'),
+  "questionId": zod.string()
+})),
+  "filesAdded": zod.boolean().describe('Film files were made, for the note\'s readers to list again'),
+  "films": zod.array(zod.object({
   "id": zod.string(),
   "sourceId": zod.string()
 })),

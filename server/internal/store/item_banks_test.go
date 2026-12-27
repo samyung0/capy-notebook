@@ -90,12 +90,17 @@ func TestItemBanksOwnershipAndShares(t *testing.T) {
 		t.Fatalf("first page = %v (total %d), err %v", bankQuestionIDs(page), page.Total, err)
 	}
 	oldest, err := f.s.ListItemBankQuestions(ctx, editor, cells.ID, ItemBankFilter{Ascending: true})
-	if err != nil || !slices.Equal(bankQuestionIDs(oldest), []string{"q1", "q2"}) {
-		t.Fatalf("oldest first = %v, err %v", bankQuestionIDs(oldest), err)
+	if err != nil || !slices.Equal(bankQuestionIDs(oldest), []string{"q1", "q2"}) || oldest.Items[0].Number != 2 || oldest.Items[1].Number != 1 {
+		t.Fatalf("oldest first = %+v, err %v", oldest.Items, err)
 	}
 	found, err := f.s.ListItemBankQuestions(ctx, f.user, cells.ID, ItemBankFilter{Query: "OSMOSIS", Tags: []string{"plants", "none"}})
-	if err != nil || found.Total != 1 || !slices.Equal(bankQuestionIDs(found), []string{"q1"}) {
-		t.Fatalf("search = %v, err %v", bankQuestionIDs(found), err)
+	if err != nil || found.Total != 1 || !slices.Equal(bankQuestionIDs(found), []string{"q1"}) || found.Items[0].Number != 2 {
+		t.Fatalf("search = %+v, err %v", found.Items, err)
+	}
+	// By id, as by search and in either order, a question keeps its number.
+	named, err := f.s.ListItemBankQuestions(ctx, editor, cells.ID, ItemBankFilter{IDs: []string{found.Items[0].ID}})
+	if err != nil || len(named.Items) != 1 || named.Items[0].Number != 2 {
+		t.Fatalf("by id = %+v, err %v", named.Items, err)
 	}
 	if tags, err := f.s.ItemBankTags(ctx, editor, cells.ID); err != nil ||
 		!slices.Equal(tags, []ItemBankTag{{"cells", 1}, {"osmosis", 2}, {"plants", 1}}) {

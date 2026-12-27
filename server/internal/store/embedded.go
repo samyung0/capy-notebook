@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
 
 	"github.com/google/uuid"
@@ -107,39 +108,41 @@ type EmbeddedAdoption struct {
 // trashed it. Like CreateEmbeddedMaterial the caller has checked edit access
 // on the note. A copy's row is charged to the note's payer (Sam 2026-10-19)
 // and its images to the actor, who pasted them, under the actor's plan caps
-// (limits; M16): an image over a cap is left out of the copy. A copy that does
-// not fit either quota gets "" and refused is true.
+// (limits; M16): an image over a cap is left out of the copy. Its films follow
+// into the note's place, charged to the actor (planFilms, Epo 2026-12-23), and
+// the outcome says what a copy left out. A copy that does not fit a quota gets
+// "" and the outcome is Refused.
 func (s *Store) AdoptEmbeddedMaterials(
 	ctx context.Context,
 	actorID, noteID string,
 	blocks []EmbeddedAdoption,
 	limits planlimits.Limits,
-) (adopted []string, refused bool, err error) {
+) (adopted []string, out PasteOutcome, err error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return nil, false, err
+		return nil, PasteOutcome{}, err
 	}
 	defer tx.Rollback(ctx)
 	note := Material{ID: noteID}
 	var noteProvenance []byte
-	err = tx.QueryRow(ctx, `SELECT COALESCE(m.workspace_id,''), m.workspace_name, m.content, m.provenance
+	err = tx.QueryRow(ctx, `SELECT COALESCE(m.workspace_id,''), m.workspace_name, m.content, m.provenance, m.topic_id, m.hidden
 		FROM materials m
 		WHERE m.id=$1 AND m.kind='note' AND m.parent_material_id IS NULL AND m.trashed_at IS NULL`,
-		noteID).Scan(&note.WorkspaceID, &note.WorkspaceName, &note.Content, &noteProvenance)
+		noteID).Scan(&note.WorkspaceID, &note.WorkspaceName, &note.Content, &noteProvenance, &note.TopicID, &note.Hidden)
 	if isNoRows(err) {
-		return nil, false, ErrNotFound
+		return nil, PasteOutcome{}, ErrNotFound
 	}
 	if err != nil {
-		return nil, false, err
+		return nil, PasteOutcome{}, err
 	}
 	if note.Provenance, err = decodeProvenance(noteProvenance); err != nil {
-		return nil, false, err
+		return nil, PasteOutcome{}, err
 	}
 	// The scope admits the actor, who pays for the copied images, and locks
 	// the note's payer, whom createMaterialTx charges for each row.
 	payerID, err := s.lockEditorAssetScopeTx(ctx, tx, note.WorkspaceID, noteID, actorID)
 	if err != nil {
-		return nil, false, err
+		return nil, PasteOutcome{}, err
 	}
 	sourceIDs := make([]string, len(blocks))
 	for i, block := range blocks {
@@ -147,20 +150,20 @@ func (s *Store) AdoptEmbeddedMaterials(
 	}
 	rows, err := tx.Query(ctx, `SELECT `+materialCols+` FROM materials WHERE id=ANY($1::text[])`, sourceIDs)
 	if err != nil {
-		return nil, false, err
+		return nil, PasteOutcome{}, err
 	}
 	sources := map[string]Material{}
 	for rows.Next() {
 		src, err := scanMaterial(rows)
 		if err != nil {
 			rows.Close()
-			return nil, false, err
+			return nil, PasteOutcome{}, err
 		}
 		sources[src.ID] = src
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return nil, false, err
+		return nil, PasteOutcome{}, err
 	}
 
 	adopted = make([]string, len(blocks))
@@ -181,14 +184,14 @@ func (s *Store) AdoptEmbeddedMaterials(
 			if _, err := materialEffectiveAccess(ctx, tx, actorID, src.ID); errors.Is(err, ErrNotFound) {
 				continue
 			} else if err != nil {
-				return nil, false, err
+				return nil, PasteOutcome{}, err
 			}
 		}
 		if src.ParentMaterialID == noteID && !block.Copy {
 			// Its block came back (undo, cut and paste): back out of the trash
 			// at once, so the block loads it.
 			if err := restoreEmbeddedRowTx(ctx, tx, src.ID); err != nil {
-				return nil, false, err
+				return nil, PasteOutcome{}, err
 			}
 			adopted[i] = src.ID
 			continue
@@ -198,13 +201,13 @@ func (s *Store) AdoptEmbeddedMaterials(
 			if _, err := materialEffectiveAccess(ctx, tx, actorID, src.ParentMaterialID); errors.Is(err, ErrNotFound) {
 				continue
 			} else if err != nil {
-				return nil, false, err
+				return nil, PasteOutcome{}, err
 			}
 		}
 		if src.Provenance != nil {
 			if !loaded {
 				if embeds, err = embedSources(ctx, tx, noteID, note.Content); err != nil {
-					return nil, false, err
+					return nil, PasteOutcome{}, err
 				}
 				loaded = true
 			}
@@ -216,69 +219,86 @@ func (s *Store) AdoptEmbeddedMaterials(
 		// while the others land.
 		copyTx, err := tx.Begin(ctx)
 		if err != nil {
-			return nil, false, err
+			return nil, PasteOutcome{}, err
 		}
-		id, err := s.copyEmbeddedTx(ctx, copyTx, actorID, payerID, note, src, limits)
-		var quota *QuotaExceededError
-		if errors.As(err, &quota) {
-			refused = true
+		id, copied, err := s.copyEmbeddedTx(ctx, copyTx, actorID, payerID, note, src, limits)
+		if overQuota(err) {
+			out.Refused = err
 			if err := copyTx.Rollback(ctx); err != nil {
-				return nil, false, err
+				return nil, PasteOutcome{}, err
 			}
 			continue
 		}
 		if err != nil {
-			return nil, false, err
+			return nil, PasteOutcome{}, err
 		}
 		if err := copyTx.Commit(ctx); err != nil {
-			return nil, false, err
+			return nil, PasteOutcome{}, err
 		}
 		if src.Provenance != nil {
 			added = append(added, src.Provenance)
 		}
 		adopted[i] = id
+		out.Files += copied.Files
+		out.Dropped = append(out.Dropped, copied.Dropped...)
+		out.Thumbnails = append(out.Thumbnails, copied.Thumbnails...)
 	}
-	return adopted, refused, tx.Commit(ctx)
+	return adopted, out, tx.Commit(ctx)
 }
 
 // copyEmbeddedTx copies src under note through the clone path: content with
 // fresh card ids, its images under fresh ids charged to payerID, leaving out
-// one over limits' cap for its purpose.
+// one over limits' cap for its purpose, and its films as files of the note's
+// place, hidden while the note is (planFilms).
 func (s *Store) copyEmbeddedTx(
 	ctx context.Context,
 	tx pgx.Tx,
 	actorID, payerID string,
 	note, src Material,
 	limits planlimits.Limits,
-) (string, error) {
+) (string, MaterialCopied, error) {
 	content := src.Content
 	var err error
 	if src.Kind == "flashcards" {
 		if content, _, err = rewriteCardIDs("", content); err != nil {
-			return "", err
+			return "", MaterialCopied{}, err
 		}
 	}
-	assets, assetIDs, assetBytes, err := snapshotStandaloneCloneAssets(ctx, tx, src, nil, []string{src.Content})
+	assets, assetIDs, assetBytes, large, err := snapshotStandaloneCloneAssets(ctx, tx, src, nil, []string{src.Content}, limits)
 	if err != nil {
-		return "", err
+		return "", MaterialCopied{}, err
 	}
-	assets = slices.DeleteFunc(assets, func(asset workspaceCloneAsset) bool {
-		over := asset.sizeBytes > limits.EditorAssetBytes(asset.purpose)
-		if over {
-			delete(assetIDs, asset.oldID)
-			assetBytes -= asset.sizeBytes + asset.thumbnailBytes
-		}
-		return over
-	})
 	if content, err = materialdoc.RewriteClonedEditorAssetIDs(content, assetIDs); err != nil {
-		return "", err
+		return "", MaterialCopied{}, err
+	}
+	filmIDs, err := contentFilms(content)
+	if err != nil {
+		return "", MaterialCopied{}, err
+	}
+	// Held as AdoptEditorAssets holds its sources.
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM files WHERE id=ANY($1) ORDER BY id FOR SHARE`, filmIDs); err != nil {
+		return "", MaterialCopied{}, err
+	}
+	films, err := s.planFilms(ctx, tx, limits, filmTarget{
+		workspaceID: note.WorkspaceID, ownerID: actorID,
+	}, filmIDs, s.takesFilm(ctx, tx, actorID))
+	if err != nil {
+		return "", MaterialCopied{}, err
+	}
+	if content, err = materialdoc.RewriteFilmFileIDs(content, films.links); err != nil {
+		return "", MaterialCopied{}, err
+	}
+	maps.Copy(films.over, large)
+	copied := MaterialCopied{Files: len(films.copies)}
+	if copied.Dropped, err = contentLeftOut(src.Content, content, films, assetIDs); err != nil {
+		return "", MaterialCopied{}, err
 	}
 	paths := make([]string, len(assets))
 	for i, asset := range assets {
 		paths[i] = asset.objectPath
 	}
 	if err := lockCloneBlobPathsTx(ctx, tx, paths); err != nil {
-		return "", err
+		return "", MaterialCopied{}, err
 	}
 	id, err := s.createMaterialTx(ctx, tx, Material{
 		CreatedBy: actorID, WorkspaceID: note.WorkspaceID, WorkspaceName: note.WorkspaceName,
@@ -286,21 +306,21 @@ func (s *Store) copyEmbeddedTx(
 		ParentMaterialID: note.ID,
 	})
 	if err != nil {
-		return "", err
+		return "", MaterialCopied{}, err
 	}
 	// The credits travel with the copy, outside the storage gate like any
 	// clone's (createMaterialTx would count them).
 	if src.Provenance != nil {
 		provenance, err := json.Marshal(src.Provenance)
 		if err != nil {
-			return "", err
+			return "", MaterialCopied{}, err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE materials SET provenance=$2 WHERE id=$1`, id, provenance); err != nil {
-			return "", err
+			return "", MaterialCopied{}, err
 		}
 	}
 	if err := s.gateStorageTx(ctx, tx, payerID, assetBytes); err != nil {
-		return "", err
+		return "", MaterialCopied{}, err
 	}
 	for _, asset := range assets {
 		if _, err := tx.Exec(ctx, `INSERT INTO editor_assets
@@ -312,10 +332,17 @@ func (s *Store) copyEmbeddedTx(
 			 (SELECT board FROM editor_assets WHERE id=$12))`,
 			asset.newID, nullStr(note.WorkspaceID), id, payerID, actorID, asset.name, asset.purpose,
 			asset.objectPath, asset.contentType, asset.sizeBytes, nullStr(asset.etag), asset.oldID); err != nil {
-			return "", err
+			return "", MaterialCopied{}, err
 		}
 	}
-	return id, nil
+	copied.Thumbnails, err = s.copyFilmsTx(ctx, tx, filmCopies{
+		actorID: actorID, workspaceID: note.WorkspaceID, topicID: note.TopicID, hidden: &note.Hidden,
+		sources: films.copies, links: films.links,
+	})
+	if err != nil {
+		return "", MaterialCopied{}, err
+	}
+	return id, copied, linkContentFilmsTx(ctx, tx, id, actorID, content)
 }
 
 func (draft EmbeddedDraft) content() (string, error) {
@@ -340,7 +367,7 @@ func (s *Store) createEmbeddedTx(ctx context.Context, tx pgx.Tx, note Material, 
 		if err != nil {
 			return err
 		}
-		if _, err := s.createMaterialTx(ctx, tx, Material{
+		if _, err := s.createWrittenMaterialTx(ctx, tx, Material{
 			ID: draft.ID, CreatedBy: note.CreatedBy, WorkspaceID: note.WorkspaceID,
 			WorkspaceName: note.WorkspaceName, Kind: draft.Kind, Title: embeddedName(), Content: content,
 			Privacy: "private", ParentMaterialID: note.ID, Provenance: draft.Provenance,

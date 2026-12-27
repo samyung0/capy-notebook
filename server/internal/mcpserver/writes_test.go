@@ -62,6 +62,7 @@ func TestTrashNamesTheAssignmentsItLeaves(t *testing.T) {
 	})
 	st := &fakeStore{accounts: map[string]string{"user_mcp": ""},
 		holding:   []store.MCPAssignmentRef{{ID: "as_essay", Title: "Essay"}},
+		showing:   store.FilmUse{Items: []store.FilmUseItem{{ID: "as_waves", Title: "Waves test"}}, Others: 2},
 		operation: &store.AgentOperation{Effect: &agenttools.ResourceEffect{TrashEpisodeID: "ep_1"}}}
 	session := appSession(t, st, capyauth.Middleware(capyauth.Config{})(mux), nil, fakeBlob{})
 
@@ -73,7 +74,7 @@ func TestTrashNamesTheAssignmentsItLeaves(t *testing.T) {
 	if err := json.Unmarshal([]byte(resultText(res)), &out); err != nil {
 		t.Fatal(err)
 	}
-	if out.EpisodeID != "ep_1" || !slices.Equal(out.HiddenFrom, st.holding) {
+	if out.EpisodeID != "ep_1" || !slices.Equal(out.HiddenFrom, st.holding) || !slices.Equal(out.ShownIn, st.showing.Items) || out.ShownInOthers != 2 {
 		t.Fatalf("trash_item = %+v", out)
 	}
 }

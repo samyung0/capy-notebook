@@ -164,6 +164,7 @@ type materialChildrenInput struct {
 		// AI edit or Undo brought the ids back); copies check their access.
 		ActorUserID string               `json:"actorUserId" minLength:"1"`
 		AssetIDs    []string             `json:"assetIds" maxItems:"50" nullable:"false"`
+		FilmIDs     []string             `json:"filmIds,omitempty" maxItems:"50" nullable:"false" doc:"The files of the film blocks written"`
 		Materials   []materialChildBlock `json:"materials" maxItems:"20" nullable:"false"`
 	}
 }
@@ -177,15 +178,20 @@ type adoptedMaterialChild struct {
 type materialChildrenOutput struct {
 	Body struct {
 		Assets    []adoptedMaterialChild `json:"assets" nullable:"false"`
+		Films     []adoptedMaterialChild `json:"films" nullable:"false"`
 		Materials []adoptedMaterialChild `json:"materials" nullable:"false"`
 		// StorageRefused: a copy did not fit the payer's storage; its block goes
 		// and the user who pasted is told.
 		StorageRefused bool `json:"storageRefused"`
+		FilesAdded     bool `json:"filesAdded" doc:"Film files were made, for the note's readers to list again"`
+		// DroppedAssets is what else was left out, which the user who pasted is
+		// told (Epo 2026-12-23, "leaves it out and names it").
+		DroppedAssets []store.DroppedAsset `json:"droppedAssets" nullable:"false"`
 	}
 }
 
 // adoptMaterialChildren answers the collaboration service's pass over the
-// asset and quiz or flashcard ids an update brought into a material room
+// asset, film and quiz or flashcard ids an update brought into a material room
 // (collaboration-rs/crates/server/src/children.rs): the material's own child keeps its id and
 // leaves the trash, another material's child the actor can read becomes a
 // copy, and anything else (unreadable, purged, unknown) gets "".
@@ -199,18 +205,26 @@ func (a *api) adoptMaterialChildren(ctx context.Context, in *materialChildrenInp
 	}
 	out := &materialChildrenOutput{}
 	out.Body.Assets = []adoptedMaterialChild{}
+	out.Body.Films = []adoptedMaterialChild{}
 	out.Body.Materials = []adoptedMaterialChild{}
 	// The actor pays for the images it pastes, under its plan caps (M16).
 	workspaceID, _, limits, err := a.s.EditorAssetMaterial(ctx, in.ID, actor)
 	if err != nil {
 		return nil, hErr(err)
 	}
+	var dropped []store.DroppedAsset
+	pasted := func(paste store.PasteOutcome) {
+		out.Body.StorageRefused = out.Body.StorageRefused || paste.Refused != nil
+		out.Body.FilesAdded = out.Body.FilesAdded || paste.Files > 0
+		dropped = append(dropped, paste.Dropped...)
+		a.copyCloneThumbnails(ctx, paste.Thumbnails)
+	}
 	if len(in.Body.AssetIDs) > 0 {
-		adopted, refused, err := a.s.AdoptEditorAssets(ctx, actor, workspaceID, in.ID, in.Body.AssetIDs, limits)
+		adopted, paste, err := a.s.AdoptEditorAssets(ctx, actor, workspaceID, in.ID, in.Body.AssetIDs, limits)
 		if err != nil {
 			return nil, hErr(err)
 		}
-		out.Body.StorageRefused = refused
+		pasted(paste)
 		for _, id := range in.Body.AssetIDs {
 			out.Body.Assets = append(out.Body.Assets, adoptedMaterialChild{SourceID: id, ID: adopted[id]})
 		}
@@ -220,15 +234,29 @@ func (a *api) adoptMaterialChildren(ctx context.Context, in *materialChildrenInp
 		for i, block := range in.Body.Materials {
 			blocks[i] = store.EmbeddedAdoption{SourceID: block.MaterialID, Copy: block.Copy}
 		}
-		adopted, refused, err := a.s.AdoptEmbeddedMaterials(ctx, actor, in.ID, blocks, limits)
+		adopted, paste, err := a.s.AdoptEmbeddedMaterials(ctx, actor, in.ID, blocks, limits)
 		if err != nil {
 			return nil, hErr(err)
 		}
-		out.Body.StorageRefused = out.Body.StorageRefused || refused
+		pasted(paste)
 		for i, block := range blocks {
 			out.Body.Materials = append(out.Body.Materials, adoptedMaterialChild{SourceID: block.SourceID, ID: adopted[i]})
 		}
 	}
+	// Last: a film copy is a file of its own, left behind should a step after
+	// it fail.
+	if len(in.Body.FilmIDs) > 0 {
+		adopted, paste, err := a.s.AdoptFilms(ctx, actor, workspaceID, in.ID, in.Body.FilmIDs, limits)
+		if err != nil {
+			return nil, hErr(err)
+		}
+		pasted(paste)
+		for _, id := range in.Body.FilmIDs {
+			out.Body.Films = append(out.Body.Films, adoptedMaterialChild{SourceID: id, ID: adopted[id]})
+		}
+	}
+
+	out.Body.DroppedAssets = droppedList(dropped)
 	return out, nil
 }
 

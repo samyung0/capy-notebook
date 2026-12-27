@@ -518,6 +518,9 @@ interface ConfirmDialogProps {
   body?: string;
   children?: React.ReactNode;
   closeOnConfirm?: boolean;
+  /** Keeps the button below the content on phones, where the header would cut
+   * the title for a long label. A destructive one always is. */
+  confirmBelow?: boolean;
   confirmLabel?: string;
   danger?: boolean;
   disabled?: boolean;
@@ -540,9 +543,11 @@ function ConfirmDialog({
   disabled,
   closeOnConfirm = true,
   danger = true,
+  confirmBelow = danger,
 }: ConfirmDialogProps) {
   const confirm = (
     <Button
+      className={cn(confirmBelow && 'max-sm:ml-auto')}
       disabled={disabled || isSubmitting}
       onClick={() => {
         onConfirm();
@@ -562,10 +567,9 @@ function ConfirmDialog({
   );
   return (
     <SimpleDialog
-      // A destructive confirm stays below the content on phones.
-      action={!danger && confirm}
+      action={!confirmBelow && confirm}
       footer={
-        danger && (
+        confirmBelow && (
           <>
             <DialogCancel disabled={isSubmitting} />
             {confirm}

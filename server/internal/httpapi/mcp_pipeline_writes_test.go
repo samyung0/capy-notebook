@@ -578,11 +578,12 @@ func TestMCPHTMLEmbed(t *testing.T) {
 	}
 }
 
-// The agent film check on the pipeline writes' routes (films review F-L4): a
-// set created with a ready film of its own workspace keeps it, and an edit
-// linking a film of another workspace is refused before the authority sees
-// it, the card as it was.
-func TestMCPPipelineLinksOnlyItsWorkspacesFilms(t *testing.T) {
+// The agent film check on the pipeline writes' routes (films review F-L4;
+// Epo 2026-12-24, "Agents link like people"): a set created with a ready film
+// the user manages in another workspace keeps it and plays it, and an edit
+// linking one they do not is refused before the authority sees it, the card as
+// it was.
+func TestMCPPipelineLinksFilmsTheUserManages(t *testing.T) {
 	f, _ := newMCPPipelineFixture(t, nil)
 	ctx := context.Background()
 	authority := &editAuthority{st: f.st}
@@ -593,15 +594,15 @@ func TestMCPPipelineLinksOnlyItsWorkspacesFilms(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	film := func(id, ws string) string {
+	film := func(id, ws, user string) string {
 		t.Helper()
 		if _, err := f.st.Pool().Exec(ctx, `INSERT INTO files (id, workspace_id, user_id, created_by, name, kind, size_bytes, status, blob_path)
-			VALUES ($1, $2, $3, $3, 'wave.cmv', 'film', 10, 'ready', 'films/' || $1)`, id, ws, f.editor); err != nil {
+			VALUES ($1, NULLIF($2, ''), $3, $3, 'wave.cmv', 'film', 10, 'ready', 'films/' || $1)`, id, ws, user); err != nil {
 			t.Fatal(err)
 		}
 		return id
 	}
-	own, other := film("f_mcp_own", f.ws.ID), film("f_mcp_other", elsewhere.ID)
+	own, other := film("f_mcp_own", elsewhere.ID, f.editor), film("f_mcp_other", "", f.stranger)
 	callMCPTool(t, f.writeSession(t, f.editor), "list_files", map[string]any{"workspace_id": f.ws.ID}, nil)
 	connections, err := f.st.ListMCPConnections(ctx, f.editor)
 	if err != nil || len(connections) != 1 {
@@ -642,12 +643,15 @@ func TestMCPPipelineLinksOnlyItsWorkspacesFilms(t *testing.T) {
 	if len(before) != 1 || before[0].Film == nil || before[0].Film.FileID != own {
 		t.Fatalf("created cards = %+v", before)
 	}
+	if _, err := f.st.MaterialFilm(ctx, set, own); err != nil {
+		t.Fatalf("the set's film = %v", err)
+	}
 
 	status, out := send("/api/internal/documents/edit", "mcall_00000000000000000000f002", "save_flashcards", map[string]any{
 		"target":   map[string]string{"kind": "material", "id": set},
 		"commands": []map[string]any{{"type": "replace_card", "card_id": before[0].ID, "film": other}}})
 	if status != http.StatusConflict || out["code"] != "invalid_input" {
-		t.Fatalf("another workspace's film = %d %v", status, out)
+		t.Fatalf("a film of someone else's = %d %v", status, out)
 	}
 	if after := cards(set); len(authority.edits) != 0 || after[0].Film == nil || after[0].Film.FileID != own {
 		t.Fatalf("edits %d, cards %+v", len(authority.edits), after)

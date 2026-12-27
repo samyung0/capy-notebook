@@ -9,7 +9,6 @@ import {
 } from '@/api/hooks';
 import type { Workspace } from '@/api/types';
 import { WorkspaceCardFace } from '@/components/app/WorkspaceCardFace';
-import { ConfirmDialog } from '@/components/ui/Dialog';
 import { Menu } from '@/components/ui/Menu';
 import {
   canManageWorkspaceSettings,
@@ -17,6 +16,7 @@ import {
 } from '@/features/workspace/access';
 import { CloneWorkspaceDialog } from '@/features/workspace/CloneWorkspaceDialog';
 import { ShareDialog } from '@/features/workspace/ShareDialog';
+import { WorkspaceDeleteDialog } from '@/features/workspace/WorkspaceDeleteDialog';
 import { WorkspaceSettingsDialog } from '@/features/workspace/WorkspaceSettingsDialog';
 import { m } from '@/i18n';
 import { CardActions } from './CardActions';
@@ -135,9 +135,7 @@ export function WorkspaceCard({ workspace }: { workspace: Workspace }) {
             title={m.workspace_share_title()}
             workspaceId={workspace.id}
           />
-          <ConfirmDialog
-            body={m.workspace_delete_confirm_body()}
-            confirmLabel={m.trash_delete_forever()}
+          <WorkspaceDeleteDialog
             onClose={() => setConfirmDelete(false)}
             onConfirm={() =>
               deleteWorkspace(workspace.id, {
@@ -147,7 +145,7 @@ export function WorkspaceCard({ workspace }: { workspace: Workspace }) {
               })
             }
             open={confirmDelete}
-            title={m.workspace_delete_confirm_title({ name: workspace.name })}
+            workspace={workspace}
           />
         </>
       )}

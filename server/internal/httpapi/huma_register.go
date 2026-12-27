@@ -406,7 +406,7 @@ func mapHTTPError(err error) error {
 	if errors.As(err, &tooLarge) {
 		detail := fmt.Sprintf("uploads support files up to %d MB", tooLarge.LimitBytes>>20)
 		if tooLarge.Name != "" {
-			detail = fmt.Sprintf("the film %q is over the user's file limit of %d MB", tooLarge.Name, tooLarge.LimitBytes>>20)
+			detail = fmt.Sprintf("%q is over the user's file limit of %d MB", tooLarge.Name, tooLarge.LimitBytes>>20)
 		}
 		return &huma.ErrorModel{
 			Status: http.StatusBadRequest,

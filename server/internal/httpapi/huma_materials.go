@@ -21,6 +21,18 @@ type materialRefsOutput struct {
 type materialOutput struct {
 	Body apimodel.Material
 }
+
+// materialCopyOutput is a material just made as a copy and what the copy left
+// out.
+type materialCopyOutput struct {
+	Body MaterialCopy
+}
+
+type MaterialCopy struct {
+	apimodel.Material
+	DroppedAssets []store.DroppedAsset `json:"droppedAssets" nullable:"false" doc:"Films, pictures and clips over the caller's plan cap for one that the copy left out, and the images and films of each quiz question left out whole (number); empty for a material that is no copy"`
+}
+
 type materialUpdateOutput struct {
 	Body apimodel.MaterialUpdateResult
 }
@@ -474,7 +486,7 @@ func (a *api) updateMaterialSharing(
 }
 
 // deleteMaterial moves the material into the trash (see deleteFile).
-func (a *api) createEmbeddedMaterial(ctx context.Context, in *createEmbeddedMaterialInput) (*materialOutput, error) {
+func (a *api) createEmbeddedMaterial(ctx context.Context, in *createEmbeddedMaterialInput) (*materialCopyOutput, error) {
 	if err := a.assertMaterialOwner(ctx, in.ID); err != nil {
 		return nil, collaborationError(err)
 	}
@@ -499,18 +511,27 @@ func (a *api) createEmbeddedMaterial(ctx context.Context, in *createEmbeddedMate
 	if err != nil {
 		return nil, hErr(err)
 	}
+	return a.materialCopyResponse(ctx, mt, nil)
+}
+
+// materialCopyResponse renders a material the caller just made.
+func (a *api) materialCopyResponse(ctx context.Context, mt store.Material, dropped []store.DroppedAsset) (*materialCopyOutput, error) {
 	role, err := a.s.MaterialEffectiveRole(ctx, userID(ctx), mt.ID)
 	if err != nil {
 		return nil, hErr(err)
 	}
-	return a.materialResponse(ctx, mt, role, false, false)
+	made, err := a.materialResponse(ctx, mt, role, false, false)
+	if err != nil {
+		return nil, err
+	}
+	return &materialCopyOutput{Body: MaterialCopy{Material: made.Body, DroppedAssets: droppedList(dropped)}}, nil
 }
 
 // copyIntoNote is the Quiz or Flashcards picker's Insert: the note's own copy
 // of a quiz or set the caller may open, made as a paste's copy is (questions
 // or cards and their images, no attempts or progress). One the caller cannot
 // open, or of another kind, is 404; one past a quota is the quota's error.
-func (a *api) copyIntoNote(ctx context.Context, in *createEmbeddedMaterialInput) (*materialOutput, error) {
+func (a *api) copyIntoNote(ctx context.Context, in *createEmbeddedMaterialInput) (*materialCopyOutput, error) {
 	actor := userID(ctx)
 	src, err := a.s.GetMaterial(ctx, in.Body.SourceID)
 	if err != nil {
@@ -524,26 +545,23 @@ func (a *api) copyIntoNote(ctx context.Context, in *createEmbeddedMaterialInput)
 	if err != nil {
 		return nil, hErr(err)
 	}
-	adopted, refused, err := a.s.AdoptEmbeddedMaterials(ctx, actor, in.ID,
+	adopted, paste, err := a.s.AdoptEmbeddedMaterials(ctx, actor, in.ID,
 		[]store.EmbeddedAdoption{{SourceID: src.ID, Copy: true, Standalone: true}}, limits)
 	if err != nil {
 		return nil, hErr(err)
 	}
 	if adopted[0] == "" {
-		if refused {
-			return nil, quotaError(nil)
+		if paste.Refused != nil {
+			return nil, hErr(paste.Refused)
 		}
 		return nil, hErr(store.ErrNotFound)
 	}
+	a.copyCloneThumbnails(ctx, paste.Thumbnails)
 	mt, err := a.s.GetMaterial(ctx, adopted[0])
 	if err != nil {
 		return nil, hErr(err)
 	}
-	role, err := a.s.MaterialEffectiveRole(ctx, actor, mt.ID)
-	if err != nil {
-		return nil, hErr(err)
-	}
-	return a.materialResponse(ctx, mt, role, false, false)
+	return a.materialCopyResponse(ctx, mt, paste.Dropped)
 }
 
 func (a *api) deleteMaterial(ctx context.Context, in *trashMaterialInput) (*Empty, error) {

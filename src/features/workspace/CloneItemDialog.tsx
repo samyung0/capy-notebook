@@ -25,6 +25,7 @@ import { officeLinkHint } from '@/features/files/fileUtils';
 import { m } from '@/i18n';
 import { trackQuotaBlocked } from '@/lib/analytics';
 import { errorCopy, unexpectedErrorId } from '@/lib/errors';
+import { toastLeftOut } from '@/lib/leftOut';
 import { textLength } from '@/lib/textLength';
 import { DestinationFields, useItemDestination } from './ItemDestination';
 import { trackCopiedFile } from './sourceTransfers';
@@ -184,6 +185,7 @@ export function CloneItemDialog({
           id: item.id,
         });
         onCloned?.();
+        toastLeftOut(material.droppedAssets);
         await openMaterialCopy(material);
       }
       // A copy opened on the same path (the source's workspace) keeps the

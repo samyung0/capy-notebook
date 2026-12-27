@@ -180,16 +180,24 @@ export function AddPracticeDialog({
       send: (gradedQuiz) => create(name, gradedQuiz),
     };
   };
-  // The way's pick for New graded quiz's Next.
+  // The way's pick for New graded quiz's Next; a bank's is checked first.
   const source =
     tab === 'existing'
       ? existing.source
-      : tab === 'bank'
-        ? bank.source
-        : tab === 'generate'
-          ? generate.source
-          : undefined;
+      : tab === 'generate'
+        ? generate.source
+        : undefined;
+  const canNext =
+    tab === 'bank'
+      ? bank.ready && !bank.checking
+      : tab === 'create' || !!source;
 
+  // Back while Next checks a bank's picks drops the answer, so Settings never
+  // opens over the ways.
+  const back = () => {
+    bank.stopCheck();
+    setTab(null);
+  };
   // Back to the ways sits beside the action from sm, as on Extract's step;
   // phones have the header's arrow.
   const footer = (note: ReactNode, action: ReactNode) => (
@@ -200,26 +208,22 @@ export function AddPracticeDialog({
         </p>
       )}
       <span className="contents max-sm:hidden">
-        <Button
-          onClick={() => setTab(null)}
-          size="md"
-          type="button"
-          variant="outline"
-        >
+        <Button onClick={back} size="md" type="button" variant="outline">
           {m.action_back()}
         </Button>
       </span>
       <span className="max-sm:ml-auto sm:contents">
         {graded ? (
           <Button
-            disabled={tab === 'create' ? false : !source}
+            disabled={!canNext}
             onClick={() => {
+              if (tab === 'bank') return bank.next(graded.onNext);
               const next = tab === 'create' ? blank() : source;
               if (next) graded.onNext(next);
             }}
             type="button"
           >
-            {m.action_next()}
+            {bank.checking ? <Spinner /> : m.action_next()}
           </Button>
         ) : (
           action
@@ -337,21 +341,24 @@ export function AddPracticeDialog({
             ),
         };
   return (
-    <MakeQuizDialog
-      {...make}
-      graded={graded && { onNext: graded.onNext }}
-      onDone={made}
-      tabs={{
-        onBack: tab ? () => setTab(null) : undefined,
-        other,
-        settings: graded?.settings,
-        // A way's step is under its name; the cards and Settings under the
-        // dialog's.
-        title:
-          tab && !graded?.settings
-            ? WAYS[tab].label()
-            : (graded?.title ?? m.practice_new_quiz()),
-      }}
-    />
+    <>
+      <MakeQuizDialog
+        {...make}
+        graded={graded && { onNext: graded.onNext }}
+        onDone={made}
+        tabs={{
+          onBack: tab ? back : undefined,
+          other,
+          settings: graded?.settings,
+          // A way's step is under its name; the cards and Settings under the
+          // dialog's.
+          title:
+            tab && !graded?.settings
+              ? WAYS[tab].label()
+              : (graded?.title ?? m.practice_new_quiz()),
+        }}
+      />
+      {graded && bank.leftOutDialog(graded.onNext)}
+    </>
   );
 }

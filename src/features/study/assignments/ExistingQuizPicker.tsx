@@ -19,6 +19,7 @@ import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { unexpectedErrorId } from '@/lib/errors';
 import { fileIconName, materialIconName } from '@/lib/fileIcons';
+import { toastLeftOut } from '@/lib/leftOut';
 import { questionsLabel } from '../practice/practiceText';
 import type { GradedSource } from './gradedSource';
 
@@ -265,7 +266,10 @@ export function useExistingQuizPicker({
     quizId: chosen.kind === 'quiz' ? chosen.id : undefined,
     send: (gradedQuiz) =>
       chosen.kind === 'quiz'
-        ? copy({ gradedQuiz, quizId: chosen.id }).then(made)
+        ? copy({ gradedQuiz, quizId: chosen.id }).then((created) => {
+            toastLeftOut(created.droppedAssets);
+            made(created);
+          })
         : makeFromFile({ fileId: chosen.id, gradedQuiz }).then(made),
   };
   return { body, note, source };

@@ -39,3 +39,23 @@ it('reads why a room is read-only, when it says', () => {
     type: 'room-read-only',
   });
 });
+
+// What a paste made and left out (Epo 2026-12-23): film files for the lists of
+// files, and the films and pictures only the paster hears of.
+it('reads what a paste added and left out', () => {
+  const kept = { assetIds: ['asset_1'], materialIds: [] };
+  expect(parse({ ...kept, type: 'children-ready' })).toEqual({
+    ...kept,
+    filesAdded: false,
+    type: 'children-ready',
+  });
+  expect(
+    parse({ ...kept, filesAdded: true, type: 'children-ready' })
+  ).toMatchObject({ filesAdded: true });
+  const left = {
+    droppedAssets: [{ assetId: 'f_1', questionId: '' }],
+    type: 'children-left-out',
+  };
+  expect(parse(left)).toEqual(left);
+  expect(parse({ type: 'children-left-out' })).toBeNull();
+});
