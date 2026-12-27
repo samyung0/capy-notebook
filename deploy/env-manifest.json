@@ -602,10 +602,6 @@
       "targets": ["app", "local"],
       "required_for": ["app"]
     },
-    "LLM_API_KEY": {
-      "kind": "variable",
-      "targets": ["local"]
-    },
     "MCP_CLERK_ISSUER": {
       "kind": "variable",
       "targets": ["app"]
@@ -818,18 +814,6 @@
     "STRIPE_WEBHOOK_SECRET": {
       "kind": "secret",
       "targets": ["app"]
-    },
-    "STRIX_LLM": {
-      "kind": "variable",
-      "targets": ["local"]
-    },
-    "STRIX_MAX_BUDGET": {
-      "kind": "variable",
-      "targets": ["local"]
-    },
-    "STRIX_UAT_AUTH_INSTRUCTIONS": {
-      "kind": "variable",
-      "targets": ["local"]
     },
     "SUPPORT_EMAIL": {
       "kind": "variable",

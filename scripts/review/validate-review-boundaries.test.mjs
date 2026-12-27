@@ -51,7 +51,7 @@ test('only audit.yml and agent-visibility.yml may be scheduled, and neither may 
   assert.throws(
     () =>
       validateWorkflowIsDeterministic(
-        `${daily}# scripts/review/strix-scan.sh\n`,
+        `${daily}# scripts/review/codex-security-scan.sh\n`,
         'audit.yml'
       ),
     RUNS_LOCALLY
@@ -62,7 +62,7 @@ test('a workflow that runs an agent scanner is rejected', () => {
   assert.throws(
     () =>
       validateWorkflowIsDeterministic(
-        'on:\n  workflow_dispatch:\njobs:\n  scan:\n    steps:\n      - run: uv tool install strix-agent==1.5.3\n',
+        'on:\n  workflow_dispatch:\njobs:\n  scan:\n    steps:\n      - run: codex exec review\n',
         'bad.yml'
       ),
     RUNS_LOCALLY

@@ -10,12 +10,7 @@ const root = path.resolve(
 const workflowsDir = path.join(root, '.github/workflows');
 
 /** Agent-driven scanners run locally; a workflow that invokes one is a leak. */
-const AGENT_SCANNER_MARKERS = [
-  'strix-scan.sh',
-  'strix-agent',
-  'codex-security-scan.sh',
-  'codex exec',
-];
+const AGENT_SCANNER_MARKERS = ['codex-security-scan.sh', 'codex exec'];
 
 function events(source, label) {
   const workflow = parse(source);

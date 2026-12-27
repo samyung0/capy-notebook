@@ -26,16 +26,8 @@ case "$mode" in
     review_require_command curl
     review_require_authorized_uat
     ;;
-  uat-security)
-    review_require_command curl
-    review_require_command gh
-    review_require_command strix
-    review_require_value STRIX_LLM
-    review_require_value LLM_API_KEY
-    review_require_authorized_uat
-    ;;
   *)
-    review_die "unknown mode '$mode'; use local, source, uat, or uat-security"
+    review_die "unknown mode '$mode'; use local, source, or uat"
     ;;
 esac
 
