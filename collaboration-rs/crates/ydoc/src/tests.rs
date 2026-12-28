@@ -1884,3 +1884,28 @@ fn a_bounded_room_takes_a_thousand_edits_all_over_a_long_text() {
     let spent = placing_of(&room, &typed_at(&descending)).unwrap().splits;
     assert!((600_000..750_000).contains(&spent), "{spent}");
 }
+
+/// Epo 2026-12-28: an update a client sent is decoded within a memory limit,
+/// and a group's pieces within one they share. A stored state has none.
+#[test]
+fn a_clients_updates_decode_within_their_memory_limits() {
+    let doc = Doc::with_client_id(7);
+    let text = doc.get_or_insert_text("t");
+    let mut txn = doc.transact_mut();
+    for _ in 0..200_000 {
+        text.insert(&mut txn, 0, "x");
+    }
+    drop(txn);
+    let update = doc
+        .transact()
+        .encode_state_as_update_v1(&StateVector::default());
+    assert!(decode_within(&update, MESSAGE_MEMORY).is_ok());
+    assert!(matches!(
+        decode_within(&update, MESSAGE_MEMORY / 2),
+        Err(UpdateError::Memory)
+    ));
+    assert!(decode(&update).is_ok());
+    let pieces = |count| merge_pieces(&vec![update.clone(); count]);
+    assert_eq!(pieces(2).expect("within the group's limit"), update);
+    assert!(matches!(pieces(3), Err(UpdateError::Memory)));
+}

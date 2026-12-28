@@ -1492,6 +1492,100 @@ it('joins again 10 s after a busy group, its step 2 carrying it', async () => {
   provider.destroy();
 });
 
+// Epo 2026-12-28: an update the room let go for the memory it takes decoded
+// (`update-split`) goes again at once, in the step 2 of a join on the same
+// channel, in pieces of 1 MiB. One refused again closes the room as an update
+// no resend can fix, the edit still in the document. Fails if the edit is
+// counted as admitted, sent whole again, or sent with no end.
+it('sends an update the room asked to split again in smaller pieces, once', async () => {
+  const { document, events, join, provider, socket } = await syncedRoom();
+  const channel = join.channel;
+  socket.deliver(
+    message(
+      channel,
+      MessageKind.Sync,
+      syncMessage(SyncKind.Step2, Y.encodeStateAsUpdate(new Y.Doc()))
+    )
+  );
+  const typed = 'h'.repeat(1.5 * 1024 * 1024);
+  document.getText('content').insert(0, typed);
+  expect(socket.take(MessageKind.Sync)).toHaveLength(1);
+  const split = message(
+    channel,
+    MessageKind.Stateless,
+    text(JSON.stringify({ room: 'r', type: 'update-split' }))
+  );
+  events.synced.mockClear();
+  socket.deliver(split, ack(channel, 1));
+  expect(provider.unsyncedChanges).toBe(1);
+  // Not synced until it joined: its editor asks for receipts then.
+  expect(events.synced.mock.calls).toEqual([[{ state: false }]]);
+  await flush();
+  const [rejoin] = socket.take(MessageKind.Join);
+  expect(rejoin.channel).toBe(channel);
+  const server = new Y.Doc();
+  socket.deliver(
+    message(channel, MessageKind.Joined, Uint8Array.of(1)),
+    message(
+      channel,
+      MessageKind.Sync,
+      syncMessage(SyncKind.Step1, Y.encodeStateVector(server))
+    )
+  );
+  const [, first] = socket.take(MessageKind.Sync);
+  socket.deliver(ack(channel, 1));
+  const resent = [first, ...socket.take(MessageKind.Sync)];
+  expect(resent).toHaveLength(2);
+  expect(applyPieces(server, resent)).toMatchObject({
+    grouped: true,
+    kinds: [SyncKind.Step2],
+  });
+  expect(server.getText('content').toString()).toBe(typed);
+  expect(events.closed).not.toHaveBeenCalled();
+  socket.deliver(split);
+  expect(events.closed).toHaveBeenCalledWith({
+    code: 0,
+    reason: UPDATE_TOO_LARGE_REASON,
+  });
+  expect(document.getText('content').toString()).toBe(typed);
+});
+
+// Review 2026-12-28: two updates on their way, both let go. The second notice
+// comes before the join that carries both edits in small pieces. Fails if it
+// closes the room before they were sent.
+it('sends two updates the room asked to split in one join', async () => {
+  const { document, events, join, provider, socket } = await syncedRoom();
+  const channel = join.channel;
+  const content = document.getText('content');
+  content.insert(0, 'h'.repeat(1.5 * 1024 * 1024));
+  content.insert(0, 'i'.repeat(1.5 * 1024 * 1024));
+  expect(socket.take(MessageKind.Sync)).toHaveLength(2);
+  const split = message(
+    channel,
+    MessageKind.Stateless,
+    text(JSON.stringify({ room: 'r', type: 'update-split' }))
+  );
+  socket.deliver(split, ack(channel, 1), split, ack(channel, 1));
+  expect(events.closed).not.toHaveBeenCalled();
+  expect(provider.unsyncedChanges).toBe(1);
+  await flush();
+  expect(socket.take(MessageKind.Join)).toHaveLength(1);
+  const server = new Y.Doc();
+  socket.deliver(
+    message(channel, MessageKind.Joined, Uint8Array.of(1)),
+    message(
+      channel,
+      MessageKind.Sync,
+      syncMessage(SyncKind.Step1, Y.encodeStateVector(server))
+    )
+  );
+  const [, first] = socket.take(MessageKind.Sync);
+  socket.deliver(ack(channel, 1));
+  applyPieces(server, [first, ...socket.take(MessageKind.Sync)]);
+  expect(server.getText('content').toString()).toBe(content.toString());
+  provider.destroy();
+});
+
 // Round 3, finding 1 (Epo 2026-11-23): a late drop hands the editor a Retry
 // for its save strip and retries nothing on a timer; Retry joins the same
 // channel again at once, whose step 2 carries the held edits, and the strip
@@ -1798,6 +1892,18 @@ it('reserves one message of the allowance for each JOIN', async () => {
   await joined();
   expect(reserve).toHaveBeenCalledWith(0);
   reserve.mockRestore();
+});
+
+/** The server counts a stateless message by its bytes (Epo 2026-12-28). */
+it('reserves a stateless message of the allowance by its bytes', async () => {
+  const { provider, socket } = await syncedRoom();
+  const reserve = vi.spyOn(tabAllowance, 'reserve');
+  provider.sendStateless('{"type":"checkpoint-request"}');
+  const [sent] = socket.take(MessageKind.Stateless);
+  expect(reserve).toHaveBeenCalledTimes(1);
+  expect(reserve.mock.calls[0][0]).toBeGreaterThan(sent.payload.byteLength);
+  reserve.mockRestore();
+  provider.destroy();
 });
 
 /** An update holding a piece over the server's cap (a struct that cannot be

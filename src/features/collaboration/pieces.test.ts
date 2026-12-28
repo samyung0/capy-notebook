@@ -301,6 +301,31 @@ it('keeps a new chart with its whole figure map and properties in one piece, whe
   expect(cutEverywhere(chart)).toEqual({ split: [], wrong: 0 });
 });
 
+// Epo 2026-12-28: a table is one new type; an update the server could not
+// take in one message is cut inside it too.
+it('cuts a new type larger than the given subtree', () => {
+  const table = noteAround(() => {
+    const element = new Y.XmlText();
+    element.setAttribute('type', 'table');
+    for (let index = 0; index < 40; index += 1) {
+      const row = new Y.XmlText();
+      row.setAttribute('type', 'tr');
+      row.insert(0, `cell ${index} `.repeat(4));
+      element.insertEmbed(index, row);
+    }
+    return element;
+  });
+  expect(
+    Math.max(...splitUpdate(table.update, 1000).map((p) => p.byteLength))
+  ).toBeGreaterThan(2000);
+  const pieces = splitUpdate(table.update, 1000, 1000);
+  expect(Math.max(...pieces.map((p) => p.byteLength))).toBeLessThanOrEqual(
+    1000
+  );
+  const { result, whole } = applyInOrder(new Y.Doc(), table.update, pieces);
+  expect(result).toEqual(whole);
+});
+
 function series(name: string) {
   const points = new Y.Array();
   for (let index = 0; index < 30; index += 1) {

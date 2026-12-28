@@ -1,5 +1,8 @@
 import * as Y from 'yjs';
-import { splitUpdate } from '@/features/collaboration/pieces';
+import {
+  SMALL_PIECE_BYTES,
+  splitUpdate,
+} from '@/features/collaboration/pieces';
 import { evictOldestAsset } from './assetStore';
 import type { EditDraft } from './editDrafts';
 import { evictOldestSource } from './sourceCache';
@@ -28,10 +31,11 @@ export type DraftRequest =
   /** Every row of a document, without the data. */
   | { op: 'rows'; key: string }
   /** These exact rows as one update (states first) in the pieces a send
-   * goes in (at most 2 MiB each, `splitUpdate`), or null when one of them is
+   * goes in (at most 2 MiB each, `splitUpdate`; `small`: at most
+   * `SMALL_PIECE_BYTES`), or null when one of them is
    * gone or was rewritten since: the merge stays off the page's main thread
    * (a whole Office state takes hundreds of ms). */
-  | { op: 'merged'; rows: DraftRef[] }
+  | { op: 'merged'; rows: DraftRef[]; small: boolean }
   /** Whether these exact rows draw on their own (no base they lack), or null
    * when one of them is gone or was rewritten since. */
   | { op: 'draws'; rows: DraftRef[] }
@@ -409,9 +413,10 @@ function run(name: string, message: DraftRequest): Promise<unknown> {
       }).then(() => {
         if (found.length !== message.rows.length) return null;
         const update = mergedRows(found);
-        return message.op === 'merged'
-          ? splitUpdate(update)
-          : drawsAlone(update);
+        if (message.op === 'draws') return drawsAlone(update);
+        return message.small
+          ? splitUpdate(update, SMALL_PIECE_BYTES, SMALL_PIECE_BYTES)
+          : splitUpdate(update);
       });
     }
     case 'mark': {

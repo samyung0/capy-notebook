@@ -31,6 +31,10 @@ pub enum UpdateError {
     /// board's [MAX_WORK], another room's [ROOM_WORK].
     #[error("update would take more steps to place than its room allows")]
     Costly,
+    /// Decoding it would take more than the memory it was given
+    /// ([MESSAGE_MEMORY], [GROUP_MEMORY]).
+    #[error("update would take more memory to read than its size allows")]
+    Memory,
 }
 
 /// The integration work, counted by yrs itself, an update may cost the room
@@ -139,6 +143,19 @@ pub const MAX_DEPTH: u32 = 64;
 /// user's allowance. Clients send in pieces of at most 2 MiB; a 5 MiB Pro
 /// photo is the largest piece that cannot be split.
 pub const MAX_UPDATE_BYTES: usize = 8 * 1024 * 1024;
+
+/// The most memory one message a client sent may take decoded (Epo
+/// 2026-12-28), estimated as it is decoded ([decode_within]): an update holds
+/// from 1 to about 27 times its bytes in editors' own 2 MiB edits (typing and
+/// pictures the least; notes' tables 44 MB, sets of one-letter cards 54 MB).
+/// Its writer sends one over it again in smaller pieces, as a group
+/// ([GROUP_MEMORY]). A stored state has no such limit.
+pub const MESSAGE_MEMORY: usize = 50_000_000;
+
+/// The most memory a group's pieces may take decoded together, and their
+/// whole (Epo 2026-12-28): a note's largest group (4 MiB) of the densest
+/// edit measured, one-letter cards, takes 108 MB.
+pub const GROUP_MEMORY: usize = 110_000_000;
 
 /// The highest clock an update may reach for any client, as a struct's end
 /// or a deleted range's. A client's clocks count the units it ever wrote, and
@@ -1047,7 +1064,32 @@ fn apply_trial(doc: &Doc, incoming: &Incoming, budget: u64) -> Result<u64, Updat
 
 /// Decodes a v1 update once, for every check that reads it.
 pub fn decode(update: &[u8]) -> Result<Update, UpdateError> {
-    Update::decode_v1(update).map_err(|error| UpdateError::Decode(error.to_string()))
+    decode_within(update, usize::MAX)
+}
+
+/// [decode] for an update a client sent: refused ([UpdateError::Memory])
+/// before it takes more than `memory` bytes.
+pub fn decode_within(update: &[u8], mut memory: usize) -> Result<Update, UpdateError> {
+    decode_from(update, &mut memory)
+}
+
+/// A group's `pieces` as one update, all of them decoded at once within
+/// [GROUP_MEMORY].
+pub fn merge_pieces(pieces: &[Vec<u8>]) -> Result<Vec<u8>, UpdateError> {
+    let mut memory = GROUP_MEMORY;
+    let decoded = pieces
+        .iter()
+        .map(|piece| decode_from(piece, &mut memory))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Update::merge_updates(decoded).encode_v1())
+}
+
+/// Decodes `update` within what is left of `memory`, and takes it from there.
+fn decode_from(update: &[u8], memory: &mut usize) -> Result<Update, UpdateError> {
+    Update::decode_v1_within(update, memory).map_err(|error| match error {
+        yrs::encoding::read::Error::MemoryLimit => UpdateError::Memory,
+        error => UpdateError::Decode(error.to_string()),
+    })
 }
 
 /// Options of every room and working document (the sources crate's too):

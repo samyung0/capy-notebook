@@ -286,18 +286,20 @@ export class CollabSocket {
 
   /**
    * Sends a frame now, or after the frames waiting before it. A frame the
-   * server charges (`charged`: SYNC, awareness) takes its share of the
-   * user's update allowance first and waits while the allowance is spent;
+   * server charges (`charged`: SYNC, awareness; `stateless`) takes its share
+   * of the user's update allowance first and waits while the allowance is
+   * spent;
    * nothing overtakes it, so a checkpoint request still follows the updates
    * it covers. In a timeout a charged frame is not sent (the server would
-   * drop it; the rooms resync after). A JOIN (`join`) costs the server one
+   * drop it; the rooms resync after). A stateless one stays when its room's
+   * charged frames are dropped. A JOIN (`join`) costs the server one
    * message and none of its bytes; it goes in a timeout too (the server
    * answers it with the notice). `channel`: the room's, so its waiting
    * frames can be dropped (`dropQueued`).
    */
   send(
     bytes: Uint8Array<ArrayBuffer>,
-    cost: 'free' | 'charged' | 'join' = 'free',
+    cost: 'free' | 'charged' | 'join' | 'stateless' = 'free',
     channel?: number,
     joining = false
   ) {
@@ -308,7 +310,8 @@ export class CollabSocket {
       return;
     }
     const now = performance.now();
-    const reserved = cost === 'free' ? null : charged ? bytes.byteLength : 0;
+    const reserved =
+      cost === 'free' ? null : cost === 'join' ? 0 : bytes.byteLength;
     const wait = reserved === null ? 0 : this.reserve(reserved);
     const at = Math.max(now + wait, this.outbox.at(-1)?.at ?? 0);
     if (at <= now && !this.outbox.length) {

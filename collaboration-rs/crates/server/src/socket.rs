@@ -3,13 +3,14 @@
 //! their messages queue until JOINED and then go to the room in order; a
 //! writer's access is rechecked at most every 30 s before its updates go on;
 //! tokens refresh in band. A user over their allowance (`rate.rs`), or
-//! sending an update over `ydoc::MAX_UPDATE_BYTES`, is in a timeout: their
-//! SYNC, awareness, query and stateless messages are dropped on every socket
-//! until it ends, and each joined channel of theirs hears it (on join too)
-//! with only the time left (`update-timeout`); their editors pause, then
-//! join again on the same socket and resync. A JOIN costs one message of the
-//! allowance. A large step 1 answer or an awareness query waits in its room
-//! while its user's open budget is spent (`room.rs`). A socket must join a room within
+//! sending an update over `ydoc::MAX_UPDATE_BYTES` or a stateless message
+//! over [MAX_STATELESS], is in a timeout: their SYNC, awareness, query and
+//! stateless messages are dropped on every socket until it ends, and each
+//! joined channel of theirs hears it (on join too) with only the time left
+//! (`update-timeout`); their editors pause, then join again on the same
+//! socket and resync. A JOIN costs one message of the allowance. A large
+//! step 1 answer or an awareness query waits in its room while its user's
+//! open budget is spent (`room.rs`). A socket must join a room within
 //! [JOIN_DEADLINE]; a client address holds a capped number of sockets, and a
 //! user's join past their cap closes their oldest joined channel
 //! (`seats.rs`). An embedded quiz's or set's channel joins inside its note's
@@ -57,9 +58,19 @@ pub const RECHECK: Duration = Duration::from_secs(30);
 const TOKEN_LEAD: Duration = Duration::from_secs(60);
 /// Queued messages before JOINED, per socket (Hocuspocus's unauthenticated queue).
 const MAX_QUEUED_MESSAGES: usize = 1000;
-/// The largest frame a socket may send before any of its rooms joined: a
-/// client sends only JOINs then (a room name and a token).
+/// The largest JOIN (a room name and a token), and so the largest frame a
+/// socket may send before any of its rooms joined: a client sends only JOINs
+/// then.
 const PRE_JOIN_MAX_FRAME: usize = 16 * 1024;
+/// The largest stateless message a client may send (Epo 2026-12-28): an
+/// editor's are at most a few hundred bytes (a checkpoint request is 86).
+const MAX_STATELESS: usize = 4 * 1024;
+/// The largest awareness message a client may send (Epo 2026-12-28): its own
+/// state, at most [room::MAX_AWARENESS_ENTRY], and removals.
+const MAX_AWARENESS: usize = 8 * 1024;
+/// The largest token a joined channel may refresh with (Epo 2026-12-28), a
+/// JOIN's own bound.
+const MAX_TOKEN: usize = PRE_JOIN_MAX_FRAME;
 const MAX_QUEUED_BYTES: usize = 512 * 1024;
 /// Channels authenticating at once per socket.
 const MAX_PENDING_JOINS: usize = 8;
@@ -877,6 +888,14 @@ impl Connection {
     async fn on_message(&mut self, message: Message) -> bool {
         let channel = message.channel;
         if message.kind == Kind::Join {
+            if message.payload.len() > PRE_JOIN_MAX_FRAME {
+                log(
+                    Level::Warn,
+                    "join too large",
+                    json!({ "bytes": message.payload.len(), "socket_id": self.socket_id }),
+                );
+                return false;
+            }
             let Ok(protocol::Join {
                 room,
                 token,
@@ -985,8 +1004,8 @@ impl Connection {
     }
 
     /// A joined channel's message goes to its room, after the writer recheck
-    /// for updates. SYNC, awareness and query messages take from the user's
-    /// allowance; in a timeout they and stateless messages are dropped.
+    /// for updates. SYNC, awareness, query and stateless messages take from
+    /// the user's allowance, and in a timeout they are dropped.
     async fn forward(&mut self, message: Message) {
         let channel = message.channel;
         let Some(Channel::Joined {
@@ -1020,12 +1039,10 @@ impl Connection {
             },
             Kind::Awareness => Some(allowances.take(user, message.payload.len(), now)),
             Kind::QueryAwareness => Some(allowances.take(user, 0, now)),
-            Kind::Stateless => allowances
-                .remaining(user, now)
-                .map(|remaining| Verdict::TimedOut {
-                    remaining,
-                    started: false,
-                }),
+            Kind::Stateless if message.payload.len() > MAX_STATELESS => {
+                Some(allowances.time_out(user, now))
+            }
+            Kind::Stateless => Some(allowances.take(user, message.payload.len(), now)),
             _ => None,
         };
         if let Some(Verdict::TimedOut { started, .. }) = verdict {
@@ -1072,6 +1089,8 @@ impl Connection {
                 }
                 RoomCmd::Sync(key, message.payload)
             }
+            // Presence is best effort: a larger one is dropped unread.
+            Kind::Awareness if message.payload.len() > MAX_AWARENESS => return,
             Kind::Awareness => RoomCmd::Awareness(key, message.payload),
             Kind::QueryAwareness => RoomCmd::QueryAwareness(key),
             Kind::Stateless => match protocol::decode_text(&message.payload) {
@@ -1543,7 +1562,8 @@ impl Connection {
         }
     }
 
-    /// `onTokenSync`: verify the fresh token, recheck access, re-arm.
+    /// `onTokenSync`: verify the fresh token, recheck access, re-arm. One over
+    /// [MAX_TOKEN] is dropped unread.
     async fn token(&mut self, channel: u64, payload: &[u8]) {
         let Some(Channel::Joined {
             room,
@@ -1555,6 +1575,9 @@ impl Connection {
             return;
         };
         let (room, name, user) = (room.clone(), name.clone(), joined.user_id.clone());
+        if payload.len() > MAX_TOKEN {
+            return;
+        }
         let Ok(token) = protocol::decode_text(payload) else {
             return;
         };

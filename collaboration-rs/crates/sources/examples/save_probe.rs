@@ -233,6 +233,7 @@ async fn main() {
             &doc,
             source_format,
             &update,
+            &ydoc::decode(&update).unwrap(),
             &mut estimate,
             sources::MAX_SOURCE_STATE_BYTES as u64,
             2 << 20,

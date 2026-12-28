@@ -211,8 +211,8 @@ export function pieceMessage(
  * in protocol.rs is the same number (a test keeps them equal). When to bump:
  * openwiki/frontend/plate-editor.md "Client protocol".
  */
-// 60 lets a quiz part's key hold its calculation template.
-export const CLIENT_PROTOCOL = 60;
+// 61 lets the room ask for an update again in smaller pieces.
+export const CLIENT_PROTOCOL = 61;
 
 /** A JOIN's payload: the room, the token, the client protocol, the Y.Doc's
  * client id (Q213), the stored version it holds (in-place collection, 0 when

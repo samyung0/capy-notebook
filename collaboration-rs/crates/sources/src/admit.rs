@@ -105,7 +105,7 @@ pub enum Admission {
     Refuse(Refusal),
 }
 
-/// Admits a writer's update to a source room under its `cap`
+/// Admits a writer's update, `update` decoded from `bytes`, to a source room under its `cap`
 /// ([`crate::state_cap`]) less the write reserve ([`crate::admission_cap`]),
 /// a Word or PowerPoint picture under `image_cap` ([`Loaded::image_cap`]).
 /// `estimate` is the room's running state size: the server adds each applied
@@ -116,18 +116,13 @@ pub enum Admission {
 pub fn admit_update(
     doc: &Doc,
     format: SourceFormat,
-    update: &[u8],
+    bytes: &[u8],
+    update: &Update,
     estimate: &mut Estimate,
     cap: u64,
     image_cap: u64,
 ) -> Admission {
-    let decoded = match Update::decode_v1(update) {
-        Ok(decoded) => decoded,
-        Err(error) => {
-            return Admission::Refuse(Refusal::Malformed(format!("malformed yjs update: {error}")));
-        }
-    };
-    if let Err(error) = ydoc::within_clocks(&decoded) {
+    if let Err(error) = ydoc::within_clocks(update) {
         return Admission::Refuse(Refusal::Malformed(error.to_string()));
     }
     // The inspection before the measure, which applies the update to a copy:
@@ -140,7 +135,7 @@ pub fn admit_update(
         SourceFormat::Pptx => Some(Format::Pptx),
         SourceFormat::Text => None,
     };
-    let incoming = Incoming::new(&decoded);
+    let incoming = Incoming::new(update);
     let inspection = match ydoc::inspect(&txn, &incoming) {
         Ok(inspection) => inspection,
         Err(error @ ydoc::UpdateError::Costly) => {
@@ -159,7 +154,7 @@ pub fn admit_update(
     if inspection.unheld {
         return Admission::Unheld;
     }
-    match fits_room(doc, update, estimate, crate::admission_cap(cap)) {
+    match fits_room(doc, bytes, estimate, crate::admission_cap(cap)) {
         Ok(true) => Admission::Accept,
         Ok(false) => Admission::Refuse(Refusal::StateBytes),
         Err(refusal) => Admission::Refuse(refusal),
@@ -509,9 +504,22 @@ mod tests {
     /// The image cap on every plan today (`plan_limits.image_max_bytes`).
     const IMAGE_CAP: u64 = 2 << 20;
 
+    /// [admit_update] of `bytes`.
+    fn admit(
+        doc: &Doc,
+        format: SourceFormat,
+        bytes: &[u8],
+        estimate: &mut Estimate,
+        cap: u64,
+        image_cap: u64,
+    ) -> Admission {
+        let update = Update::decode_v1(bytes).unwrap();
+        admit_update(doc, format, bytes, &update, estimate, cap, image_cap)
+    }
+
     fn verdict(room: &Doc, format: SourceFormat, update: &[u8]) -> Admission {
         let mut estimate = Estimate::default();
-        admit_update(
+        admit(
             room,
             format,
             update,
@@ -569,7 +577,7 @@ mod tests {
         });
         let cap = MAX_SOURCE_STATE_BYTES as u64;
         let mut estimate = Estimate::new(cap);
-        let admitted = admit_update(
+        let admitted = admit(
             &room,
             SourceFormat::Docx,
             &chain,
@@ -758,10 +766,6 @@ mod tests {
                 "Office update writes outside the docx document roots (pptx:slides)".into()
             ))
         );
-        assert!(matches!(
-            verdict(&room, pptx, b"\xff\xff"),
-            Admission::Refuse(Refusal::Malformed(_))
-        ));
     }
 
     // Security regression (Epo 2026-10-24, Q287, Q344): whatever client sends
@@ -1191,7 +1195,7 @@ mod tests {
         });
         let mut estimate = Estimate::new(10);
         assert_eq!(
-            admit_update(
+            admit(
                 &room,
                 SourceFormat::Text,
                 &typed,
@@ -1205,7 +1209,7 @@ mod tests {
         // An estimate over the cap measures the room (and resets the estimate).
         let mut estimate = Estimate::new(cap);
         assert_eq!(
-            admit_update(
+            admit(
                 &room,
                 SourceFormat::Text,
                 &typed,
@@ -1491,7 +1495,7 @@ mod tests {
         let exact = encode(&room, &StateVector::default()).len() as u64;
         let mut estimate = Estimate::new(exact);
         assert_eq!(
-            admit_update(
+            admit(
                 &room,
                 SourceFormat::Text,
                 &typed,
@@ -1504,7 +1508,7 @@ mod tests {
         let reserve = crate::STATE_WRITE_RESERVE_BYTES;
         let mut estimate = Estimate::new(exact);
         assert_eq!(
-            admit_update(
+            admit(
                 &room,
                 SourceFormat::Text,
                 &typed,
@@ -1518,7 +1522,7 @@ mod tests {
         // (Epo 2026-10-17): refused, so the save's exact check holds.
         let mut estimate = Estimate::new(exact);
         assert_eq!(
-            admit_update(
+            admit(
                 &room,
                 SourceFormat::Text,
                 &typed,

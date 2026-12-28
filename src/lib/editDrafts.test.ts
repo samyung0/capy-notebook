@@ -2393,6 +2393,40 @@ describe('the draft sweep sending', () => {
     expect(await readDrafts(big)).toEqual([]);
   });
 
+  // Epo 2026-12-28: a group sent whole that takes the room too much memory
+  // decoded goes again at once in pieces of 1 MiB; refused so too, its rows
+  // stay for the editor.
+  it('sends a group answered split again in smaller pieces, once', async () => {
+    const dense = async (key: string) => {
+      const doc = new Y.Doc();
+      doc.getText('content').insert(0, 'z'.repeat(1.5 * 1024 * 1024));
+      await putDrafts([
+        draft(`dense-${crypto.randomUUID()}`, {
+          data: Y.encodeStateAsUpdate(doc),
+          key,
+        }),
+      ]);
+      requests.length = 0;
+    };
+    const places = () =>
+      requests.map(({ headers }) =>
+        headers.get('x-capy-group')?.split(',').slice(1)
+      );
+    await dense('u_split:material:mat_1');
+    answer(413, 'split');
+    await sweepDrafts('u_split', tokens(ROOM));
+    expect(places()).toEqual([undefined, ['0', '2'], ['1', '2']]);
+    expect(await readDrafts('u_split:material:mat_1')).toEqual([]);
+
+    await dense('u_split_again:material:mat_1');
+    answer(413, 'split');
+    answer(413, 'split');
+    await sweepDrafts('u_split_again', tokens(ROOM));
+    expect(places()).toEqual([undefined, ['0', '2']]);
+    const [left] = await readDrafts('u_split_again:material:mat_1');
+    expect(left).toMatchObject({ held: true });
+  });
+
   /** A group of one 5 MiB row (four pieces): its key, text and update. */
   async function bigGroup(key: string) {
     const doc = new Y.Doc();
@@ -2532,6 +2566,37 @@ describe('the draft sweep sending', () => {
       restore();
     }
   }, 30_000);
+
+  // Review 2026-12-28: a group whose small pieces stopped goes on in small
+  // pieces. Fails if the next try sends it whole again.
+  it('goes on in smaller pieces after a send of them stopped', async () => {
+    const key = 'u_small_lost:material:mat_1';
+    const doc = new Y.Doc();
+    doc.getText('content').insert(0, 'z'.repeat(1.5 * 1024 * 1024));
+    await putDrafts([
+      draft('small-lost', { data: Y.encodeStateAsUpdate(doc), key }),
+    ]);
+    requests.length = 0;
+    const restore = draftRoom({ 0: 'lost' });
+    try {
+      answer(413, 'split');
+      await sweepDrafts('u_small_lost', tokens(ROOM));
+      expect(requests).toHaveLength(2);
+      requests.length = 0;
+      await sweepDrafts('u_small_lost', tokens(ROOM), { cleanup: false });
+      expect(
+        requests.map(({ headers }) =>
+          headers.get('x-capy-group')?.split(',').slice(1)
+        )
+      ).toEqual([
+        ['0', '2'],
+        ['1', '2'],
+      ]);
+      expect(await readDrafts(key)).toEqual([]);
+    } finally {
+      restore();
+    }
+  });
 
   // Round 2, finding 1: two sends of the same rows (a sweep, then an
   // opening editor or another tab) name one group, so the room holds one

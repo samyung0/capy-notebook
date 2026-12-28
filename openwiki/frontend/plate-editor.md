@@ -393,7 +393,8 @@ The collaboration server (`presence.rs`, called from `on_awareness` in
 kind lists, within bounds, and the state is at most 4 KiB
 (`MAX_AWARENESS_ENTRY`); it drops any other silently (presence is best
 effort, the channel stays joined) and relays the bytes the sender wrote. A
-removal is always taken; a malformed frame is still refused. A read-only
+removal is always taken; a malformed frame is still refused, and a message
+over 8 KiB is dropped unread (`MAX_AWARENESS`). A read-only
 channel's `uploads` is a field it may not send, so its state goes whole. The
 browser reads peers' states through the same list (`readNotePresence`, cached
 per state object; `officeCursors.ts` for sources) and skips any other.
@@ -1901,19 +1902,24 @@ something they can't reach is blocked or gone.
 
 **Update allowance and pieces** (Epo 2026-10-18, 2026-10-19). Each user
 may send SYNC messages (updates, step 2 replies, step 1s), awareness updates,
-awareness queries and JOINs at a burst of 10,000 messages or 8 MiB, then 200
+awareness queries, stateless messages (Epo 2026-12-28) and JOINs at a burst of 10,000 messages or 8 MiB, then 200
 messages and 2 MiB a second (`rate.rs`, `COLLABORATION_UPDATE_BURST`,
 `COLLABORATION_UPDATE_BURST_BYTES`, `COLLABORATION_UPDATES_PER_SECOND`,
 `COLLABORATION_UPDATE_BYTES_PER_SECOND`, the same in every environment; test
 and stress stacks raise them; a lower value makes every tab time out, since
 the client paces by the defaults). An update costs its body's bytes, an
-awareness update its payload's, a JOIN one message (after its token and
+awareness update or a stateless message its payload's, a JOIN one message (after its token and
 access checks), so a JOIN/LEAVE loop runs into a timeout. The allowance is
 the user's: every socket of theirs and every draft send (`POST /drafts`)
 takes from one allowance in the server process, kept at least a minute
 after its last use and until it has refilled (ten minutes after a timeout
 ends), so a reconnect goes on from what was left rather than with a fresh
-burst. Stateless, token and LEAVE messages do not count. A message is over
+burst. Token and LEAVE messages do not count. A JOIN over 16 KiB closes its
+socket (`PRE_JOIN_MAX_FRAME`), and a token refresh over it is dropped
+(`MAX_TOKEN`). A stateless message over 4 KiB (`MAX_STATELESS`; an editor's
+largest are a few hundred bytes) puts its user in a timeout, and an awareness
+message over 8 KiB (`MAX_AWARENESS`; a state is at most 4 KiB) is charged and
+dropped (all four Epo 2026-12-28). A message is over
 the limit when either bucket holds less than it costs (one message, its
 bytes). The sizes come from what the editors send
 (`bench/collaboration/reports/2026-10-18-update-rates.md`, `pnpm bench:rates`):
@@ -2000,7 +2006,35 @@ walk carries over a run of them when a nested item follows, so the figure's
 photo's binary, a format mark, a type) goes whole; one over the server's cap
 is never sent: the room stops and closes (`collaboration-update-too-large`)
 and joins again only when remounted, keeping the edit in the document and its
-drafts, instead of looping on timeouts. The room provider sends an update's
+drafts, instead of looping on timeouts.
+
+An update also has a memory limit, since what it takes decoded is 1 to about
+27 times its bytes (Epo 2026-12-28, "Build both"): 50 MB for one message
+(`ydoc::MESSAGE_MEMORY`) and 110 MB for a group's pieces together and their
+whole (`GROUP_MEMORY`), estimated while it is decoded
+(`Decode::decode_v1_within` in the vendored yrs), which stops at the limit.
+Only what clients send has it: stored states, and an agent's edits, have
+none. An update past it that came in one message is let go: its channel hears
+`update-split`, then the acknowledgement, and stays open, and the provider
+joins the same channel again at once (`RoomProvider.updateSplit`), its step 2
+cut in pieces of 1 MiB (`SMALL_PIECE_BYTES`), a new type larger than that cut
+inside too: the room admits a group whole, though a source room's peers get
+its pieces one by one (below). Every later update of that provider is cut so.
+A second `update-split` before that join answers another update already sent,
+which the join carries too; one after it closes the room as an update no
+resend can fix (`collaboration-update-too-large`, below), the edit kept in the
+document and its drafts. From the notice until the next join, the room ignores
+the channel's checkpoint requests, since a receipt would claim the edit it let
+go (`Member::let_go`; a busy or late group's channel too), and the provider
+reports itself not synced, so the editors ask again once it joined. A draft sent whole past the limit is answered `split`
+(413), and the page sends it once more in the small pieces, then leaves it to
+the editor. A group past its own limit is refused as one past the room's bound
+(below). Measured (2026-12-28), 2 MiB edits take: a text file 2 MB, typing
+in a note 8 MB, a board 31 MB, cards 33 MB, a note's tables 44 MB; sets of
+one-letter cards 54 MB, which therefore go in small pieces. Office edits were
+not measured.
+
+The room provider sends an update's
 pieces as one group: each its own SYNC message of type `PIECE` (3, after
 y-sync's three), naming what was cut (step 2 or update), its place and the
 group's count (`pieceMessage`, `sync::PIECE`); an update of one piece goes as
@@ -2027,9 +2061,10 @@ and its rounds 2 to 4, all wrong behaviour with no product decision):
 - A group gathers at most what one sync message carries in a note room
   (`NOTE_MAX_SYNC_BYTES`, 4 MiB) and a source room's state cap
   (`Room::group_cap`). Bytes are the bound; the count is only a sanity bound,
-  cap ÷ 256 KiB + 2 pieces (`max_pieces`): the browser packs a piece to 2 MiB
-  by its own estimate, which counts a delete range as 16 bytes against the 2
-  to 7 it encodes in, so a delete-heavy piece may hold an eighth of that
+  cap ÷ 128 KiB + 2 pieces (`max_pieces`): the browser packs a piece to 2 MiB
+  (1 MiB after `update-split`) by its own estimate, which counts a delete
+  range as 16 bytes against the 2 to 7 it encodes in, so a delete-heavy piece
+  may hold an eighth of that
   (round 2, finding 6; round 3, finding 9). The piece past the cap is refused
   before anything of the group is read, with the bytes that came: a note
   room's with `document-rejected` `document_size_exceeded` (class `limit`),
@@ -2198,8 +2233,8 @@ and its rounds 2 to 4, all wrong behaviour with no product decision):
 Draft sends stay one request per piece of at most 2 MiB (Epo 2026-10-18,
 below), each naming its group (`X-Capy-Group`), which the room holds and
 admits whole under the same bounds, and whose pieces reach a source room's
-peers as above (round 2, finding 2). The tab's socket paces SYNC
-and awareness frames under the same allowance (`allowance.ts`, mirroring the
+peers as above (round 2, finding 2). The tab's socket paces SYNC, awareness
+and stateless frames under the same allowance (`allowance.ts`, mirroring the
 defaults; a load generator's own socket has its own): a frame waits while the
 allowance is spent, and every frame sent
 after it, a checkpoint request among them, waits behind it, so a receipt
@@ -2238,7 +2273,8 @@ query or stateless message of theirs goes on, on any socket, and a draft
 send is refused `too_fast` (429) with `remainingMs`, until it ends. A draft
 send over 8 MiB answers `too_large` (413), which the page leaves to the
 editor, and starts a timeout as an update over the cap on a socket does
-(Epo 2026-10-20, replacing the too-fast answer). A socket
+(Epo 2026-10-20, replacing the too-fast answer), as a stateless message over
+4 KiB does (Epo 2026-12-28). A socket
 misses an announcement only when too many users time out at once (the
 broadcast lags, logged); its channels learn at their next join. It lasts
 until the allowance covers the refused message, at least 3 s so it is seen,
@@ -3355,6 +3391,12 @@ design, option d), and the nudge's release file on 2026-10-17.
   read; the room's projection also leaves out a calculated question of
   several parts (`validate_question`). Source stays 52. The deploy request
   names "client protocol 59 -> 60, material 59 -> 60".
+  Memory limits on updates (Epo 2026-12-28, "Build both") raise the protocol
+  and both minimums to 61: the room may let an update go and ask for it in
+  smaller pieces (`update-split`, **Update allowance and pieces** above),
+  which an older tab would take as admitted, and the pin that adds the limit
+  to the vendored yrs raises source rooms anyway. The deploy request names
+  "client protocol 60 -> 61, material 60 -> 61, source 52 -> 61".
 
 #### When to bump
 
@@ -4283,6 +4325,9 @@ class
   editor's next open, which applies a held group of an accepted session and
   shows any other as pieces or copy-only (see opening with stored drafts,
   Q360);
+- `split` (413, sent whole it takes more memory decoded than one message may,
+  Epo 2026-12-28): sent again at once in pieces of 1 MiB; answered so again,
+  marked `held` as `too_large` is;
 - `late` (409, the rows grew from a state older than the room's collection
   window, or under a session whose record was lost): marked `late`, which no
   sweep sends; the editor's next open merges them

@@ -169,13 +169,13 @@ pub fn message(channel: u64, kind: Kind, payload: &[u8]) -> Bytes {
 /// every JOIN and draft send. A change an older client would break (openwiki
 /// plate-editor "Client protocol") raises it to N+1 and sets the broken
 /// family's minimum to N+1; the other family keeps its minimum.
-pub const CLIENT_PROTOCOL: u32 = 60;
+pub const CLIENT_PROTOCOL: u32 = 61;
 /// The oldest client material rooms accept (`material:`, `keys:`: notes,
 /// mindmaps, diagrams, quizzes, quiz keys, flashcard sets, canvases).
-pub const MIN_MATERIAL: u32 = 60;
+pub const MIN_MATERIAL: u32 = 61;
 /// The oldest client source rooms accept (`source:`: Office and text); every
 /// BetterOffice pin bump and Office protocol bump raises it.
-pub const MIN_SOURCE: u32 = 52;
+pub const MIN_SOURCE: u32 = 61;
 // A minimum above the server's own protocol would refuse every client.
 const _: () = assert!(MIN_MATERIAL <= CLIENT_PROTOCOL && MIN_SOURCE <= CLIENT_PROTOCOL);
 
@@ -612,6 +612,8 @@ mod tests {
     /// `backImage`): an older tab reads neither a film nor a back picture.
     /// Since 60 a quiz part's key may hold `calculation`: an older tab edits
     /// its stored example around the template (adds a part, switches type).
+    /// Since 61 the room may ask for an update again in smaller pieces
+    /// (`update-split`): an older tab would take it as admitted.
     #[test]
     fn a_material_tab_from_before_the_board_rules_is_outdated() {
         assert!(outdated(MIN_MATERIAL, Some(36)));
@@ -625,9 +627,10 @@ mod tests {
         assert!(outdated(MIN_MATERIAL, Some(57)));
         assert!(outdated(MIN_MATERIAL, Some(58)));
         assert!(outdated(MIN_MATERIAL, Some(59)));
-        assert!(!outdated(MIN_MATERIAL, Some(60)));
-        assert!(outdated(MIN_SOURCE, Some(51)));
-        assert!(!outdated(MIN_SOURCE, Some(52)));
+        assert!(outdated(MIN_MATERIAL, Some(60)));
+        assert!(!outdated(MIN_MATERIAL, Some(61)));
+        assert!(outdated(MIN_SOURCE, Some(60)));
+        assert!(!outdated(MIN_SOURCE, Some(61)));
     }
 
     #[test]

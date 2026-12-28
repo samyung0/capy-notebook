@@ -4387,7 +4387,7 @@ async fn an_update_over_8_mib_times_its_user_out_and_a_draft_over_it_answers_too
 /// queries take from their user's allowance like SYNC messages: a flood of
 /// either times the user out. Fails if either is forwarded uncounted.
 #[tokio::test]
-async fn awareness_and_its_queries_take_from_the_users_allowance() {
+async fn awareness_its_queries_and_stateless_messages_take_from_the_users_allowance() {
     let Some(env) = env() else { return };
     let server = start_configured(&env, env.api.as_deref(), &SMALL_ALLOWANCE).await;
     let (_, _, mut presence) = writer(&env, server.port, "presence").await;
@@ -4403,6 +4403,122 @@ async fn awareness_and_its_queries_take_from_the_users_allowance() {
         asker.send(8, &[]).await;
     }
     assert!(asker.timeout_notice().await > 0);
+    let mut small = Vec::new();
+    varbytes(&mut small, b"{\"type\":\"none\"}");
+    let (_, _, mut teller) = writer(&env, server.port, "teller").await;
+    for _ in 0..100 {
+        teller.send(9, &small).await;
+    }
+    assert!(teller.timeout_notice().await > 0);
+}
+
+/// Epo 2026-12-28: a client's stateless message is at most 4 KiB; a larger
+/// one puts its user in a timeout, as an update over the cap does.
+#[tokio::test]
+async fn a_stateless_message_over_4_kib_times_its_user_out() {
+    let Some(env) = env() else { return };
+    let server = start(&env).await;
+    let (_, _, mut client) = writer(&env, server.port, "large").await;
+    let mut large = Vec::new();
+    varbytes(&mut large, &[b' '; 4096]);
+    client.send(9, &large).await;
+    assert!(client.timeout_notice().await > 0);
+}
+
+/// Epo 2026-12-28: a channel's fresh token is at most 16 KiB, as a JOIN's: a
+/// larger one, valid otherwise, is dropped, and the channel closes at expiry.
+#[tokio::test]
+async fn a_token_refresh_over_16_kib_is_dropped() {
+    let Some(env) = env() else { return };
+    let server = start(&env).await;
+    let (owner, _, room) = shared_note(&env, "base").await;
+    let mut client = Client::open(server.port).await;
+    client
+        .joined(&room, &token_for(&room, &owner, "write", 2))
+        .await;
+    client.until(10).await.expect("a token request");
+    let mut claims = token_claims(&room, &owner, "write", 300);
+    claims["name"] = "n".repeat(16 * 1024).into();
+    let mut refresh = Vec::new();
+    varbytes(&mut refresh, sign_claims(&claims).as_bytes());
+    client.send(11, &refresh).await;
+    let closed = client.until(4).await.expect("closed at expiry");
+    assert!(
+        String::from_utf8_lossy(&closed).contains("token expired"),
+        "{}",
+        String::from_utf8_lossy(&closed)
+    );
+}
+
+/// Epo 2026-12-28: an awareness message is at most 8 KiB: one of 8,192 bytes,
+/// the sender's own state among removals, is kept, and a newer state in one
+/// of 8,193 is dropped. The channel stays joined.
+#[tokio::test]
+async fn an_awareness_message_over_8_kib_is_dropped() {
+    let Some(env) = env() else { return };
+    let server = start(&env).await;
+    let (user, room, mut client) = writer(&env, server.port, "base").await;
+    let id = client.id();
+    // The own entry, then removals of an id nobody holds (7 bytes each, the
+    // last with a clock padded to the size).
+    let sized = |clock: u64, state: &str, bytes: usize| {
+        let own = awareness_update(id, clock, state);
+        let removals = (bytes - own.len() - 1) / 7;
+        let mut payload = Vec::new();
+        var(&mut payload, removals as u64 + 1);
+        payload.extend_from_slice(&own[1..]);
+        for left in (0..removals).rev() {
+            payload.push(1);
+            let pad = if left == 0 {
+                bytes - payload.len() - 6
+            } else {
+                0
+            };
+            payload.extend(std::iter::repeat_n(0x80, pad));
+            payload.push(0);
+            varbytes(&mut payload, b"null");
+        }
+        assert_eq!(payload.len(), bytes);
+        payload
+    };
+    let (kept, dropped) = (r#"{"s":"AQ=="}"#, r#"{"s":"Ag=="}"#);
+    client.send(7, &sized(1, kept, 8192)).await;
+    client.send(7, &sized(2, dropped, 8193)).await;
+    client.send(8, &[]).await;
+    client.until(7).await.expect("the states");
+    // A peer's join hears what the room holds.
+    let mut peer = Client::open(server.port).await;
+    peer.joined(&room, &token(&room, &user, "write")).await;
+    let states = awareness_entries(&peer.until(7).await.expect("the states"));
+    assert!(states.contains(&(id, kept.to_owned())), "{states:?}");
+}
+
+/// Epo 2026-12-28: a JOIN is at most 16 KiB after the socket's first too: a
+/// larger one, its token valid otherwise, closes the socket.
+#[tokio::test]
+async fn a_later_join_over_16_kib_closes_its_socket() {
+    let Some(env) = env() else { return };
+    let server = start(&env).await;
+    let (owner, room, mut client) = writer(&env, server.port, "base").await;
+    let mut claims = token_claims(&room, &owner, "write", 300);
+    claims["name"] = "n".repeat(16 * 1024).into();
+    let payload = join_payload_at(
+        &room,
+        &sign_claims(&claims),
+        Some(client_protocol()),
+        client.id(),
+        0,
+    );
+    client.send(0, &payload).await;
+    let closed = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            match client.ws.next().await {
+                Some(Ok(Ws::Close(_)) | Err(_)) | None => break,
+                Some(Ok(_)) => {}
+            }
+        }
+    });
+    closed.await.expect("the socket closes");
 }
 
 /// What came of asking for a room's whole state.
@@ -22949,8 +23065,8 @@ async fn a_group_past_the_rooms_bound_is_refused_whole() {
         first.len() + 2 * half.len(),
         "{notice}"
     );
-    // Finding 1: 4 MiB holds at most 18 pieces (round 3, finding 9: a
-    // quarter of a MiB each at least); 1,000 are refused at once as
+    // Finding 1: 4 MiB holds at most 34 pieces (round 3, finding 9: an
+    // eighth of a MiB each at least); 1,000 are refused at once as
     // malformed, with the bytes that came, never as a size past the limit.
     let (_, _, mut many) = writer_of(&env, server.port, &user, &room).await;
     many.send(5, &piece(2, 0, 1000, b"x")).await;
@@ -23542,6 +23658,124 @@ async fn a_source_draft_groups_pieces_reach_peers_each_on_its_own() {
         texts.extend(more);
     }
     assert!(texts.iter().any(|text| text == "one-base"), "{texts:?}");
+}
+
+/// 280,000 characters typed into the first block of `client`'s note one at a
+/// time, each before the last: 11 bytes each encoded, about 20 times that
+/// decoded. As one update (over `ydoc::MESSAGE_MEMORY` decoded) and as the
+/// same edit in two.
+fn dense(client: &Client) -> (Vec<u8>, [Vec<u8>; 2]) {
+    let doc = &client.doc;
+    let root = doc.get_or_insert_text("content");
+    let block = root
+        .diff(&doc.transact(), yrs::types::text::YChange::identity)
+        .into_iter()
+        .find_map(|chunk| match chunk.insert {
+            yrs::Out::YXmlText(block) => Some(block),
+            _ => None,
+        })
+        .expect("a block");
+    let type_half = || {
+        let mut txn = doc.transact_mut();
+        for _ in 0..140_000 {
+            block.insert(&mut txn, 0, "x");
+        }
+    };
+    let since = |vector: &StateVector| doc.transact().encode_state_as_update_v1(vector);
+    let before = doc.transact().state_vector();
+    type_half();
+    let (first, half) = (since(&before), doc.transact().state_vector());
+    type_half();
+    let whole = since(&before);
+    assert!(matches!(
+        ydoc::decode_within(&whole, ydoc::MESSAGE_MEMORY),
+        Err(ydoc::UpdateError::Memory)
+    ));
+    (whole, [first, since(&half)])
+}
+
+/// Epo 2026-12-28: an update that takes more memory decoded than one message
+/// may is let go: its channel hears `update-split` before the ACK and stays,
+/// and its peer hears nothing. The same edit as a group of two pieces lands.
+/// Fails if the update is admitted, or its channel closed.
+#[tokio::test]
+async fn an_update_too_dense_for_one_message_lands_as_a_group() {
+    let Some(env) = env() else { return };
+    let server = start(&env).await;
+    let (user, room, mut writer) = writer(&env, server.port, "base").await;
+    writer.until(6).await.expect("its step 2's ack");
+    let mut peer = synced(server.port, &room, &user, "base").await;
+    let (whole, [first, second]) = dense(&writer);
+    writer.send(5, &sync(2, &whole)).await;
+    let (notice, _) = writer.stateless("update-split").await;
+    assert_eq!(notice["room"], room, "{notice}");
+    assert!(writer.inbox.iter().all(|message| message.kind != 6));
+    assert_eq!(writer.acked_count().await, 1);
+    assert!(peer.update_within(800).await.is_none(), "it was admitted");
+    writer.send_pieces(2, &[&first, &second]).await;
+    // A debug build takes 5 to 10 s to admit it.
+    let mut acked = 0;
+    for _ in 0..5 {
+        if let Some(ack) = writer.until(6).await {
+            acked += read_var(&ack, &mut 0);
+        }
+        if acked == 2 {
+            break;
+        }
+    }
+    assert_eq!(acked, 2);
+    assert!(
+        peer.settle(|c| c.block_text().len() == 280_000 + "base".len())
+            .await
+    );
+}
+
+/// Review 2026-12-28: a checkpoint request behind an update the room let go
+/// gets no receipt, which would claim that edit too. The channel's next join
+/// answers again. Fails if a receipt comes before it.
+#[tokio::test]
+async fn no_receipt_claims_an_update_the_room_let_go() {
+    let Some(env) = env() else { return };
+    let server = start(&env).await;
+    let (user, room, mut writer) = writer(&env, server.port, "base").await;
+    writer.until(6).await.expect("its step 2's ack");
+    checkpoint_requested(&mut writer, "before").await;
+    checkpoint_persisted(&mut writer, "before").await;
+    let (whole, _) = dense(&writer);
+    writer.send(5, &sync(2, &whole)).await;
+    checkpoint_requested(&mut writer, "behind").await;
+    writer.stateless("update-split").await;
+    assert_eq!(writer.acked_count().await, 1);
+    // A member again, with the room's own state only.
+    writer.doc = Doc::new();
+    writer.joined(&room, &token(&room, &user, "write")).await;
+    checkpoint_requested(&mut writer, "after").await;
+    let (receipt, before) = writer.stateless("checkpoint-persisted").await;
+    assert_eq!(receipt["checkpointIds"][0], "after", "{receipt} {before:?}");
+}
+
+/// Epo 2026-12-28: a draft sent whole that takes more memory decoded than one
+/// message may is refused as `split`, for the page to send it in pieces.
+#[tokio::test]
+async fn a_draft_too_dense_for_one_message_is_refused_as_split() {
+    let Some(env) = env() else { return };
+    let server = start(&env).await;
+    let (user, room, writer) = writer(&env, server.port, "base").await;
+    let (whole, _) = dense(&writer);
+    let (status, refusal) = send_drafts_over(
+        server.port,
+        &room,
+        Some(&token(&room, &user, "write")),
+        Some(ORIGIN),
+        &[],
+        whole,
+    )
+    .await;
+    assert_eq!(
+        (status, refusal["class"].as_str()),
+        (413, Some("split")),
+        "{refusal}"
+    );
 }
 
 /// Epo 2026-11-23: a user has one unfinished group at a time. Their group's

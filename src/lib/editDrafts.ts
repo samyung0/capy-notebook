@@ -1434,9 +1434,9 @@ function roomToken(
  * What sending one group of rows came to:
  * - `sent`: a store holds it (the answer is the receipt for every row sent);
  * - `refused`: over a limit or not an update a writer may send;
- * - `waits`: only the editor can send it (a piece over the service's cap, a
- *   base the room lacks, another lineage or Office base), at the file's next
- *   open; `hidden` too, its rows marked as typing into a deleted block;
+ * - `waits`: only the editor can send it (a piece over the service's cap or
+ *   its memory limit, a base the room lacks, another lineage or Office base),
+ *   at the file's next open; `hidden` too, its rows marked as typing into a deleted block;
  * - `later`: the service answered something else (unavailable, failing,
  *   lost access): tried again at the next page load;
  * - `busy`: another group of pieces of the user's is unfinished, in any
@@ -1521,7 +1521,10 @@ function sendableGroups(rows: DraftInfo[], room: string, late = false) {
  * `too_fast`), by group id: its next send goes on from that piece, as the
  * room may hold the ones before (review of 43fae032a round 2, finding 4);
  * a room that dropped them answers `unavailable` (`sendGroup`). */
-const resumeAt = new Map<string, { count: number; index: number }>();
+const resumeAt = new Map<
+  string,
+  { count: number; index: number; small: boolean }
+>();
 
 /** A group's name for the room (`x-capy-group`): the same for every send
  * of the same rows, from any tab, so a resend adds to the group the room
@@ -1546,25 +1549,30 @@ async function groupId(refs: DraftRef[]) {
  * and every row stays. A send stopped with no answer goes on from its
  * piece at the next try (`resumeAt`), and starts over at once if the room
  * dropped the group meanwhile (`unavailable`); any other answer starts the
- * next send of the group over. */
+ * next send of the group over. A group sent whole that takes the room too
+ * much memory decoded (answered `split`) goes again at once in smaller
+ * pieces, once. */
 async function sendGroup(
   token: RoomToken,
-  group: { base?: string; grants: string[]; refs: DraftRef[]; version: number }
+  group: { base?: string; grants: string[]; refs: DraftRef[]; version: number },
+  split = false
 ): Promise<{ refs: DraftRef[]; sent: Sent }> {
+  const id = await groupId(group.refs);
+  const resume = resumeAt.get(id);
+  resumeAt.delete(id);
+  const small = split || (resume?.small ?? false);
   let pieces: Uint8Array<ArrayBuffer>[] | null;
   try {
     pieces = await call<Uint8Array<ArrayBuffer>[] | null>({
       op: 'merged',
       rows: group.refs,
+      small,
     });
   } catch (error) {
     console.warn('Drafts cannot be merged:', error);
     return { refs: group.refs, sent: 'waits' };
   }
   if (!pieces) return { refs: group.refs, sent: 'retry' };
-  const id = await groupId(group.refs);
-  const resume = resumeAt.get(id);
-  resumeAt.delete(id);
   let from = resume?.count === pieces.length ? resume.index : 0;
   for (let index = from; index < pieces.length; index += 1) {
     const place =
@@ -1579,8 +1587,12 @@ async function sendGroup(
       index = -1;
       continue;
     }
+    if (sent === 'split')
+      return small
+        ? { refs: group.refs, sent: 'waits' }
+        : sendGroup(token, group, true);
     if (sent === 'retry' && place !== undefined)
-      resumeAt.set(id, { count: pieces.length, index });
+      resumeAt.set(id, { count: pieces.length, index, small });
     return { refs: group.refs, sent: sent === 'unavailable' ? 'later' : sent };
   }
   return { refs: group.refs, sent: 'sent' };
@@ -1590,13 +1602,13 @@ async function sendGroup(
 const DRAFT_PACING = {};
 
 /** A piece's answer: `unavailable` is `later` but for a resumed group, which
- * starts over (`sendGroup`). */
+ * starts over, and `split` asks for smaller pieces (`sendGroup`). */
 async function sendPiece(
   token: RoomToken,
   group: { base?: string; grants: string[]; version: number },
   body: Uint8Array<ArrayBuffer>,
   place: string | undefined
-): Promise<Sent | 'unavailable'> {
+): Promise<Sent | 'split' | 'unavailable'> {
   // Over the service's cap (a struct that cannot be cut): never sendable as
   // it is, so the editor gets it.
   if (body.byteLength > MAX_UPDATE_BYTES) return 'waits';
@@ -1657,6 +1669,8 @@ async function sendPiece(
       return 'retry';
     case 'busy':
       return 'busy';
+    case 'split':
+      return 'split';
     case 'unavailable':
       return 'unavailable';
     default:

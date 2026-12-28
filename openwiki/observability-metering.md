@@ -415,7 +415,8 @@ rooms open at once. Next to it, the gauge
 `capy_collaboration_source_disk_held_bytes` is the bytes of the files loaded
 rooms hold, which is what a refusal compares with the cap (idle files go
 first and are not in it). A user put in a timeout for going past their
-update allowance or sending an update over 8 MiB (the update allowance in
+update allowance or sending an update over 8 MiB or a stateless message over
+4 KiB (the update allowance in
 [plate-editor.md](frontend/plate-editor.md#connection-lifetime-and-refusals))
 is logged at warn as `user timed out` with the room, the socket and the user
 id (never content) when a socket's message starts it, counted once per
@@ -1835,11 +1836,12 @@ straight to the origin), so the edge counts each visitor once, by the
 request they send.
 
 The collaboration server limits its own writers apart: each user's SYNC,
-awareness and query messages, over every socket and draft send, take from an
+awareness, query and stateless messages, over every socket and draft send, take from an
 update allowance (a burst, then a rate, in messages and bytes; the step 1
 and query answers the room encodes for them are charged by their bytes), a
-user over it or sending an update over 8 MiB is in a timeout instead of
-disconnected, and sockets per client address, joined channels per user and
+user over it or sending an update over 8 MiB or a stateless message over
+4 KiB is in a timeout instead of disconnected, an update that takes too much
+memory decoded is let go or refused, and sockets per client address, joined channels per user and
 awareness client ids per channel and room are capped
 ([plate-editor.md](frontend/plate-editor.md#connection-lifetime-and-refusals),
 metrics above).

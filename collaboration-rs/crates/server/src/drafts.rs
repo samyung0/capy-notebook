@@ -80,6 +80,9 @@ pub enum Class {
     Malformed,
     /// Larger than a writer's sync message may be: sent by the editor.
     TooLarge,
+    /// Decoded whole it would take more memory than one message may
+    /// (`ydoc::MESSAGE_MEMORY`): sent again in smaller pieces, once.
+    Split,
     /// It needs content the room does not hold (a channel would resync).
     Unheld,
     /// Structs under a client id not assigned to the sender's user: the
@@ -107,13 +110,14 @@ pub enum Class {
 }
 
 impl Class {
-    pub const ALL: [Class; 13] = [
+    pub const ALL: [Class; 14] = [
         Class::Lineage,
         Class::Late,
         Class::Limit,
         Class::Permission,
         Class::Malformed,
         Class::TooLarge,
+        Class::Split,
         Class::Unheld,
         Class::Unassigned,
         Class::Hidden,
@@ -131,6 +135,7 @@ impl Class {
             Class::Permission => "permission",
             Class::Malformed => "malformed",
             Class::TooLarge => "too_large",
+            Class::Split => "split",
             Class::Unheld => "unheld",
             Class::Unassigned => "unassigned",
             Class::Hidden => "hidden",
@@ -152,7 +157,7 @@ impl Class {
             Class::Limit => StatusCode::UNPROCESSABLE_ENTITY,
             Class::Permission => StatusCode::FORBIDDEN,
             Class::Malformed => StatusCode::BAD_REQUEST,
-            Class::TooLarge => StatusCode::PAYLOAD_TOO_LARGE,
+            Class::TooLarge | Class::Split => StatusCode::PAYLOAD_TOO_LARGE,
             Class::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
             Class::Outdated => StatusCode::UPGRADE_REQUIRED,
             Class::TooFast => StatusCode::TOO_MANY_REQUESTS,

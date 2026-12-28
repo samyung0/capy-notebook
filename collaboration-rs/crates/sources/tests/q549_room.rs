@@ -46,11 +46,19 @@ impl Room {
 
     /// `Room::check_update` and `apply_update`: admits, applies, returns what it relays.
     fn admit(&mut self, update: &[u8]) -> Vec<u8> {
+        let decoded = Update::decode_v1(update).unwrap();
         assert_eq!(
-            sources::admit_update(&self.doc, self.format, update, &mut self.estimate, CAP, CAP),
+            sources::admit_update(
+                &self.doc,
+                self.format,
+                update,
+                &decoded,
+                &mut self.estimate,
+                CAP,
+                CAP
+            ),
             Admission::Accept
         );
-        let decoded = Update::decode_v1(update).unwrap();
         if !ydoc::contains_changes(&self.doc.transact(), &decoded) {
             return if decoded.delete_set().is_empty() {
                 Vec::new()

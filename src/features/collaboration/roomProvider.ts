@@ -7,7 +7,12 @@ import {
 import * as Y from 'yjs';
 import { setHeld } from './held';
 import type { NoteSeat, SeatedRoom } from './noteSeat';
-import { MAX_UPDATE_BYTES, splitUpdate } from './pieces';
+import {
+  MAX_UPDATE_BYTES,
+  PIECE_BYTES,
+  SMALL_PIECE_BYTES,
+  splitUpdate,
+} from './pieces';
 import { type PresenceConnection, readPresence } from './presence';
 import {
   joinPayload,
@@ -114,6 +119,9 @@ const GROUP_DROPPED_TYPE = 'group-dropped';
  * group of the user's unfinished (`GROUP_BUSY_TYPE`, same file): one at a
  * time, Epo 2026-11-23. */
 const GROUP_BUSY_TYPE = 'group-busy';
+/** The server's notice that this channel's update takes too much memory
+ * decoded to come in one message (`SPLIT_TYPE`, same file): it let it go. */
+const SPLIT_TYPE = 'update-split';
 /** How long a busy group waits before the channel joins again to resend it
  * (Epo 2026-11-23). */
 export const GROUP_BUSY_RETRY_MS = 10_000;
@@ -218,6 +226,9 @@ export class RoomProvider implements ChannelHandler, SeatedRoom {
    * carries them (review of 43fae032a round 2, finding 5: a resend at once
    * would be late again, with no end). */
   private resendHeld = false;
+  /** The most bytes a piece of an update takes: less once the room answered
+   * one with `SPLIT_TYPE`. */
+  private pieceBytes = PIECE_BYTES;
   /** The drop was a late one: the save strip shows (`onHeld`). */
   private heldLate = false;
   /** A retry's join is pending: another retry does nothing until it is
@@ -616,6 +627,13 @@ export class RoomProvider implements ChannelHandler, SeatedRoom {
             return;
           }
         }
+        if (event.includes(SPLIT_TYPE)) {
+          const notice = JSON.parse(event) as { type?: string };
+          if (notice.type === SPLIT_TYPE) {
+            this.updateSplit();
+            return;
+          }
+        }
         this.config.onStateless?.({ payload: event });
         return;
       }
@@ -641,7 +659,9 @@ export class RoomProvider implements ChannelHandler, SeatedRoom {
           kind === MessageKind.Awareness ||
           kind === MessageKind.QueryAwareness
           ? 'charged'
-          : 'free',
+          : kind === MessageKind.Stateless
+            ? 'stateless'
+            : 'free',
         this.channel
       );
   }
@@ -782,10 +802,37 @@ export class RoomProvider implements ChannelHandler, SeatedRoom {
     }, GROUP_BUSY_RETRY_MS);
   }
 
+  /** `SPLIT_TYPE`: held as a dropped group, and the same channel joins again
+   * at once: its step 2 carries the update in pieces of `SMALL_PIECE_BYTES`,
+   * as every later update of this room goes. A notice before that join
+   * answers another update already sent, which the join carries too. One
+   * refused again is an update no resend can fix (`stop`). */
+  private updateSplit() {
+    if (this.resendHeld) {
+      this.pieceBytes = SMALL_PIECE_BYTES;
+      return;
+    }
+    if (this.pieceBytes === SMALL_PIECE_BYTES) {
+      this.stop();
+      return;
+    }
+    this.pieceBytes = SMALL_PIECE_BYTES;
+    this.groupDropped(false);
+    this.retry();
+  }
+
+  /** `update` as the pieces this room sends it in. */
+  private pieces(update: Uint8Array) {
+    return this.pieceBytes === SMALL_PIECE_BYTES
+      ? splitUpdate(update, SMALL_PIECE_BYTES, SMALL_PIECE_BYTES)
+      : splitUpdate(update);
+  }
+
   /** The same channel joins again now while a dropped group is held: its
    * step 2 carries the group and every edit since. The save strip's Retry
-   * after a late drop, and a busy group's resend. A join meanwhile (a
-   * reconnect, a timeout's end) sent it already. */
+   * after a late drop, a busy group's resend, and an update's in smaller
+   * pieces. Not synced until it joined: the editors ask for their receipts
+   * then. A join meanwhile (a reconnect, a timeout's end) sent it already. */
   retry() {
     const channel = this.channel;
     if (channel === null || this.paused || !this.resendHeld || this.retrying)
@@ -794,6 +841,10 @@ export class RoomProvider implements ChannelHandler, SeatedRoom {
     if (this.heldLate)
       this.config.onHeld?.({ retry: this.retryHeld, retrying: true });
     this.isAuthenticated = false;
+    if (this.isSynced) {
+      this.isSynced = false;
+      this.config.onSynced?.({ state: false });
+    }
     this.noteSeat?.ended();
     void this.sendJoin(channel);
   }
@@ -816,7 +867,7 @@ export class RoomProvider implements ChannelHandler, SeatedRoom {
     this.sendUpdate(wait.kind, Y.mergeUpdates(wait.updates));
   }
 
-  /** An update or step 2 reply, in pieces of at most 2 MiB in order
+  /** An update or step 2 reply, in pieces of at most `pieceBytes` in order
    * (Epo 2026-10-18). The room admits a group's pieces as one update after
    * the last, or none of them (`pieceMessage`): it acknowledges the first
    * once it holds it, when the rest goes (`sendRest`, round 4, finding 5),
@@ -841,7 +892,7 @@ export class RoomProvider implements ChannelHandler, SeatedRoom {
       this.setUnsynced(this.unsyncedChanges + 1);
       return;
     }
-    const pieces = splitUpdate(update);
+    const pieces = this.pieces(update);
     if (pieces.some((piece) => piece.byteLength > MAX_UPDATE_BYTES)) {
       this.stop();
       return;

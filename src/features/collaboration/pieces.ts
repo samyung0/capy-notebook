@@ -9,11 +9,15 @@ import * as Y from 'yjs';
  * photo's binary, a format mark, a type) goes whole.
  */
 export const PIECE_BYTES = 2 * 1024 * 1024;
+/** The most bytes a piece carries, and a new type kept whole, once the
+ * server could not take the update in one message for the memory it needs
+ * decoded (`ydoc::MESSAGE_MEMORY`, Epo 2026-12-28). */
+export const SMALL_PIECE_BYTES = 1024 * 1024;
 /** The largest update the server takes (`MAX_UPDATE_BYTES`); one over it
  * times the user out, so a piece over it is never sent. */
 export const MAX_UPDATE_BYTES = 8 * 1024 * 1024;
-/** The largest new type kept whole with its subtree: the server's update
- * cap less its framing. */
+/** The largest new type kept whole with its subtree by default: the server's
+ * update cap less its framing. */
 const SUBTREE_BYTES = MAX_UPDATE_BYTES - 64 * 1024;
 
 type Struct = Y.Item | Y.GC | Y.Skip;
@@ -42,14 +46,15 @@ const SECTION_HEADER = 10;
  * - a new type (a note's block, an embed's figure map, an Office map) goes in
  *   one piece with its whole nested subtree (its attribute entries and every
  *   map, text and array inside it), so no room sees a block without its
- *   `id`, `type` or figure (`subtreeOf`); one larger than the server's cap
- *   goes in the order above instead;
+ *   `id`, `type` or figure (`subtreeOf`); one larger than `subtree` goes in
+ *   the order above instead;
  * - the delete set comes last, after every struct it may name.
  * An update within the limit is returned as it is.
  */
 export function splitUpdate(
   update: Uint8Array,
-  limit = PIECE_BYTES
+  limit = PIECE_BYTES,
+  subtree = SUBTREE_BYTES
 ): Uint8Array[] {
   if (update.byteLength <= limit) return [update];
   const { ds, structs } = Y.decodeUpdate(update);
@@ -102,7 +107,7 @@ export function splitUpdate(
       const queue = queues.get(client)!;
       let index = next.get(client)!;
       while (index < queue.length && ready(queue[index].struct)) {
-        const end = index + 1 + subtreeOf(queue, index);
+        const end = index + 1 + subtreeOf(queue, index, subtree);
         add(
           queue
             .slice(index, end)
@@ -146,8 +151,8 @@ export function splitUpdate(
 /** How many structs after `queue[index]`, a new type, are its subtree: the
  * same client's next structs nested in it (its attribute entries, the maps,
  * texts and arrays inside them, its children), as Yjs writes a new type in
- * one transaction. None when the subtree is over `SUBTREE_BYTES`. */
-function subtreeOf(queue: Encoded[], index: number): number {
+ * one transaction. None when the subtree is over `limit` bytes. */
+function subtreeOf(queue: Encoded[], index: number, limit: number): number {
   const root = queue[index].struct;
   if (!(root instanceof Y.Item && root.content instanceof Y.ContentType))
     return 0;
@@ -183,7 +188,7 @@ function subtreeOf(queue: Encoded[], index: number): number {
     count += collected.count + 1;
     collected = { bytes: 0, count: 0 };
   }
-  return bytes > SUBTREE_BYTES ? 0 : count;
+  return bytes > limit ? 0 : count;
 }
 
 /** One piece being filled: a run of structs per client, then deletes. */

@@ -1,8 +1,9 @@
 //! A user's update allowance (Epo 2026-10-18): a burst plus a sustained
 //! rate, in messages and in their bytes, far above what a person typing or
 //! pasting sends. It belongs to the user: their sockets and draft sends all
-//! take from it (SYNC, awareness, awareness queries and JOINs), and it is
-//! kept a minute after its last use, so a reconnect gets no fresh burst.
+//! take from it (SYNC, awareness, awareness queries, stateless messages and
+//! JOINs), and it is kept a minute after its last use, so a reconnect gets no
+//! fresh burst.
 //!
 //! Beside it, the user's open budget (Epo 2026-10-19): the full-document
 //! answers their opens receive (a step 1's, an awareness query's, the
@@ -16,11 +17,11 @@
 //! ([Allowances::open_turn]), one at a time, so the budget is charged before
 //! the next one is looked at.
 //!
-//! A user over it, or sending an update over `ydoc::MAX_UPDATE_BYTES`, is in
-//! a timeout (Epo 2026-10-18): nothing of theirs that could change a document
-//! goes on, on any socket or draft send, until it ends, and each of their
-//! sockets hears that it started and how long it lasts (`socket.rs`). It
-//! lasts until the allowance covers the refused message, at least
+//! A user over it, or sending an update over `ydoc::MAX_UPDATE_BYTES` or a
+//! stateless message over `socket::MAX_STATELESS`, is in a timeout (Epo
+//! 2026-10-18): nothing of theirs that could change a document goes on, on
+//! any socket or draft send, until it ends, and each of their sockets hears
+//! that it started and how long it lasts (`socket.rs`). It lasts until the allowance covers the refused message, at least
 //! [TIMEOUT_MIN], the least doubled for each further timeout within
 //! [REPEAT_WINDOW] of the last one's end, at most [TIMEOUT_MAX]. No update
 //! may be larger than the byte burst, so every update fits a full allowance.

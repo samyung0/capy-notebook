@@ -277,6 +277,9 @@ enum Outcome {
     Admitted,
     /// It refers to content the room does not hold (a channel resyncs).
     Unheld,
+    /// Read whole it would take more memory than it may ([Arriving]): its
+    /// writer sends it again in smaller pieces, or, a group already, keeps it.
+    Split,
     /// Refused: what a channel hears before it closes, why, and the class a
     /// draft send answers with.
     Refused {
@@ -293,6 +296,37 @@ impl Outcome {
             reason: reason.into(),
             class,
         }
+    }
+}
+
+/// A writer's update as it came, and the memory it may take decoded.
+#[derive(Clone, Copy)]
+struct Arriving<'a> {
+    bytes: &'a [u8],
+    memory: usize,
+}
+
+impl<'a> Arriving<'a> {
+    /// One message's update, or a draft sent whole.
+    fn message(bytes: &'a [u8]) -> Self {
+        let memory = ydoc::MESSAGE_MEMORY;
+        Arriving { bytes, memory }
+    }
+
+    /// The whole of a group's pieces.
+    fn group(bytes: &'a [u8]) -> Self {
+        let memory = ydoc::GROUP_MEMORY;
+        Arriving { bytes, memory }
+    }
+
+    /// An update the server made (an agent's edit, an Undo): no limit.
+    fn server(bytes: &'a [u8]) -> Self {
+        let memory = usize::MAX;
+        Arriving { bytes, memory }
+    }
+
+    fn is_group(&self) -> bool {
+        self.memory == ydoc::GROUP_MEMORY
     }
 }
 
@@ -519,6 +553,10 @@ struct Member {
     acks: u64,
     /// The pieces of a step 2 or update it sent so far (`on_piece`).
     group: Option<Group>,
+    /// The room let an update of this channel's go with a notice
+    /// ([Room::let_go]): until it joins again, a receipt would claim edits
+    /// the room never took, so its checkpoint requests get none.
+    let_go: bool,
     /// Its step 1 and awareness query waiting for its user's open budget.
     opening: Option<Opening>,
     /// The room answered its step 1: it holds the room's state, so it hears
@@ -600,12 +638,13 @@ struct DraftGroup {
 }
 
 /// The least a group's pieces carry on average, with margin: the browser
-/// packs each piece up to 2 MiB by its own estimate (`splitUpdate`), which
-/// counts a delete range as 16 bytes against the 2 to 7 it encodes in, so a
-/// delete-heavy piece may hold an eighth of that. Bytes are the bound (the
+/// packs each piece up to 2 MiB, or 1 MiB after [SPLIT_TYPE], by its own
+/// estimate (`splitUpdate`), which counts a delete range as 16 bytes against
+/// the 2 to 7 it encodes in, so a delete-heavy piece may hold an eighth of
+/// that. Bytes are the bound (the
 /// room's group cap); the count is only a sanity bound ([max_pieces]),
 /// review of 43fae032a round 2, finding 6, and round 3, finding 9.
-const PIECE_FLOOR: usize = 256 << 10;
+const PIECE_FLOOR: usize = 128 << 10;
 
 /// The most pieces a group within `cap` bytes may have.
 fn max_pieces(cap: usize) -> u64 {
@@ -620,6 +659,10 @@ fn too_many_pieces(count: u64, bytes: usize, cap: usize) -> String {
         max_pieces(cap)
     )
 }
+
+/// Why a draft group is refused whose pieces would take more memory than a
+/// group may (`ydoc::GROUP_MEMORY`).
+const GROUP_MEMORY: &str = "the draft group takes too much memory";
 
 /// The group slot a channel's groups claim ([GroupClaim::channel]): its
 /// room and JOIN session id, so a busy tab keeps its place in line on its
@@ -644,6 +687,12 @@ pub const GROUP_DROPPED_TYPE: &str = "group-dropped";
 /// the group's pieces and lets them go, and the client joins again 10 s
 /// later, its step 2 carrying the edit. Not abuse, so no timeout.
 pub const GROUP_BUSY_TYPE: &str = "group-busy";
+
+/// A channel's word that its update would take more memory decoded than one
+/// message may (`ydoc::MESSAGE_MEMORY`): the room acknowledges it and lets it
+/// go, and the client joins again and sends what the room lacks in pieces of
+/// 1 MiB, once.
+pub const SPLIT_TYPE: &str = "update-split";
 
 /// An update going out at a flush: who sent it (none: everyone gets it),
 /// and whether it is a piece of an admitted source group, which goes as a
@@ -1162,10 +1211,12 @@ pub struct Room {
 /// checks after add a struct's clock and length, and the marker check looks
 /// a deleted range up as sorted: a set written out of order read as
 /// deleting no marker (admission audit 2026-12-01).
-fn decoded(bytes: &[u8]) -> Result<yrs::Update, Outcome> {
-    let Ok(update) = ydoc::decode(bytes) else {
-        return Err(Outcome::refused(Class::Malformed, "malformed update"));
-    };
+fn decoded(arriving: Arriving<'_>) -> Result<yrs::Update, Outcome> {
+    let update =
+        ydoc::decode_within(arriving.bytes, arriving.memory).map_err(|error| match error {
+            ydoc::UpdateError::Memory => Outcome::Split,
+            _ => Outcome::refused(Class::Malformed, "malformed update"),
+        })?;
     ydoc::within_clocks(&update)
         .map_err(|error| Outcome::refused(Class::Malformed, error.to_string()))?;
     Ok(update)
@@ -2345,7 +2396,14 @@ impl Room {
                 let context = agent_context(&actor);
                 let granted = self.server_ids(&update);
                 let outcome = self
-                    .admit_update(None, &context, false, &update, &granted, None)
+                    .admit_update(
+                        None,
+                        &context,
+                        false,
+                        Arriving::server(&update),
+                        &granted,
+                        None,
+                    )
                     .await;
                 let admitted = matches!(outcome, Outcome::Admitted);
                 let _ = reply.send(match outcome {
@@ -2445,6 +2503,11 @@ impl Room {
                 Class::Unheld,
                 "the update needs content the room does not hold",
             )),
+            Ok(Some(Outcome::Split)) if charged => Err(Refused::new(Class::Limit, GROUP_MEMORY)),
+            Ok(Some(Outcome::Split)) => Err(Refused::new(
+                Class::Split,
+                "the update takes too much memory in one piece",
+            )),
             Ok(Some(Outcome::Refused { reason, class, .. })) => Err(Refused::new(class, reason)),
             Err(refusal) => Err(refusal),
         };
@@ -2475,7 +2538,13 @@ impl Room {
         // holds collected is admitted as an ordinary draft; one naming
         // collected units is answered late at admission (Q443). Decoded for
         // this check alone: admission decodes it again.
-        let held = ydoc::decode(update).is_ok_and(|decoded| !self.changes(&decoded));
+        let arriving = if charged {
+            Arriving::group(update)
+        } else {
+            Arriving::message(update)
+        };
+        let held = ydoc::decode_within(update, arriving.memory)
+            .is_ok_and(|decoded| !self.changes(&decoded));
         if held {
             return Ok(None);
         }
@@ -2490,7 +2559,7 @@ impl Room {
             if update == IT_PANIC_UPDATE {
                 panic!("integration test panic");
             }
-            self.admit_update(None, context, read_only, update, granted, pieces)
+            self.admit_update(None, context, read_only, arriving, granted, pieces)
                 .await
         })
         .catch_unwind()
@@ -2605,7 +2674,7 @@ impl Room {
                 ));
             }
         }
-        let changes = ydoc::decode(update)
+        let changes = ydoc::decode_within(update, ydoc::MESSAGE_MEMORY)
             .map(|decoded| self.changes(&decoded))
             .unwrap_or(true);
         if changes {
@@ -2647,9 +2716,14 @@ impl Room {
             return Ok(Some((update.to_vec(), Vec::new())));
         }
         let pieces = group.pieces;
-        tokio::task::block_in_place(|| yrs::merge_updates_v1(&pieces))
-            .map(|whole| Some((whole, pieces)))
-            .map_err(|_| Refused::new(Class::Malformed, "the draft group is not an update"))
+        match tokio::task::block_in_place(|| ydoc::merge_pieces(&pieces)) {
+            Ok(whole) => Ok(Some((whole, pieces))),
+            Err(ydoc::UpdateError::Memory) => Err(Refused::new(Class::Limit, GROUP_MEMORY)),
+            Err(_) => Err(Refused::new(
+                Class::Malformed,
+                "the draft group is not an update",
+            )),
+        }
     }
 
     /// Charges a draft piece to the user's update allowance; a user in a
@@ -2760,7 +2834,14 @@ impl Room {
             // holds (Q403).
             if let Some(update) = &update {
                 let granted = self.server_ids(update);
-                match self.check_update(None, &context, false, update, &granted, &mut None) {
+                match self.check_update(
+                    None,
+                    &context,
+                    false,
+                    Arriving::server(update),
+                    &granted,
+                    &mut None,
+                ) {
                     Ok(_) | Err(Outcome::Admitted) => {}
                     Err(outcome) => return Err(agent_refusal(outcome, undoing)),
                 }
@@ -2807,7 +2888,14 @@ impl Room {
             // Q432, Q443).
             let granted = self.server_ids(&update);
             let outcome = self
-                .admit_update(None, &context, false, &update, &granted, None)
+                .admit_update(
+                    None,
+                    &context,
+                    false,
+                    Arriving::server(&update),
+                    &granted,
+                    None,
+                )
                 .await;
             if !matches!(outcome, Outcome::Admitted) {
                 // The check above passed on this same state; logged if the
@@ -3996,6 +4084,7 @@ impl Room {
                 unplaced: 0,
                 acks: 0,
                 group: None,
+                let_go: false,
                 opening: None,
                 synced: false,
                 seen: self.admissions,
@@ -4308,7 +4397,9 @@ impl Room {
             return None;
         }
         match sync::decode(payload) {
-            Ok((sync::STEP1, body)) => StateVector::decode_v1(body).ok(),
+            Ok((sync::STEP1, body)) => {
+                StateVector::decode_v1_within(body, &mut { ydoc::MESSAGE_MEMORY }).ok()
+            }
             _ => None,
         }
     }
@@ -4352,7 +4443,7 @@ impl Room {
             self.on_piece(key, body).await;
             return;
         }
-        self.on_update(key, body, kind == sync::STEP2, 1, None)
+        self.on_update(key, Arriving::message(body), kind == sync::STEP2, 1, None)
             .await;
     }
 
@@ -4392,7 +4483,8 @@ impl Room {
             return;
         };
         if member.read_only {
-            self.on_update(key, piece.update, step2, 1, None).await;
+            self.on_update(key, Arriving::message(piece.update), step2, 1, None)
+                .await;
             return;
         }
         let user = member.context.user_id.clone();
@@ -4428,9 +4520,7 @@ impl Room {
                 beats: member.out.traffic().beats(),
             });
             if busy {
-                // Before the acknowledgement, which admits none of it.
-                let notice = serde_json::json!({ "room": self.name, "type": GROUP_BUSY_TYPE });
-                self.send(key, Kind::Stateless, &protocol::text(&notice.to_string()));
+                self.let_go(key, GROUP_BUSY_TYPE);
             }
         }
         let room_bytes = self.group_bytes();
@@ -4517,15 +4607,22 @@ impl Room {
         else {
             return;
         };
-        let merged = tokio::task::block_in_place(|| yrs::merge_updates_v1(&pieces));
-        let Ok(update) = merged else {
-            self.refuse(key, &[], "malformed update");
-            return;
+        let merged = tokio::task::block_in_place(|| ydoc::merge_pieces(&pieces));
+        let update = match merged {
+            Ok(update) => update,
+            Err(ydoc::UpdateError::Memory) => {
+                self.group_too_large(key, pieces.iter().map(Vec::len).sum());
+                return;
+            }
+            Err(_) => {
+                self.refuse(key, &[], "malformed update");
+                return;
+            }
         };
         // Peers of a source room hear the pieces, each on its own, at the
         // allowance's pace (finding 6).
         let pieces = matches!(self.kind, Kindly::Source(_)).then_some(pieces);
-        self.on_update(key, &update, step2, count - acked, pieces)
+        self.on_update(key, Arriving::group(&update), step2, count - acked, pieces)
             .await;
     }
 
@@ -4626,9 +4723,18 @@ impl Room {
         let handled = group.next - group.acked;
         group.bytes = 0;
         group.claim = None;
-        let notice = serde_json::json!({ "room": self.name, "type": notice });
-        self.send(key, Kind::Stateless, &protocol::text(&notice.to_string()));
+        self.let_go(key, notice);
         self.acked_more(key, handled);
+    }
+
+    /// Tells `key` that the room let its update go: before the
+    /// acknowledgement, which admits none of it.
+    fn let_go(&mut self, key: MemberKey, notice: &str) {
+        if let Some(member) = self.members.get_mut(&key) {
+            member.let_go = true;
+        }
+        let notice = json!({ "room": self.name, "type": notice });
+        self.send(key, Kind::Stateless, &protocol::text(&notice.to_string()));
     }
 
     /// The channel `key`'s group slot for its user ([GroupClaim::channel]),
@@ -4685,7 +4791,8 @@ impl Room {
         self.refuse(key, &payloads, &reason);
     }
 
-    /// A group past [Room::group_cap], refused as an update past the room's
+    /// A group past [Room::group_cap], or whose pieces would take more memory
+    /// than a group may (`ydoc::GROUP_MEMORY`), refused as an update past the room's
     /// cap: a note room's with its size limit, as admission refuses a
     /// document past it, so its editor shows the size refusal instead of
     /// joining again to resend it (finding 3); a source room's as one past
@@ -4723,7 +4830,7 @@ impl Room {
     async fn on_update(
         &mut self,
         key: MemberKey,
-        bytes: &[u8],
+        arriving: Arriving<'_>,
         step2: bool,
         messages: u64,
         pieces: Option<Vec<Vec<u8>>>,
@@ -4734,7 +4841,7 @@ impl Room {
         let (context, read_only) = (member.context.clone(), member.read_only);
         self.in_step2 = step2;
         let outcome = self
-            .admit_update(Some(key), &context, read_only, bytes, &[], pieces)
+            .admit_update(Some(key), &context, read_only, arriving, &[], pieces)
             .await;
         self.in_step2 = false;
         // Admission acknowledged one message; a group's others go with it.
@@ -4744,6 +4851,18 @@ impl Room {
             Outcome::Unheld => {
                 self.resync(key, step2, &context);
                 self.acked_more(key, rest);
+            }
+            Outcome::Split if arriving.is_group() => {
+                self.group_too_large(key, arriving.bytes.len());
+            }
+            Outcome::Split => {
+                log(
+                    Level::Info,
+                    "an update goes again in smaller pieces",
+                    json!({ "bytes": arriving.bytes.len(), "room": self.name }),
+                );
+                self.let_go(key, SPLIT_TYPE);
+                self.acked_more(key, messages);
             }
             // Q443: the tab goes late, as for a late JOIN, and merges its
             // unsent edits into a new session.
@@ -4776,7 +4895,7 @@ impl Room {
         writer: Option<MemberKey>,
         context: &Context,
         read_only: bool,
-        bytes: &[u8],
+        arriving: Arriving<'_>,
         granted: &[u64],
         mut pieces: Option<Vec<Vec<u8>>>,
     ) -> Outcome {
@@ -4784,7 +4903,8 @@ impl Room {
         // panics, its pieces in hand.
         #[cfg(debug_assertions)]
         if pieces.is_some()
-            && bytes
+            && arriving
+                .bytes
                 .windows(IT_PANIC_GROUP.len())
                 .any(|window| window == IT_PANIC_GROUP)
         {
@@ -4794,11 +4914,11 @@ impl Room {
         // (only a source room's do).
         if let State::Board(_) = self.state {
             return self
-                .admit_board_update(writer, context, read_only, bytes, granted)
+                .admit_board_update(writer, context, read_only, arriving, granted)
                 .await;
         }
-        match self.check_update(writer, context, read_only, bytes, granted, &mut pieces) {
-            Ok(checked) => self.apply_update(writer, context, bytes, checked, pieces),
+        match self.check_update(writer, context, read_only, arriving, granted, &mut pieces) {
+            Ok(checked) => self.apply_update(writer, context, arriving.bytes, checked, pieces),
             Err(outcome) => outcome,
         }
     }
@@ -4811,12 +4931,12 @@ impl Room {
         writer: Option<MemberKey>,
         context: &Context,
         read_only: bool,
-        bytes: &[u8],
+        arriving: Arriving<'_>,
         granted: &[u64],
         pieces: &mut Option<Vec<Vec<u8>>>,
     ) -> Result<Checked, Outcome> {
-        let screened = self.screen(writer, context, read_only, bytes, granted)?;
-        self.admit_screened(writer, context, bytes, screened, pieces)
+        let screened = self.screen(writer, context, read_only, arriving, granted)?;
+        self.admit_screened(writer, context, arriving.bytes, screened, pieces)
     }
 
     /// A board's writer update (Epo 2026-11-24, bytes-room plan step 2):
@@ -4836,16 +4956,17 @@ impl Room {
         writer: Option<MemberKey>,
         context: &Context,
         read_only: bool,
-        bytes: &[u8],
+        arriving: Arriving<'_>,
         granted: &[u64],
     ) -> Outcome {
+        let bytes = arriving.bytes;
         let large = bytes.len() > ydoc::INLINE_BYTES;
         let read = if large {
             tokio::task::block_in_place(|| {
-                self.read_board(writer, context, read_only, bytes, granted)
+                self.read_board(writer, context, read_only, arriving, granted)
             })
         } else {
-            self.read_board(writer, context, read_only, bytes, granted)
+            self.read_board(writer, context, read_only, arriving, granted)
         };
         let (mut fresh, written, names_asset) = match read {
             Ok(read) => read,
@@ -4875,13 +4996,14 @@ impl Room {
         writer: Option<MemberKey>,
         context: &Context,
         read_only: bool,
-        bytes: &[u8],
+        arriving: Arriving<'_>,
         granted: &[u64],
     ) -> Result<(Box<board::Fresh>, Vec<u64>, bool), Outcome> {
+        let bytes = arriving.bytes;
         if let Some(refused) = self.closed_to(context) {
             return Err(refused);
         }
-        let update = decoded(bytes)?;
+        let update = decoded(arriving)?;
         let State::Board(board) = &self.state else {
             return Err(Outcome::refused(Class::Unavailable, "not a board room"));
         };
@@ -5099,13 +5221,14 @@ impl Room {
         writer: Option<MemberKey>,
         context: &Context,
         read_only: bool,
-        bytes: &[u8],
+        arriving: Arriving<'_>,
         granted: &[u64],
     ) -> Result<Screened, Outcome> {
+        let bytes = arriving.bytes;
         if let Some(refused) = self.closed_to(context) {
             return Err(refused);
         }
-        let update = decoded(bytes)?;
+        let update = decoded(arriving)?;
         // A board's update goes through [Room::admit_board_update].
         let Some(doc) = self.document() else {
             return Err(Outcome::refused(Class::Unavailable, "not a document room"));
@@ -5281,6 +5404,7 @@ impl Room {
                     &doc,
                     source.format,
                     bytes,
+                    &update,
                     &mut source.estimate,
                     source.state_cap,
                     source.image_cap,
@@ -6005,7 +6129,7 @@ impl Room {
             }
             return;
         }
-        if event["type"] != "checkpoint-request" || member.read_only {
+        if event["type"] != "checkpoint-request" || member.read_only || member.let_go {
             return;
         }
         let Some(id) = event["id"]
@@ -8360,7 +8484,15 @@ mod tests {
                     _ => return Err("not accepted".into()),
                 },
                 Admission::Source(format, estimate) => {
-                    match sources::admit_update(&self.doc, *format, bytes, estimate, 4 << 20, 0) {
+                    match sources::admit_update(
+                        &self.doc,
+                        *format,
+                        bytes,
+                        &update,
+                        estimate,
+                        4 << 20,
+                        0,
+                    ) {
                         sources::Admission::Accept => {}
                         refused => return Err(format!("{refused:?}")),
                     }
@@ -8698,6 +8830,7 @@ mod tests {
             &room,
             sources::SourceFormat::Text,
             &bytes,
+            &ydoc::decode(&bytes).unwrap(),
             &mut estimate,
             cap,
             2 << 20,
@@ -8789,7 +8922,7 @@ mod tests {
             );
             assert!(
                 matches!(
-                    super::decoded(&bytes),
+                    super::decoded(super::Arriving::message(&bytes)),
                     Err(super::Outcome::Refused {
                         class: crate::drafts::Class::Malformed,
                         ..
