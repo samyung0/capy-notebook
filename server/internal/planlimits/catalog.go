@@ -14,6 +14,11 @@ import (
 const (
 	TierFree = "free"
 	TierPro  = "pro"
+	// TierInternal is the developers' own plan, granted only by SQL
+	// (users.plan_override, Epo 2026-12-28). Its row is optional: an environment
+	// has it once deploy/internal-plan.sql ran there. It is not held to Pro's
+	// limits, so a raised Pro limit never stops a start.
+	TierInternal = "internal"
 )
 
 var ErrCatalogNotLoaded = errors.New("plan limits catalog not loaded")
@@ -91,7 +96,7 @@ func Load(ctx context.Context, pool *pgxpool.Pool) (Catalog, error) {
 	}
 	defer rows.Close()
 
-	byTier := make(map[string]Limits, 2)
+	byTier := make(map[string]Limits, 3)
 	for rows.Next() {
 		var (
 			tier            string
@@ -114,7 +119,7 @@ func Load(ctx context.Context, pool *pgxpool.Pool) (Catalog, error) {
 		); err != nil {
 			return Catalog{}, fmt.Errorf("scan plan limits: %w", err)
 		}
-		if tier != TierFree && tier != TierPro {
+		if tier != TierFree && tier != TierPro && tier != TierInternal {
 			return Catalog{}, fmt.Errorf("unknown plan tier %q", tier)
 		}
 		if _, exists := byTier[tier]; exists {
@@ -133,8 +138,8 @@ func Load(ctx context.Context, pool *pgxpool.Pool) (Catalog, error) {
 	}
 	free, hasFree := byTier[TierFree]
 	pro, hasPro := byTier[TierPro]
-	if !hasFree || !hasPro || len(byTier) != 2 {
-		return Catalog{}, errors.New("plan limits must contain exactly free and pro")
+	if !hasFree || !hasPro {
+		return Catalog{}, errors.New("plan limits must contain free and pro")
 	}
 	if err := validateUpgrade(free, pro); err != nil {
 		return Catalog{}, err
@@ -194,16 +199,20 @@ func (c Catalog) For(tier string) (Limits, error) {
 	return limits, nil
 }
 
+// largest is the most any loaded plan allows of one limit.
+func (c Catalog) largest(limit func(Limits) int64) (int64, error) {
+	if c.byTier == nil {
+		return 0, ErrCatalogNotLoaded
+	}
+	var most int64
+	for _, limits := range c.byTier {
+		most = max(most, limit(limits))
+	}
+	return most, nil
+}
+
 func (c Catalog) MaxSourceFileBytes() (int64, error) {
-	free, err := c.For(TierFree)
-	if err != nil {
-		return 0, err
-	}
-	pro, err := c.For(TierPro)
-	if err != nil {
-		return 0, err
-	}
-	return max(free.SourceFileBytes, pro.SourceFileBytes), nil
+	return c.largest(func(l Limits) int64 { return l.SourceFileBytes })
 }
 
 // SourceExportCap is what a source room's edits keep its file under: the text
@@ -213,13 +222,5 @@ func (c Catalog) SourceExportCap(format string) (int64, error) {
 	if format != "text" {
 		return c.MaxSourceFileBytes()
 	}
-	free, err := c.For(TierFree)
-	if err != nil {
-		return 0, err
-	}
-	pro, err := c.For(TierPro)
-	if err != nil {
-		return 0, err
-	}
-	return max(free.TextFileBytes, pro.TextFileBytes), nil
+	return c.largest(func(l Limits) int64 { return l.TextFileBytes })
 }

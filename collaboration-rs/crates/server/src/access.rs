@@ -87,14 +87,15 @@ impl From<tokio_postgres::Error> for AccessError {
     }
 }
 
-/// Go's over_quota_frozen: no live Pro period, the latest Pro period ended or
-/// closed at least 14 days ago, and stored plus reserved bytes over the Free
-/// limit. An account that never had Pro has no such period, so it is not
+/// Go's over_quota_frozen: no granted plan (`plan_override`), no live Pro
+/// period, the latest Pro period ended or closed at least 14 days ago, and
+/// stored plus reserved bytes over the Free limit. An account that never had Pro has no such period, so it is not
 /// frozen (the comparison is NULL there; Node read it as false, a `bool`
 /// column cannot hold it).
 pub fn frozen_sql(user: &str, storage: &str) -> String {
     format!(
-        "NOT EXISTS(SELECT 1 FROM user_subscriptions live_sub
+        "{user}.plan_override IS NULL
+      AND NOT EXISTS(SELECT 1 FROM user_subscriptions live_sub
         WHERE live_sub.user_id={user}.id
           AND live_sub.plan_tier='pro'
           AND live_sub.status IN ('active','trialing','past_due')
@@ -137,6 +138,7 @@ pub fn full_sql(user: &str, storage: &str) -> String {
         + COALESCE((SELECT sum(delta_bytes) FROM user_storage_deltas delta
           WHERE delta.user_id={user}.id), 0)
         >= (SELECT storage_limit_bytes FROM plan_limits WHERE plan_tier=CASE
+          WHEN {user}.plan_override IS NOT NULL THEN {user}.plan_override
           WHEN NOT EXISTS(SELECT 1 FROM user_subscriptions any_sub
             WHERE any_sub.user_id={user}.id) THEN {user}.plan_tier
           ELSE COALESCE((SELECT live.plan_tier FROM user_subscriptions live

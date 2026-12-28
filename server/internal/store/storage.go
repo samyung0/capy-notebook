@@ -110,6 +110,7 @@ func (s *Store) effectiveSubscriptionStateForUser(
 	var tier PlanTier
 	var status SubscriptionStatus
 	err := q.QueryRow(ctx, `SELECT CASE
+		WHEN u.plan_override IS NOT NULL THEN u.plan_override
 		WHEN NOT EXISTS(SELECT 1 FROM user_subscriptions any_sub
 			WHERE any_sub.user_id=u.id) THEN u.plan_tier
 		ELSE COALESCE((SELECT live.plan_tier FROM user_subscriptions live

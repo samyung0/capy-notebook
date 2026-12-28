@@ -7887,6 +7887,7 @@ components:
       enum:
         - free
         - pro
+        - internal
       type: string
     Practice:
       additionalProperties: false

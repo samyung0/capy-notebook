@@ -1,10 +1,14 @@
 import type { PlanTier, UserColor } from '@/api/types';
 import { m } from '@/i18n';
 
+const PLAN_LABEL: Record<PlanTier, () => string> = {
+  free: m.subscription_plan_free,
+  internal: m.subscription_plan_internal,
+  pro: m.subscription_plan_pro,
+};
+
 export function planLabel(tier: PlanTier) {
-  return tier === 'pro'
-    ? m.subscription_plan_pro()
-    : m.subscription_plan_free();
+  return PLAN_LABEL[tier]();
 }
 
 export function kindLabel(kind: string): string {

@@ -464,11 +464,12 @@ func (s *Store) accountAccess(
 		deletedAt           *time.Time
 		suspendedAt         *time.Time
 		suspendedReason     *string
+		planOverride        *PlanTier
 	)
-	err := q.QueryRow(ctx, `SELECT plan_tier, deletion_requested_at, purge_after,
-			deleted_at, suspended_at, suspended_reason
+	err := q.QueryRow(ctx, `SELECT plan_tier, plan_override, deletion_requested_at,
+			purge_after, deleted_at, suspended_at, suspended_reason
 		FROM users WHERE id=$1`, userID).
-		Scan(&status.PlanTier, &deletionRequestedAt, &purgeAfter,
+		Scan(&status.PlanTier, &planOverride, &deletionRequestedAt, &purgeAfter,
 			&deletedAt, &suspendedAt, &suspendedReason)
 	if isNoRows(err) {
 		return status, ErrNotFound
@@ -480,6 +481,9 @@ func (s *Store) accountAccess(
 	status.PurgeAfter = purgeAfter
 	if suspendedReason != nil {
 		status.SuspendedReason = *suspendedReason
+	}
+	if planOverride != nil {
+		status.PlanTier = *planOverride
 	}
 
 	// Ordered by severity: a purged account is terminal, and a destructive
@@ -498,6 +502,10 @@ func (s *Store) accountAccess(
 	}
 
 	status.State = AccountActive
+	if planOverride != nil {
+		// The granted plan holds whatever its subscriptions did, so none lapses.
+		return status, nil
+	}
 	if err := s.applyQuotaState(ctx, q, &status); err != nil {
 		return status, err
 	}

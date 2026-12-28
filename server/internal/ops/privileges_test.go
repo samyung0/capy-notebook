@@ -183,7 +183,7 @@ func TestProductionRoleContractsAndLeastPrivilegeAdminActions(t *testing.T) {
 		GRANT SELECT (user_id, delta_bytes)
 			ON user_storage_deltas TO %s;
 		GRANT SELECT (
-			id, name, email, plan_tier, subscription_status,
+			id, name, email, plan_tier, plan_override, subscription_status,
 			deletion_requested_at, purge_after,
 			deleted_at, suspended_at, suspended_reason,
 			session_revoke_pending, session_revoke_attempts,

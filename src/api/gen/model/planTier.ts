@@ -11,4 +11,5 @@ export type PlanTier = typeof PlanTier[keyof typeof PlanTier];
 export const PlanTier = {
   free: 'free',
   pro: 'pro',
+  internal: 'internal',
 } as const;

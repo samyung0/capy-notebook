@@ -81,7 +81,7 @@ type account struct {
 	UserID             string     `json:"user_id"`
 	Name               string     `json:"name"`
 	Email              string     `json:"email"`
-	Plan               string     `json:"plan" jsonschema:"free or pro"`
+	Plan               string     `json:"plan" jsonschema:"free, pro or internal"`
 	SubscriptionStatus string     `json:"subscription_status"`
 	State              string     `json:"state" jsonschema:"The account's state, such as active, or over_quota_grace and over_quota_frozen past the storage limit"`
 	StorageUsedBytes   int64      `json:"storage_used_bytes"`

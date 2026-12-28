@@ -239,7 +239,7 @@ func TestMaterialSharingQueuesARevokeOnlyWhenItNarrows(t *testing.T) {
 // Account locks stay a discard and restoration a drain. Fails if a lapse queues
 // anything, or a lock stops discarding.
 func TestAPlanLapseQueuesNothingAndALockStaysADiscard(t *testing.T) {
-	s := openMaterialTestStore(t)
+	s := openInternalPlanStore(t)
 	ctx := context.Background()
 	owner := newBlobTestUser(t, s, "u_revoke_plan")
 	content, err := materialdoc.Marshal(materialdoc.Empty())
@@ -268,6 +268,8 @@ func TestAPlanLapseQueuesNothingAndALockStaysADiscard(t *testing.T) {
 		{"a plan lowered", user(`plan_tier='free', subscription_status='canceled'`), nil},
 		{"a plan bought again", user(`plan_tier='pro', subscription_status='active'`), restored},
 		{"a plan lowered at once", user(`plan_tier='free', subscription_status='none'`), nil},
+		{"the Internal plan granted", user(`plan_override='internal'`), restored},
+		{"the Internal plan taken away", user(`plan_override=NULL`), nil},
 		{"suspended", user(`suspended_at=now(), suspended_reason='test'`), discard},
 		{"a plan change while suspended", user(`plan_tier='pro'`), discard},
 	} {

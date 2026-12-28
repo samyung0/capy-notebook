@@ -8459,6 +8459,58 @@ async fn a_plan_lapse_turns_the_rooms_read_only_at_the_next_update() {
     );
 }
 
+/// The Internal plan, which only SQL grants (Epo 2026-12-28), decides both
+/// storage checks: an owner past Pro's limit whose Pro period closed long ago is
+/// refused, and writes again once granted. Fails if the frozen or the full check
+/// skips `users.plan_override`.
+#[tokio::test]
+async fn the_internal_plan_reopens_a_frozen_owners_room() {
+    let Some(env) = env() else { return };
+    let server = start_rechecked(&env, env.api.as_deref()).await;
+    let (owner, material) = note(&env, "hello").await;
+    let room = format!("material:{material}:schema:1");
+    let client = db(&env).await;
+    client
+        .batch_execute(include_str!("../../../../deploy/internal-plan.sql"))
+        .await
+        .expect("the plan's limits");
+    client
+        .execute(
+            "INSERT INTO user_storage (user_id, used_bytes) VALUES ($1, 2000000000)
+             ON CONFLICT (user_id) DO UPDATE SET used_bytes=2000000000",
+            &[&owner],
+        )
+        .await
+        .expect("past Pro's limit");
+    client
+        .execute(
+            "INSERT INTO user_subscriptions (user_id, stripe_subscription_id, status, plan_tier, ended_at)
+             VALUES ($1, 'sub_' || $1, 'canceled', 'pro', now() - interval '30 days')",
+            &[&owner],
+        )
+        .await
+        .expect("a Pro period closed long ago");
+    let write = token(&room, &owner, "write");
+    let mut desk = Client::open(server.port).await;
+    assert_eq!(
+        refused_join(&mut desk, &room, &write).await,
+        "collaboration-read-only"
+    );
+
+    client
+        .execute(
+            "UPDATE users SET plan_override='internal' WHERE id=$1",
+            &[&owner],
+        )
+        .await
+        .expect("granted");
+    let mut desk = Client::open(server.port).await;
+    assert_eq!(desk.joined(&room, &write).await, 1);
+    assert!(desk.settle(|c| c.block_text() == "hello").await);
+    desk.type_text("!").await;
+    desk.until(6).await.expect("ack");
+}
+
 /// POSTs an internal route with the service secret.
 async fn internal(port: u16, path: &str, body: &serde_json::Value) -> (u16, serde_json::Value) {
     let response = reqwest::Client::new()

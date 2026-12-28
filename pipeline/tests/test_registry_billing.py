@@ -306,6 +306,16 @@ def test_plan_limit_catalog_uses_seeded_product_values():
     assert catalog.free.owned_workspaces is None
 
 
+def test_plan_limit_catalog_takes_the_internal_plan_where_its_row_exists():
+    free = ("free", 100_000_000, 300_000_000, 10 << 20, 10, 100, 20)
+    pro = ("pro", 1_000_000_000, 10_000_000_000, 30 << 20, 50, 100, 20)
+    internal = ("internal", 20_000_000_000, 10_000_000_000, 30 << 20, 500, 500, 20)
+    catalog = plan_limits._catalog_from_rows([free, internal, pro])
+    assert catalog.for_tier("internal").storage_bytes == 20_000_000_000
+    with pytest.raises(RuntimeError, match="unknown plan tier"):
+        plan_limits._catalog_from_rows([free, pro]).for_tier("internal")
+
+
 def test_ingest_closes_the_actor_reservation_after_page_billing(monkeypatch):
     billed = []
 

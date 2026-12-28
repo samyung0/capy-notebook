@@ -43,7 +43,7 @@ type ScopeWorkspace struct {
 
 // AccountScope lists the workspaces an account chat of userID reaches, sent
 // with each turn so search labels its hits without asking again (Epo
-// 2026-10-28); the workspace cap keeps it to at most 50.
+// 2026-10-28); the user's plan caps how many (50 on Pro).
 func (s *Store) AccountScope(ctx context.Context, userID string) ([]ScopeWorkspace, error) {
 	if userID == "" {
 		return nil, ErrNotFound

@@ -239,7 +239,7 @@ type accountDocumentItem struct {
 const viewOnlyReason = "You can view this but not edit it."
 
 // accountListMax bounds the listing of the items with no workspace, newest
-// first (Epo 2026-10-28); a workspace holds at most 100 files by its plan.
+// first (Epo 2026-10-28); a workspace's files are bounded by its owner's plan.
 const accountListMax = 100
 
 // listAccountDocuments is documents/list for an account chat: one scope

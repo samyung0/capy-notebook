@@ -400,6 +400,7 @@
   "subscription_title": "订阅",
   "subscription_manage": "管理订阅",
   "subscription_plan_free": "免费版",
+  "subscription_plan_internal": "内部版",
   "subscription_plan_pro": "专业版",
   "subscription_plan_team": "团队版",
   "billing_title": "账单与用量",

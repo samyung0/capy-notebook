@@ -2195,7 +2195,9 @@ after a paid period lapses; frozen is the state after that window. Neither
 state deletes content. The states exist only when the paid period has lapsed
 **and** stored bytes exceed the applicable limit. A concurrent live Free
 subscription selects Free limits but does not erase the most recent expired Pro
-boundary used to derive grace or frozen.
+boundary used to derive grace or frozen. An account an operator put on the
+Internal plan (`users.plan_override`) is in neither state whatever its
+subscriptions did.
 
 **Renewals and failed payments.** An `active`, `trialing` or `past_due` row
 stays live until `current_period_end` + 48 hours (`renewalTolerance` in

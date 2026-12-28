@@ -21,12 +21,17 @@ class Limits:
 class Catalog:
     free: Limits
     pro: Limits
+    # The developers' own plan, granted only by SQL (users.plan_override). An
+    # environment has its row once deploy/internal-plan.sql ran there.
+    internal: Limits | None = None
 
     def for_tier(self, tier: str) -> Limits:
         if tier == "free":
             return self.free
         if tier == "pro":
             return self.pro
+        if tier == "internal" and self.internal is not None:
+            return self.internal
         raise RuntimeError(f"unknown plan tier {tier!r}")
 
 
@@ -54,7 +59,7 @@ def _catalog_from_rows(rows: Iterable[tuple]) -> Catalog:
     plans: dict[str, Limits] = {}
     for row in rows:
         tier = str(row[0])
-        if tier not in {"free", "pro"}:
+        if tier not in {"free", "pro", "internal"}:
             raise RuntimeError(f"unknown plan tier {tier!r}")
         if tier in plans:
             raise RuntimeError(f"duplicate plan tier {tier!r}")
@@ -68,8 +73,8 @@ def _catalog_from_rows(rows: Iterable[tuple]) -> Catalog:
         )
         _validate(tier, limits)
         plans[tier] = limits
-    if set(plans) != {"free", "pro"}:
-        raise RuntimeError("plan limits must contain exactly free and pro")
+    if not {"free", "pro"} <= set(plans):
+        raise RuntimeError("plan limits must contain free and pro")
     free = plans["free"]
     pro = plans["pro"]
     if (
@@ -88,7 +93,7 @@ def _catalog_from_rows(rows: Iterable[tuple]) -> Catalog:
         and pro.owned_workspaces < free.owned_workspaces
     ):
         raise RuntimeError("pro workspace limit cannot be lower than free")
-    return Catalog(free=free, pro=pro)
+    return Catalog(free=free, pro=pro, internal=plans.get("internal"))
 
 
 def load_once() -> Catalog:
