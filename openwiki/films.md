@@ -123,7 +123,10 @@ can view asset A"). The rules, with the reasons, are in
   (`usePublicFilm`'s `live`).
 - **Only there.** They get the film in that item, never its file: not the file
   page, lists, search, chat, Recent or Clone to…. A closed or suspended owner's
-  films stop. A removed film may play until the item's next save.
+  films stop. A removed film may play until the item's next save;
+  one taken off a canvas, until the canvas folds, at the latest when everyone
+  has closed it: its saves between folds only add films
+  (`board_projection_since`), and the delete warning names it until then too.
 - A film a republish takes out of a graded quiz stops, unless a submitted copy
   shows it. Before Start, a member plays none of them, and MCP
   refuses them while the quiz is live for a member ([MCP](mcp.md), Epo
