@@ -1140,6 +1140,32 @@ it('in a timeout holds its edits, then joins again on the same socket and resync
   provider.destroy();
 });
 
+// The editors ask for their receipts at a sync, and in a timeout their
+// requests go nowhere: a join answered during one says so again after it.
+it('reports the sync again after a timeout that its first came in', async () => {
+  const { events, join, provider, socket } = await joined();
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+  const step2 = message(
+    join.channel,
+    MessageKind.Sync,
+    syncMessage(SyncKind.Step2, Y.encodeStateAsUpdate(new Y.Doc()))
+  );
+  const accepted = message(join.channel, MessageKind.Joined, Uint8Array.of(1));
+  const notice = JSON.stringify({ remainingMs: 3000, type: 'update-timeout' });
+  socket.deliver(
+    accepted,
+    message(join.channel, MessageKind.Stateless, text(notice)),
+    step2
+  );
+  expect(events.synced.mock.calls).toEqual([[{ state: true }]]);
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(socket.take(MessageKind.Join)).toHaveLength(1);
+  expect(events.synced).toHaveBeenLastCalledWith({ state: false });
+  socket.deliver(accepted, step2);
+  expect(events.synced).toHaveBeenLastCalledWith({ state: true });
+  provider.destroy();
+});
+
 /** A joined room whose server state is empty, synced both ways. */
 async function syncedRoom(
   options: Partial<ConstructorParameters<typeof RoomProvider>[0]> = {}
@@ -1784,6 +1810,42 @@ it("sends a second room's group only after the first room's ACK", async () => {
   });
   expect(server.getText('content').toString()).toBe(`k${long}`);
   expect(second.provider.unsyncedChanges).toBe(before + later.length - 2);
+  first.provider.destroy();
+  second.provider.destroy();
+});
+
+// A checkpoint request made while an edit waits for the group turn goes after
+// it, or its receipt would claim an edit the room has not seen; and the count
+// never reads 0 on the way, when an item's room asks for its receipt.
+it('keeps a checkpoint request behind an edit that waits for its turn', async () => {
+  const shared = `wss://collab.test/${url++}`;
+  const first = await synced({ url: shared });
+  const counts: number[] = [];
+  const second = await synced({
+    onUnsyncedChanges: ({ number }) => counts.push(number),
+    url: shared,
+  });
+  const { socket } = first;
+  // Their joins' step 2 replies.
+  socket.deliver(ack(first.join.channel, 1), ack(second.join.channel, 1));
+  const long = 'j'.repeat(3 * 1024 * 1024);
+  first.document.getText('content').insert(0, long);
+  second.document.getText('content').insert(0, long);
+  second.provider.sendStateless('{"type":"checkpoint-request"}');
+  counts.length = 0;
+  expect(socket.take(MessageKind.Stateless)).toEqual([]);
+  socket.sent = [];
+  socket.deliver(ack(first.join.channel, 1));
+  const rest = socket.take(MessageKind.Sync).length;
+  // The turn comes: its first piece, then, once held, its rest and the request.
+  socket.deliver(ack(first.join.channel, rest));
+  expect(socket.sent.map(({ kind }) => kind)).toEqual([MessageKind.Sync]);
+  socket.deliver(ack(second.join.channel, 1));
+  expect(socket.sent.at(-1)).toMatchObject({
+    channel: second.join.channel,
+    kind: MessageKind.Stateless,
+  });
+  expect(counts).not.toContain(0);
   first.provider.destroy();
   second.provider.destroy();
 });

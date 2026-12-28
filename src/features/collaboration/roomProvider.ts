@@ -242,8 +242,9 @@ export class RoomProvider implements ChannelHandler, SeatedRoom {
     kind: typeof SyncKind.Step2 | typeof SyncKind.Update;
     pieces: Uint8Array[];
   } | null = null;
-  /** Stateless messages sent while a group's rest waits (a checkpoint
-   * request): they go after it, as they were sent after the group. */
+  /** Stateless messages sent while updates wait, a group's rest or for the
+   * group turn (a checkpoint request): they go after them, as they were sent
+   * after them. A receipt would claim edits the room has not seen. */
   private afterRest: string[] = [];
   /** A busy group's resend: the channel joins again when it fires. */
   private busyTimer: ReturnType<typeof setTimeout> | undefined;
@@ -448,7 +449,7 @@ export class RoomProvider implements ChannelHandler, SeatedRoom {
 
   sendStateless(payload: string) {
     if (!this.isAuthenticated || this.paused) return;
-    if (this.rest) this.afterRest.push(payload);
+    if (this.rest || this.turnWait) this.afterRest.push(payload);
     else this.send(MessageKind.Stateless, text(payload));
   }
 
@@ -484,6 +485,8 @@ export class RoomProvider implements ChannelHandler, SeatedRoom {
     this.paused = false;
     const channel = this.channel;
     if (channel === null) return;
+    // A join answered during the timeout synced it.
+    this.unsync();
     if (this.config.parent) {
       queueMicrotask(() => {
         if (this.channel !== channel || this.paused) return;
@@ -681,10 +684,15 @@ export class RoomProvider implements ChannelHandler, SeatedRoom {
       this.heldLate = false;
       this.config.onHeld?.(null);
     }
-    if (this.isSynced) {
-      this.isSynced = false;
-      this.config.onSynced?.({ state: false });
-    }
+    this.unsync();
+  }
+
+  /** Not synced until the next join's: the editors ask for their receipts
+   * then. */
+  private unsync() {
+    if (!this.isSynced) return;
+    this.isSynced = false;
+    this.config.onSynced?.({ state: false });
   }
 
   /** Closed as the user's oldest: join again when the tab shows next, or
@@ -831,8 +839,7 @@ export class RoomProvider implements ChannelHandler, SeatedRoom {
   /** The same channel joins again now while a dropped group is held: its
    * step 2 carries the group and every edit since. The save strip's Retry
    * after a late drop, a busy group's resend, and an update's in smaller
-   * pieces. Not synced until it joined: the editors ask for their receipts
-   * then. A join meanwhile (a reconnect, a timeout's end) sent it already. */
+   * pieces. A join meanwhile (a reconnect, a timeout's end) sent it already. */
   retry() {
     const channel = this.channel;
     if (channel === null || this.paused || !this.resendHeld || this.retrying)
@@ -841,30 +848,29 @@ export class RoomProvider implements ChannelHandler, SeatedRoom {
     if (this.heldLate)
       this.config.onHeld?.({ retry: this.retryHeld, retrying: true });
     this.isAuthenticated = false;
-    if (this.isSynced) {
-      this.isSynced = false;
-      this.config.onSynced?.({ state: false });
-    }
+    this.unsync();
     this.noteSeat?.ended();
     void this.sendJoin(channel);
   }
 
-  /** The socket's group turn came: what waited for it goes, merged. */
+  /** The socket's group turn came: what waited for it goes. In a timeout the
+   * rejoin after it carries the updates, unsynced until then. */
   onGroupTurn() {
+    if (!this.turnWait || this.paused) this.socket.endGroupTurn(this);
+    else this.sendWaiting();
+  }
+
+  /** The updates that waited go, merged, then the stateless messages sent
+   * after them, unless the updates went as a group whose rest waits. */
+  private sendWaiting() {
     const wait = this.turnWait;
-    this.turnWait = null;
-    if (!wait) {
-      this.socket.endGroupTurn(this);
-      return;
+    if (wait) {
+      this.turnWait = null;
+      this.sendUpdate(wait.kind, Y.mergeUpdates(wait.updates), 1);
     }
-    this.setUnsynced(this.unsyncedChanges - 1);
-    // In a timeout the rejoin after it carries them.
-    if (this.paused) {
-      this.heldBack();
-      this.socket.endGroupTurn(this);
-      return;
-    }
-    this.sendUpdate(wait.kind, Y.mergeUpdates(wait.updates));
+    if (this.rest || this.turnWait) return;
+    for (const payload of this.afterRest.splice(0))
+      this.send(MessageKind.Stateless, text(payload));
   }
 
   /** An update or step 2 reply, in pieces of at most `pieceBytes` in order
@@ -874,10 +880,13 @@ export class RoomProvider implements ChannelHandler, SeatedRoom {
    * and the rest with the last; each counts as unsynced until then. A group
    * waits for the socket's group turn (`groupTurn`), one unsynced change
    * meanwhile, and every update after it, until its rest went, waits with
-   * it. */
+   * it. `waited`: the unsynced changes that stood for `update` while it
+   * waited, replaced in one step, so the count never reads 0 before it went
+   * (an item's room asks for its receipt at 0). */
   private sendUpdate(
     kind: typeof SyncKind.Step2 | typeof SyncKind.Update,
-    update: Uint8Array
+    update: Uint8Array,
+    waited = 0
   ) {
     if (this.turnWait) {
       this.turnWait.updates.push(update);
@@ -900,7 +909,7 @@ export class RoomProvider implements ChannelHandler, SeatedRoom {
     if (pieces.length > 1 && !this.socket.groupTurn(this)) {
       this.turnWait = { kind, updates: [update] };
       this.heldBack();
-      this.setUnsynced(this.unsyncedChanges + 1);
+      this.setUnsynced(this.unsyncedChanges + 1 - waited);
       return;
     }
     // An update is an edit made now, and takes any mark `unsentFrom` left
@@ -922,7 +931,7 @@ export class RoomProvider implements ChannelHandler, SeatedRoom {
         : syncMessage(kind, pieces[0])
     );
     this.sent += pieces.length;
-    this.setUnsynced(this.unsyncedChanges + pieces.length);
+    this.setUnsynced(this.unsyncedChanges + pieces.length - waited);
     if (pieces.length > 1)
       this.rest = {
         held: this.sent - pieces.length + 1,
@@ -948,16 +957,7 @@ export class RoomProvider implements ChannelHandler, SeatedRoom {
         MessageKind.Sync,
         pieceMessage(rest.kind, index + 1, count, piece)
       );
-    const wait = this.turnWait;
-    if (wait) {
-      this.turnWait = null;
-      this.setUnsynced(this.unsyncedChanges - 1);
-      this.sendUpdate(wait.kind, Y.mergeUpdates(wait.updates));
-    }
-    // What waited goes too, unless it was a group whose rest waits again.
-    if (!this.rest)
-      for (const payload of this.afterRest.splice(0))
-        this.send(MessageKind.Stateless, text(payload));
+    this.sendWaiting();
   }
 
   /** The room stops for an update no resend can fix; the edit stays in the

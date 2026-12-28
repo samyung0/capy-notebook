@@ -4132,6 +4132,31 @@ async fn a_user_past_their_allowance_is_timed_out_on_every_socket() {
     );
 }
 
+/// A channel that heard `update-timeout` is taken from again only once it
+/// joins again: a checkpoint request sent before that, arriving after the
+/// timeout, gets no receipt, which would claim the updates the timeout
+/// dropped. Fails if a receipt answers it.
+#[tokio::test]
+async fn no_receipt_claims_an_update_a_timeout_dropped() {
+    let Some(env) = env() else { return };
+    let server = start_configured(&env, env.api.as_deref(), &SMALL_ALLOWANCE).await;
+    let (user, room, mut writer) = writer(&env, server.port, "base").await;
+    writer.flood(100).await;
+    let remaining = writer.timeout_notice().await;
+    tokio::time::sleep(Duration::from_millis(remaining + 200)).await;
+    checkpoint_requested(&mut writer, "late").await;
+    writer.joined(&room, &token(&room, &user, "write")).await;
+    checkpoint_requested(&mut writer, "after").await;
+    loop {
+        let (receipt, _) = writer.stateless("checkpoint-persisted").await;
+        let ids = receipt["checkpointIds"].as_array().expect("its ids");
+        assert!(!ids.contains(&"late".into()), "{receipt}");
+        if ids.contains(&"after".into()) {
+            break;
+        }
+    }
+}
+
 /// Security regression (Epo 2026-10-18): the allowance is the user's, not
 /// the socket's. A socket that spent most of it, closed, leaves its user a
 /// reconnect that goes on from what was left: the second socket is timed out

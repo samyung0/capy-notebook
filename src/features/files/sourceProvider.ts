@@ -28,6 +28,8 @@ export interface SourceProvider {
   /** Updates sent that the server has not yet acknowledged as applied. */
   hasUnsyncedChanges: boolean;
   isAuthenticated: boolean;
+  /** Synced since it last joined; false while it joins again. */
+  isSynced: boolean;
   sendStateless(payload: string): void;
   /** The shared socket: still 'connected' when the server closed only this room. */
   socketStatus?: string;

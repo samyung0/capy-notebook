@@ -137,7 +137,10 @@ import {
   readDrafts,
   recordDrafts,
 } from '@/lib/editDrafts';
-import type { SourceProviderConfig } from './sourceProvider';
+import {
+  OFFICE_EDITING_PAUSED_REASON,
+  type SourceProviderConfig,
+} from './sourceProvider';
 import { useSourceSession } from './useSourceSession';
 
 function deferred<T>() {
@@ -214,6 +217,7 @@ beforeEach(() => {
     disconnect: vi.fn(),
     hasUnsyncedChanges: false,
     isAuthenticated: true,
+    isSynced: true,
     sendStateless: vi.fn(),
   });
   vi.stubGlobal('window', {
@@ -484,6 +488,105 @@ describe('an edit session with unsaved edits whose room gives them up', () => {
     );
     expect(recorder.snapshot).toHaveBeenCalled();
     expect(recorder.refuse).not.toHaveBeenCalled();
+  });
+});
+
+// The server counts a handoff's answer only from the channel it asked, once
+// that channel sent every edit; and edits read as saved after the pause closed
+// the room only when the room said so.
+describe('a maintenance pause while an edit has no receipt', () => {
+  const event = (type: string, rest: object = {}) => ({
+    payload: JSON.stringify({ fileId: SESSION.fileId, type, ...rest }),
+  });
+  const PREPARE = event('source-handoff-prepare', {
+    checkpoint: 0,
+    epoch: SESSION.epoch,
+    id: 'h',
+  });
+  const settle = () => new Promise((resolve) => setTimeout(resolve));
+  const editing = async ({ edits = 1, synced = true } = {}) => {
+    const { options } = await open({ ...SESSION, access: 'write' });
+    const provider = createSourceProvider.mock.results[0].value;
+    provider.isSynced = synced;
+    if (synced) options.onSynced?.({ state: true });
+    recorder.sequence = edits;
+    /** What the room was sent of `type`. */
+    const sent = (type: string) =>
+      provider.sendStateless.mock.calls.filter(([payload]: [string]) =>
+        payload.includes(type)
+      ).length;
+    /** The count and the sync change, as `RoomProvider` reports them. */
+    const now = (unsent: boolean, isSynced: boolean) => {
+      const was = provider.isSynced;
+      provider.hasUnsyncedChanges = unsent;
+      provider.isSynced = isSynced;
+      if (!unsent) options.onUnsyncedChanges?.({ number: 0 });
+      if (was !== isSynced) options.onSynced?.({ state: isSynced });
+    };
+    return { now, options, provider, sent };
+  };
+
+  it('keeps an unsent edit for recovery when the pause closes the room first', async () => {
+    const { now, options, provider, sent } = await editing();
+    provider.hasUnsyncedChanges = true;
+    options.onStateless?.(PREPARE);
+    await settle();
+    now(false, false);
+    options.onClose?.({ code: 4408, reason: 'Source handoff timed out' });
+    await settle();
+    expect(sent('source-handoff-ready')).toBe(0);
+    options.onStateless?.(event('source-editing-paused'));
+    expect(render()).toMatchObject({ banner: 'changed', status: 'recovery' });
+    expect(recorder.snapshot).toHaveBeenCalled();
+  });
+
+  it('answers once a first sync took the edits made before it', async () => {
+    const early = await editing({ synced: false });
+    early.options.onStateless?.(PREPARE);
+    await settle();
+    early.now(true, true);
+    await settle();
+    expect(early.sent('source-handoff-ready')).toBe(0);
+    early.now(false, true);
+    await settle();
+    expect(early.sent('source-handoff-ready')).toBe(1);
+  });
+
+  it('answers at once while it opens with no edit', async () => {
+    const { options, sent } = await editing({ edits: 0, synced: false });
+    options.onStateless?.(PREPARE);
+    await settle();
+    expect(sent('source-handoff-ready')).toBe(1);
+  });
+
+  it('gives up when its room joins again, asking for no receipt until it synced', async () => {
+    const { now, options, provider, sent } = await editing();
+    provider.hasUnsyncedChanges = true;
+    options.onStateless?.(PREPARE);
+    await settle();
+    now(true, false);
+    provider.sendStateless.mockClear();
+    // Its receipt never comes here.
+    render()
+      .save()
+      .catch(() => {});
+    await settle();
+    expect(sent('checkpoint-request')).toBe(0);
+    now(false, true);
+    await settle();
+    expect(sent('checkpoint-request')).toBe(1);
+    expect(sent('source-handoff-ready')).toBe(0);
+  });
+
+  it('keeps an edit it answered for when the room closes without saying it saved', async () => {
+    const { options, sent } = await editing();
+    options.onStateless?.(PREPARE);
+    await settle();
+    expect(sent('source-handoff-ready')).toBe(1);
+    options.onClose?.({ code: 4423, reason: OFFICE_EDITING_PAUSED_REASON });
+    options.onAuthenticationFailed?.({ reason: OFFICE_EDITING_PAUSED_REASON });
+    await settle();
+    expect(render()).toMatchObject({ banner: 'changed', status: 'recovery' });
   });
 });
 

@@ -3384,9 +3384,10 @@ The immediate handoff remains for a system publication while the pause is on
 (the window), where editing is paused anyway; the drain's system publications
 before the window are deferred. A started handoff always completes. Each connected writer goes
 read-only, flushes pending input into the document, waits until its provider
-has nothing unsent, and reports ready; it does not wait for its own checkpoint
-receipt. After 10 seconds the service disconnects writers that have not
-answered (they reconnect into the new epoch, where unsaved changes go to
+has nothing unsent, and reports ready; one whose channel ends or joins again
+first does not (its edits wait for the next sync). It does not wait for its own
+checkpoint receipt. After 10 seconds the service disconnects writers that have
+not answered (they reconnect into the new epoch, where unsaved changes go to
 recovery); a writer that disconnects is no longer waited for. The service then
 persists the room once. The publishing coordinator waits up to 60 seconds for
 every instance's acknowledgement, since that persist can queue behind a running

@@ -1414,6 +1414,7 @@ class MockSourceProvider implements SourceProvider {
     return this.heldEdits.held;
   }
   isAuthenticated = true;
+  isSynced = true;
   private readonly config: SourceProviderConfig;
   private readonly heldEdits: MockHeld;
   private leave: () => void;

@@ -2048,9 +2048,11 @@ costs one piece, not the 8 MiB burst it raced the user's own group with
 (review round 4, finding 5); one more round trip a group, the socket's one
 group at a time kept, a step 2 in pieces the same. Updates and stateless
 messages (a checkpoint request) made meanwhile wait behind the group and go
-after its rest. The rest is acknowledged with the last piece. A channel that
-ends mid-group (a dropped socket, a Leave, a rejoin after a timeout) leaves
-nothing applied, and its next step 2 carries the edit again. Every piece is
+after its rest, also while the group waits for another room's on the socket: a
+receipt would claim the edit before the room has it. The rest is acknowledged
+with the last piece. A channel that ends mid-group (a dropped socket, a Leave,
+a rejoin after a timeout) leaves nothing applied, and its next step 2 carries
+the edit again. Every piece is
 acknowledged, its first once held and the rest with the group, or its
 channel closes or joins again (review of 43fae032a, findings 1, 3, 6 and 7,
 and its rounds 2 to 4, all wrong behaviour with no product decision):
@@ -2276,15 +2278,18 @@ editor, and starts a timeout as an update over the cap on a socket does
 (Epo 2026-10-20, replacing the too-fast answer), as a stateless message over
 4 KiB does (Epo 2026-12-28). A socket
 misses an announcement only when too many users time out at once (the
-broadcast lags, logged); its channels learn at their next join. It lasts
-until the allowance covers the refused message, at least 3 s so it is seen,
+broadcast lags, logged), and then tells every channel whose user is in one. It
+lasts until the allowance covers the refused message, at least 3 s so it is seen,
 the least doubled for each further timeout starting within ten minutes of
 the last one's end, at most 5 minutes (`TIMEOUT_MIN`, `REPEAT_WINDOW`,
 `TIMEOUT_MAX`). Each joined channel of the user hears it when it starts, and
 a channel joining during one hears it instead of joining (checked right after
 the token, before any lookup; it joins again when the timeout ends): a
 stateless `{"type": "update-timeout", "remainingMs": n}`, never the
-allowance's numbers. The room provider pauses: it sends nothing, counts as not synced
+allowance's numbers. From then until the channel joins again the server drops
+its SYNC, awareness, query and stateless messages, also after the timeout: a
+checkpoint request arriving late would get a receipt for updates the timeout
+dropped. The room provider pauses: it sends nothing, counts as not synced
 (so no checkpoint request goes, and a note resends its pending ones once
 synced again) and keeps the edits made meanwhile in the document and its
 drafts. When the time is up the socket's allowance is full again (the

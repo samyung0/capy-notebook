@@ -668,6 +668,8 @@ export function useSourceSession(
       const active = {
         acknowledged: -1,
         checkpoint: () => {},
+        // Times the channel ended or began to join again: a handoff waits on
+        // the channel it asked, and counts no later one's answer.
         disconnects: 0,
         // Sequence at which this client answered handoff ready: the server
         // held every update then, so the publication includes them. Only the
@@ -1003,7 +1005,11 @@ export function useSourceSession(
         if (
           !sendCheckpointRequest(
             {
-              send: (payload) => room.sendStateless(payload),
+              // Not while it joins again: the edits go first, then the sync's
+              // own request answers for this one, timed from here.
+              send: (payload) => {
+                if (room.isSynced) room.sendStateless(payload);
+              },
               synced: active.synced,
             },
             { flush, id }
@@ -1057,6 +1063,9 @@ export function useSourceSession(
         },
         onClose: () => {
           active.synced = false;
+          active.disconnects++;
+          // The room says so before it closes when what it held was saved.
+          active.handedOff = -1;
           if (!cancelled) setSlowed(false);
           reconnect.closed(socketOpen(provider));
         },
@@ -1160,12 +1169,20 @@ export function useSourceSession(
             setHandoff(true);
             const handoffEvent = event;
             // Ready once the server holds every update: pending input is in
-            // the document and the provider has nothing unsent. No save wait.
+            // the document, the provider has nothing unsent, and edits made
+            // before its first sync went with it. A channel that ended or
+            // joins again counts nothing unsent while its edits wait for the
+            // next sync: it is not ready. No save wait.
             const prepare = async () => {
               const disconnects = active.disconnects;
               try {
                 await flushHandler.current?.(true);
-                if (provider?.hasUnsyncedChanges)
+                while (
+                  provider &&
+                  disconnects === active.disconnects &&
+                  (provider.hasUnsyncedChanges ||
+                    (active.sequence > 0 && !provider.isSynced))
+                )
                   await new Promise<void>((resolve) =>
                     unsyncedWaiters.push(resolve)
                   );
@@ -1245,8 +1262,10 @@ export function useSourceSession(
           });
         },
         onSynced: ({ state }) => {
+          if (!state) active.disconnects++;
           if (state && !cancelled && !active.recovery) {
             active.synced = true;
+            for (const resolve of unsyncedWaiters.splice(0)) resolve();
             setSlowed(false);
             if (joined || viewReadyRef.current !== false) join();
             delay.connected();

@@ -8,7 +8,8 @@
 //! stateless messages are dropped on every socket until it ends, and each
 //! joined channel of theirs hears it (on join too) with only the time left
 //! (`update-timeout`); their editors pause, then join again on the same
-//! socket and resync. A JOIN costs one message of the allowance. A large
+//! socket and resync, and a channel's messages are dropped until it does. A
+//! JOIN costs one message of the allowance. A large
 //! step 1 answer or an awareness query waits in its room while its user's
 //! open budget is spent (`room.rs`). A socket must join a room within
 //! [JOIN_DEADLINE]; a client address holds a capped number of sockets, and a
@@ -142,6 +143,9 @@ enum Channel {
         name: RoomName,
         context: Context,
         checked: Option<Instant>,
+        /// It heard `update-timeout`: its client joins again, and its step 2
+        /// then carries what the room lacks.
+        paused: bool,
         /// The JOIN attempt it joined with.
         attempt: u64,
         /// Its places among its user's channels.
@@ -659,12 +663,15 @@ pub async fn serve(app: Shared, socket: WebSocket, _address: Seat, traffic: Arc<
             timeout = timeouts.recv() => match timeout {
                 Ok(timeout) => connection.timed_out(&timeout),
                 // Too many users timed out at once: this socket missed some
-                // announcements (their channels learn at their next join).
-                Err(RecvError::Lagged(missed)) => log(
-                    Level::Warn,
-                    "timeout announcements missed",
-                    json!({ "missed": missed, "socket_id": connection.socket_id }),
-                ),
+                // announcements.
+                Err(RecvError::Lagged(missed)) => {
+                    log(
+                        Level::Warn,
+                        "timeout announcements missed",
+                        json!({ "missed": missed, "socket_id": connection.socket_id }),
+                    );
+                    connection.pause_timed_out();
+                }
                 Err(RecvError::Closed) => {}
             },
             Some((channel, id)) = closing_rx.recv() => connection.close_oldest(channel, id).await,
@@ -860,14 +867,47 @@ impl Connection {
     }
 
     /// A user's timeout began: each of their joined channels hears it.
-    fn timed_out(&self, timeout: &TimedOut) {
+    fn timed_out(&mut self, timeout: &TimedOut) {
         let remaining = timeout.until.saturating_duration_since(Instant::now());
-        for (channel, state) in &self.channels {
-            if let Channel::Joined { context, .. } = state
-                && *context.user_id == *timeout.user
-            {
-                self.send_timeout(*channel, remaining);
-            }
+        let theirs: Vec<u64> = self
+            .channels
+            .iter()
+            .filter(|(_, state)| {
+                matches!(state, Channel::Joined { context, .. }
+                    if *context.user_id == *timeout.user)
+            })
+            .map(|(channel, _)| *channel)
+            .collect();
+        for channel in theirs {
+            self.pause(channel, remaining);
+        }
+    }
+
+    /// Every joined channel whose user is in a timeout now hears it.
+    fn pause_timed_out(&mut self) {
+        let now = Instant::now();
+        let theirs: Vec<(u64, Duration)> = self
+            .channels
+            .iter()
+            .filter_map(|(channel, state)| match state {
+                Channel::Joined { context, .. } => {
+                    let remaining = self.app.allowances.remaining(&context.user_id, now)?;
+                    Some((*channel, remaining))
+                }
+                Channel::Authenticating(..) => None,
+            })
+            .collect();
+        for (channel, remaining) in theirs {
+            self.pause(channel, remaining);
+        }
+    }
+
+    /// Tells a joined channel of its user's timeout: from here nothing its
+    /// allowance counts goes on until it joins again.
+    fn pause(&mut self, channel: u64, remaining: Duration) {
+        if let Some(Channel::Joined { paused, .. }) = self.channels.get_mut(&channel) {
+            *paused = true;
+            self.send_timeout(channel, remaining);
         }
     }
 
@@ -1005,7 +1045,8 @@ impl Connection {
 
     /// A joined channel's message goes to its room, after the writer recheck
     /// for updates. SYNC, awareness, query and stateless messages take from
-    /// the user's allowance, and in a timeout they are dropped.
+    /// the user's allowance, and in a timeout they are dropped, as they are
+    /// after it until the channel joins again.
     async fn forward(&mut self, message: Message) {
         let channel = message.channel;
         let Some(Channel::Joined {
@@ -1013,13 +1054,19 @@ impl Connection {
             name,
             context,
             checked,
+            paused,
             ..
         }) = self.channels.get(&channel)
         else {
             return;
         };
-        let (room, name, context, checked) =
-            (room.clone(), name.clone(), context.clone(), *checked);
+        let (room, name, context, checked, paused) = (
+            room.clone(),
+            name.clone(),
+            context.clone(),
+            *checked,
+            *paused,
+        );
         let key = (self.id, channel);
         let now = Instant::now();
         let decoded = (message.kind == Kind::Sync)
@@ -1045,7 +1092,7 @@ impl Connection {
             Kind::Stateless => Some(allowances.take(user, message.payload.len(), now)),
             _ => None,
         };
-        if let Some(Verdict::TimedOut { started, .. }) = verdict {
+        if let Some(Verdict::TimedOut { remaining, started }) = verdict {
             if started {
                 self.app.stats.timeouts.fetch_add(1, Ordering::Relaxed);
                 // Expected only from a runaway or hostile client: logged, not reported.
@@ -1054,7 +1101,15 @@ impl Connection {
                     "user timed out",
                     json!({ "room": name.to_string(), "socket_id": self.socket_id, "user_id": context.user_id }),
                 );
+            } else if !paused {
+                // The announcement comes behind this message.
+                self.pause(channel, remaining);
             }
+            return;
+        }
+        // Sent before the client heard of the timeout, arrived after its end:
+        // a checkpoint request's receipt would claim updates it dropped.
+        if paused && verdict.is_some() {
             return;
         }
         let step1 = decoded.is_some_and(|(kind, _)| kind == protocol::sync::STEP1);
@@ -1505,6 +1560,7 @@ impl Connection {
                 name,
                 context,
                 checked: None,
+                paused: false,
                 attempt,
                 places: Box::new(Places {
                     _joined: joined,
@@ -1518,7 +1574,7 @@ impl Connection {
             self.add_embed(note, channel).await;
         }
         if let Some(remaining) = timeout {
-            self.send_timeout(channel, remaining);
+            self.pause(channel, remaining);
         }
         for message in queue {
             self.forward(message).await;
