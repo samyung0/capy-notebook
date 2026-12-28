@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import io
 import struct
+import time
 import zipfile
 import zlib
 from pathlib import Path
@@ -172,6 +173,29 @@ def test_source_is_png_jpeg_gif_or_webp_within_five_megapixels():
             _refused(lambda data=data: image_check.check_source(data))
             == "image_unreadable"
         )
+
+
+def test_source_jpeg_holds_at_most_24_passes():
+    """The thumbnail in the metadata and what follows the end marker are not
+    counted, as in the gateway's check."""
+    plain = encoded(Image.new("L", (40, 20)), "JPEG")
+    start = plain.index(b"\xff\xda")
+    other = b"\xff\xda" * 25
+    metadata = b"\xff\xe1" + struct.pack(">H", 2 + len(other)) + other
+
+    def with_passes(count: int) -> bytes:
+        repeated = plain[start:-2] * count
+        return plain[:2] + metadata + plain[2:start] + repeated + plain[-2:] + other
+
+    image_check.check_source(with_passes(24))
+    assert (
+        _refused(lambda: image_check.check_source(with_passes(25)))
+        == "image_unreadable"
+    )
+    # A megabyte of fill bytes is read in one pass over the file.
+    started = time.perf_counter()
+    image_check.check_source(plain[:-2] + b"\xff" * MB + b"\0" + plain[-2:])
+    assert time.perf_counter() - started < 5
 
 
 def office(parts: dict[str, bytes]) -> bytes:

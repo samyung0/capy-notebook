@@ -1,11 +1,11 @@
 """The import worker's header check before an import is stored (Epo
 2026-10-24, Q285, Q286, Q344, Q348), the twin of the gateway's
-server/internal/imagecheck: sizes read from headers only, never decoding
-pixels, so it runs in the worker itself. A refusal is final and names its
-code.
+server/internal/imagecheck: sizes read from headers and a JPEG's passes
+counted, never decoding pixels, so it runs in the worker itself. A refusal is
+final and names its code.
 
 - An image source is a PNG, JPEG, GIF or WebP of at most
-  SOURCE_IMAGE_MAX_PIXELS.
+  SOURCE_IMAGE_MAX_PIXELS, a JPEG of at most JPEG_MAX_PASSES passes.
 - An Office package is one contiguous zip archive, read whole within
   MAX_ENTRIES entries and MAX_INFLATED bytes inflated, part by part by
   content: no EMF, WMF, SVG or image format but PNG, JPEG or GIF anywhere, a
@@ -16,10 +16,15 @@ code.
 from __future__ import annotations
 
 import io
+import re
 import struct
 import zipfile
 
-from ..generated.limits import IMAGE_MAX_SIDE, SOURCE_IMAGE_MAX_PIXELS
+from ..generated.limits import (
+    IMAGE_MAX_SIDE,
+    JPEG_MAX_PASSES,
+    SOURCE_IMAGE_MAX_PIXELS,
+)
 from .images import (
     MAX_ENTRIES,
     MAX_EXPANDED,
@@ -96,6 +101,28 @@ def _jpeg(data: bytes) -> tuple[int, int]:
     raise Unreadable("jpeg frame header not found")
 
 
+# The next marker that has a segment, or the end marker: stuffed zeros, fill
+# bytes, restart and start markers have none. It matches a marker's own 0xff
+# only, so a run of fill bytes is read once.
+_JPEG_SEGMENT = re.compile(rb"\xff([\xc0-\xcf\xd9-\xfe])")
+
+
+def _over_passes(data: bytes) -> bool:
+    """Whether a JPEG has more than JPEG_MAX_PASSES passes (scans) before its
+    end marker, as the gateway counts them: each segment is skipped by its
+    length, so a thumbnail inside the metadata is not counted."""
+    passes = at = 0
+    while found := _JPEG_SEGMENT.search(data, at):
+        marker, at = found[1][0], found.end()
+        if marker == 0xD9:
+            break
+        passes += marker == 0xDA
+        if passes > JPEG_MAX_PASSES:
+            return True
+        at += max(2, int.from_bytes(data[at : at + 2], "big"))
+    return False
+
+
 def _gif(data: bytes) -> tuple[int, int]:
     """The logical screen, widened to the first frame, which may claim more."""
     width, height, flags = struct.unpack("<HHB", data[6:11])
@@ -154,14 +181,17 @@ def size(data: bytes) -> tuple[str, int, int] | None:
 
 
 def check_source(data: bytes) -> None:
-    """Refuses an image source over SOURCE_IMAGE_MAX_PIXELS, or anything but a
-    PNG, JPEG, GIF or WebP whose header gives its size (Q344)."""
+    """Refuses an image source over SOURCE_IMAGE_MAX_PIXELS, a JPEG over
+    JPEG_MAX_PASSES, or anything but a PNG, JPEG, GIF or WebP whose header
+    gives its size (Q344)."""
     try:
         found = size(data)
     except Unreadable as exc:
         raise Refused("image_unreadable", str(exc)) from exc
     if found is None or found[0] not in SOURCE_FORMATS:
         raise Refused("image_unreadable", "image is not a PNG, JPEG, GIF or WebP")
+    if found[0] == "jpeg" and _over_passes(data):
+        raise Refused("image_unreadable", f"jpeg has over {JPEG_MAX_PASSES} passes")
     if found[1] * found[2] > SOURCE_IMAGE_MAX_PIXELS:
         raise Refused(
             "source_image_too_large",

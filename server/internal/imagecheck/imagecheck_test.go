@@ -7,7 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"hash/crc32"
+	"image"
+	"image/jpeg"
+	"io"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -542,6 +546,31 @@ func overlappedZip(t *testing.T) *bytes.Reader {
 	binary.LittleEndian.PutUint32(eocd[12:], uint32(2*len(record)))
 	out := append(append(append(append([]byte(nil), raw[:cd]...), record...), second...), eocd...)
 	return bytes.NewReader(out)
+}
+
+// A JPEG holds at most MaxPasses passes. The thumbnail in its metadata and
+// what follows its end marker are not counted.
+func TestChecksBoundAJPEGsPasses(t *testing.T) {
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, image.NewGray(image.Rect(0, 0, 40, 20)), nil); err != nil {
+		t.Fatal(err)
+	}
+	plain := buf.Bytes()
+	start, end := bytes.Index(plain, []byte{0xff, 0xda}), len(plain)-2
+	other := bytes.Repeat([]byte{0xff, 0xda}, MaxPasses+1)
+	metadata := append(binary.BigEndian.AppendUint16([]byte{0xff, 0xe1}, uint16(2+len(other))), other...)
+	withPasses := func(n int) *bytes.Reader {
+		return bytes.NewReader(slices.Concat(plain[:2], metadata, plain[2:start],
+			bytes.Repeat(plain[start:end], n), plain[end:], other))
+	}
+	for name, check := range map[string]func(io.ReadSeeker) error{"editor": CheckEditorImage, "source": CheckSourceImage} {
+		if err := check(withPasses(MaxPasses)); err != nil {
+			t.Errorf("%s: %d passes refused: %v", name, MaxPasses, err)
+		}
+		if code := refusal(t, check(withPasses(MaxPasses+1))); code != "image_unreadable" {
+			t.Errorf("%s: %d passes: code = %s", name, MaxPasses+1, code)
+		}
+	}
 }
 
 // The shared fixtures the browser and the import worker compress

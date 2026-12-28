@@ -10,9 +10,11 @@ import (
 	"image/jpeg"
 	"image/png"
 	"io"
+	"slices"
 	"testing"
 
 	"github.com/samyung0/capy-notebook/server/internal/blob"
+	"github.com/samyung0/capy-notebook/server/internal/imagecheck"
 )
 
 func encodePNG(t *testing.T, img image.Image) []byte {
@@ -26,7 +28,7 @@ func encodePNG(t *testing.T, img image.Image) []byte {
 
 func decodeThumb(t *testing.T, data []byte) image.Image {
 	t.Helper()
-	thumb, err := Make(data)
+	thumb, err := Make(t.Context(), data)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +85,7 @@ func TestMakeAveragesOpaquePNGBlocks(t *testing.T) {
 		if err := jpeg.Encode(&jpegWant, want, &jpeg.Options{Quality: quality}); err != nil {
 			t.Fatal(err)
 		}
-		got, err := Make(encodePNG(t, src))
+		got, err := Make(t.Context(), encodePNG(t, src))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -152,11 +154,69 @@ func TestMakeKeepsTheTop(t *testing.T) {
 }
 
 func TestMakeRefusesWhatItCannotRead(t *testing.T) {
-	if _, err := Make([]byte("not an image")); err == nil {
+	if _, err := Make(t.Context(), []byte("not an image")); err == nil {
 		t.Fatal("garbage made a thumbnail")
 	}
-	if _, err := Make(encodePNG(t, image.NewNRGBA(image.Rect(0, 0, 2401, 10)))); err == nil {
+	if _, err := Make(t.Context(), encodePNG(t, image.NewNRGBA(image.Rect(0, 0, 2401, 10)))); err == nil {
 		t.Fatal("an image over the editors' side limit made a thumbnail")
+	}
+	// Images stored before the upload check counted a JPEG's passes.
+	if _, err := Make(t.Context(), withPasses(t, imagecheck.MaxPasses)); err != nil {
+		t.Fatalf("%d passes: %v", imagecheck.MaxPasses, err)
+	}
+	if _, err := Make(t.Context(), withPasses(t, imagecheck.MaxPasses+1)); err == nil {
+		t.Fatal("a JPEG over the pass limit made a thumbnail")
+	}
+}
+
+// withPasses is a JPEG that holds its one pass n times.
+func withPasses(t *testing.T, n int) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, image.NewGray(image.Rect(0, 0, 40, 20)), nil); err != nil {
+		t.Fatal(err)
+	}
+	data := buf.Bytes()
+	start, end := bytes.Index(data, []byte{0xff, 0xda}), len(data)-2
+	return slices.Concat(data[:start], bytes.Repeat(data[start:end], n), data[end:])
+}
+
+// A third image waits until one of the two open ones is done, or until its
+// caller stops waiting.
+func TestOpenHoldsTwoImagesAtOnce(t *testing.T) {
+	picture := encodePNG(t, image.NewGray(image.Rect(0, 0, 10, 10)))
+	var release []func()
+	for range openSlots {
+		_, _, done, err := Open(t.Context(), picture)
+		if err != nil {
+			t.Fatal(err)
+		}
+		release = append(release, done)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := Fit(ctx, picture, 10, 85); !errors.Is(err, context.Canceled) {
+		t.Fatalf("a full room answered %v, want the caller's cancellation", err)
+	}
+	opened := make(chan error, 1)
+	go func() {
+		_, err := Fit(t.Context(), picture, 10, 85)
+		opened <- err
+	}()
+	release[0]()
+	if err := <-opened; err != nil {
+		t.Fatal(err)
+	}
+	release[1]()
+	// A file that does not decode gives its slot back.
+	broken := picture[:len(picture)-30]
+	for range openSlots + 1 {
+		if _, _, _, err := Open(t.Context(), broken); err == nil {
+			t.Fatal("a broken PNG opened")
+		}
+	}
+	if len(slots) != 0 {
+		t.Fatalf("%d slots still held", len(slots))
 	}
 }
 

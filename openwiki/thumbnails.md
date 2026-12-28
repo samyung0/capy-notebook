@@ -270,7 +270,10 @@ which drew only icons before. Audio gets none.
   one image, an agent write all its figures, made one after another), each
   image's put within 3 s (`assetthumb.PutWindow`). A batch that finds both
   slots taken is skipped. Nothing retries: a failure is logged (`editor image
-  thumbnail failed`) and the card keeps its icon until the backfill. Recording
+  thumbnail failed`) and the card keeps its icon until the backfill. Within
+  its batch each image is decoded in one of the process's two slots
+  (`assetthumb.Open`, Epo 2026-12-28), which AI marking's question images and
+  the MCP host's images share, so it may wait for one of those. Recording
   the key and queueing a key no row takes (after a failed put, which may still
   have written it, or a failed record) run without a deadline, so a slow put
   leaves no object behind. A process stopped between its put and its record
@@ -306,6 +309,7 @@ which drew only icons before. Audio gets none.
   `DATABASE_URL` and the `B2_*` settings).
 
 Sources: [maker](../server/internal/assetthumb/assetthumb.go),
+[slots](../server/internal/assetthumb/open.go),
 [room](../server/internal/httpapi/editor_asset_thumbnails.go),
 [store test](../server/internal/store/editor_assets_test.go)
 (`TestEditorAssetThumbnailFollowsItsAsset`),

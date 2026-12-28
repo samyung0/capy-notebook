@@ -581,7 +581,7 @@ func (t *tools) fetchQuestionBoard(ctx context.Context, c *call, id, block, curs
 			if err != nil {
 				return nil, err
 			}
-			return assetthumb.Fit(raw, figureEdge, figureQuality)
+			return assetthumb.Fit(ctx, raw, figureEdge, figureQuality)
 		})
 	}
 	return out, nil

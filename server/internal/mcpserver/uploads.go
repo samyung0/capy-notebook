@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	_ "image/gif"
 	"io"
 	"mime"
 	"net/http"
@@ -456,7 +455,7 @@ func (t *tools) upload(ctx context.Context, userID string, dest uploadDest, batc
 	color := ""
 	if dest.artwork != "" {
 		var data []byte
-		if data, color, err = dest.readArtwork(body); err != nil {
+		if data, color, err = dest.readArtwork(ctx, body); err != nil {
 			return uploaded{}, false, err
 		}
 		body = bytes.NewReader(data)
@@ -528,15 +527,16 @@ const iconSide = 256
 var iconExt = map[string]string{"image/jpeg": ".jpg", "image/png": ".png"}
 
 // readArtwork reads artwork's bytes whole, at most the 1 MiB cover cap the
-// create checked, and refuses past the app's limits from the header alone,
-// before anything is decoded or stored, with the app's image refusals (Epo
-// 2026-12-14). As the app's picker does, a banner takes the image's average
-// colour, and an icon past iconSide on a side is shrunk to fit it: d then
-// names the JPEG (opaque) or PNG stored, which is what its create charges.
+// create checked, and refuses past the app's limits from its header and
+// markers, before anything is decoded or stored, with the app's image
+// refusals (Epo 2026-12-14). As the app's picker does, a banner takes the
+// image's average colour, and an icon past iconSide on a side is shrunk to
+// fit it: d then names the JPEG (opaque) or PNG stored, which is what its
+// create charges.
 // Pixels Go cannot decode (an animated WebP, an arithmetic-coded JPEG) get
 // the app's unreadable image refusal; an icon within iconSide is stored as
 // sent, undecoded.
-func (d *uploadDest) readArtwork(body io.Reader) (data []byte, color string, err error) {
+func (d *uploadDest) readArtwork(ctx context.Context, body io.Reader) (data []byte, color string, err error) {
 	data, err = io.ReadAll(io.LimitReader(body, d.size))
 	if err != nil || int64(len(data)) < d.size {
 		return nil, "", errBodyCut
@@ -549,18 +549,28 @@ func (d *uploadDest) readArtwork(body io.Reader) (data []byte, color string, err
 		if width <= iconSide && height <= iconSide {
 			return data, "", nil
 		}
-		if data, d.contentType, err = assetthumb.FitIcon(data, iconSide); err != nil {
-			return nil, "", refusal(imagecheck.Unreadable().Error())
+		if data, d.contentType, err = assetthumb.FitIcon(ctx, data, iconSide); err != nil {
+			return nil, "", undecodable(ctx)
 		}
 		d.name = strings.TrimSuffix(d.name, path.Ext(d.name)) + iconExt[d.contentType]
 		d.size = int64(len(data))
 		return data, "", nil
 	}
-	img, _, err := image.Decode(bytes.NewReader(data))
+	img, _, done, err := assetthumb.Open(ctx, data)
 	if err != nil {
-		return nil, "", refusal(imagecheck.Unreadable().Error())
+		return nil, "", undecodable(ctx)
 	}
+	defer done()
 	return data, averageColor(img), nil
+}
+
+// undecodable is the app's refusal of an image Go cannot decode, or the end
+// of a request that stopped while its image waited for a slot.
+func undecodable(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return refusal(imagecheck.Unreadable().Error())
 }
 
 // averageColor is img's alpha-weighted average colour as #rrggbb, as the

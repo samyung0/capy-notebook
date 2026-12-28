@@ -462,7 +462,7 @@ a board at every insert and delete (about 4.5 ms a row near the cap).
 - **Pictures on the board (Epo 2026-11-09, migration 0166).** A picture pasted
   on an answer board goes up with the board at Done or Check, at most
   `BoardPictures` (16) of `BoardPictureBytes` (1 MiB) each, 10 MiB in all, WebP, JPEG, PNG or
-  GIF within `imagecheck.MaxSide` on either side (`checkedPictures`), and is
+  GIF within `imagecheck.MaxSide` on either side and, a JPEG, 24 passes (`checkedPictures`), and is
   stored beside the board under the drawing's folder. `drawing_pictures` names each by the id its image block keeps, as a
   counted blob reference; `drawings.picture_bytes` charges them to the person
   attempting inside the drawing's own storage delta, under the drawing's gate
@@ -1472,8 +1472,9 @@ licence texts at `/licenses/libheif-js.txt`), utif2 for TIFF (CCITT and
 PackBits included) and pdf.js's OpenJPEG decoder for JPEG 2000. A file they
 cannot decode is refused before upload, suggesting JPEG or PNG.
 
-**Server checks.** The gateway reads only image headers and an Office file's
-zip directory and part heads (`server/internal/imagecheck`, wired in
+**Server checks.** The gateway reads only image headers, a JPEG's markers and
+an Office file's zip directory and part heads
+(`server/internal/imagecheck`, wired in
 `server/internal/httpapi/image_checks.go`, `editor_assets.go`, the agent's
 figures in `agent_figures.go`, chat decks in `internal_files.go` and bank
 figures in `server/internal/bank/assets.go`, Q348); the import worker runs the
@@ -1521,12 +1522,21 @@ follow-up). A `[Content_Types].xml` with a namespace prefix (ElementTree's
 
 | Upload or import | Refused when                                                                                                                                      | Code                                                                                         |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| Editor image     | not PNG, JPEG, WebP or GIF by its bytes (an AVIF too, which the browser re-encodes), its header gives no size, or over 2,400 px on either side | `image_unreadable`, `image_too_large`                                                        |
+| Editor image     | not PNG, JPEG, WebP or GIF by its bytes (an AVIF too, which the browser re-encodes), its header gives no size, a JPEG of over 24 passes, or over 2,400 px on either side | `image_unreadable`, `image_too_large`                                                        |
 | Office file      | not a zip, over 4,096 entries, not one contiguous archive (above), a relationships part over 4 MiB by its declared size (Q367), a part that does not read, or past 256 MiB inflated in all | `office_unreadable`                                                                          |
 | Office file      | an EMF or WMF part (by name or signature); an SVG part; a picture part that is not PNG, JPEG or GIF by its bytes, or whose header gives no size   | `office_vector_image`, `office_image_unsupported`                                            |
 | Office file      | any part whose bytes are WebP, AVIF, HEIF, BMP, TIFF, ICO or CUR, JPEG XR or JPEG 2000                                                            | `office_image_unsupported`                                                                   |
 | Office file      | a PNG, JPEG or GIF part over the image cap (counted as it inflates) or 2,400 px                                                                    | `office_image_too_large`                                                                     |
-| Image source     | not PNG, JPEG, GIF or WebP by its bytes, or its header gives no size; over 5 megapixels                                                           | `image_unreadable`, `source_image_too_large`                                                 |
+| Image source     | not PNG, JPEG, GIF or WebP by its bytes, its header gives no size, or a JPEG of over 24 passes; over 5 megapixels                                 | `image_unreadable`, `source_image_too_large`                                                 |
+
+A JPEG holds at most 24 passes (scans; `imagecheck.MaxPasses`, Epo
+2026-12-28): a plain one has 1, and Pillow writes 10 for a progressive colour
+picture and 18 for CMYK. Both checks count them marker by marker up to the
+end marker, skipping each segment by its length, so a thumbnail in the
+metadata is not counted. A drawing's picture and the pictures pasted on it
+are held to it too (`DecodableSize`), and the gateway checks an image again
+before it decodes one (`assetthumb.Open`, at most two at once in the
+process). Office pictures are not counted: the gateway decodes none.
 
 A GIF's size is its logical screen widened to its first frame. A JPEG's size
 comes from a baseline, extended or progressive frame (SOF0 to SOF2, what Go

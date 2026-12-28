@@ -317,7 +317,7 @@ func checkedDrawing(in drawingUpload) (checkedUpload, string, error) {
 	if len(in.Image) > fieldlimits.DrawingImageBytes {
 		return out, "", huma.Error422UnprocessableEntity("this drawing's image is too big")
 	}
-	format, width, height, err := imagecheck.Size(bytes.NewReader(in.Image))
+	format, width, height, err := imagecheck.DecodableSize(bytes.NewReader(in.Image))
 	contentType, allowed := drawingImageTypes[format]
 	if err != nil || !allowed {
 		return out, "", huma.Error400BadRequest("the drawing's image is not a WebP, JPEG or PNG")
@@ -353,7 +353,7 @@ func checkedPictures(in []drawingPicture) ([]string, error) {
 		if err != nil {
 			return nil, huma.Error400BadRequest(err.Error())
 		}
-		format, width, height, err := imagecheck.Size(bytes.NewReader(still))
+		format, width, height, err := imagecheck.DecodableSize(bytes.NewReader(still))
 		if model != nil && format == "gif" {
 			return nil, huma.Error400BadRequest("invalid model still")
 		}

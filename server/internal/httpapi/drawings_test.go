@@ -5,13 +5,16 @@ import (
 	"encoding/json"
 	"errors"
 	"image"
+	"image/jpeg"
 	"image/png"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/samyung0/capy-notebook/server/internal/fieldlimits"
+	"github.com/samyung0/capy-notebook/server/internal/imagecheck"
 )
 
 // TestDrawingBoardIsCappedOnItsJSON: a drawing's board is board JSON held
@@ -60,5 +63,25 @@ func TestDrawingImageIsCappedAt1568(t *testing.T) {
 	}
 	if _, _, err := checkedDrawing(sized(1569)); err == nil {
 		t.Fatal("a 1,569 px image was taken")
+	}
+}
+
+// TestDrawingPicturesHoldTheirPasses: a drawing's own image and the pictures
+// pasted on it hold at most imagecheck.MaxPasses passes as JPEGs.
+func TestDrawingPicturesHoldTheirPasses(t *testing.T) {
+	var out bytes.Buffer
+	if err := jpeg.Encode(&out, image.NewGray(image.Rect(0, 0, 40, 20)), nil); err != nil {
+		t.Fatal(err)
+	}
+	plain := out.Bytes()
+	start, end := bytes.Index(plain, []byte{0xff, 0xda}), len(plain)-2
+	for passes, taken := range map[int]bool{imagecheck.MaxPasses: true, imagecheck.MaxPasses + 1: false} {
+		data := slices.Concat(plain[:start], bytes.Repeat(plain[start:end], passes), plain[end:])
+		if _, _, err := checkedDrawing(drawingUpload{Board: json.RawMessage(`{"blocks":{}}`), Image: data}); (err == nil) != taken {
+			t.Errorf("an image of %d passes: %v", passes, err)
+		}
+		if _, err := checkedPictures([]drawingPicture{{SourceID: "a", Data: data}}); (err == nil) != taken {
+			t.Errorf("a picture of %d passes: %v", passes, err)
+		}
 	}
 }

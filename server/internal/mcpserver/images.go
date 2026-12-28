@@ -83,7 +83,7 @@ func (t *tools) showImages(ctx context.Context, c *call, out *getAssignmentOut, 
 			}
 			var raw []byte
 			if raw, err = t.readBlob(ctx, asset.ObjectPath, figureReadMax); err == nil {
-				data, err = assetthumb.Fit(raw, figureEdge, figureQuality)
+				data, err = assetthumb.Fit(ctx, raw, figureEdge, figureQuality)
 			}
 			mime = "image/jpeg"
 		case "drawing":

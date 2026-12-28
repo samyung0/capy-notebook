@@ -1676,10 +1676,11 @@ Artwork uses `create_upload_link` with `artwork: "cover"` and one real
 `workspace_id`, `bank_id` or `material_id` (note, quiz, set). A workspace
 also accepts `artwork: "icon"`. Send the final image up to 1 MiB. The PUT
 or attached upload reads the image whole first (the create's check already
-held it to the 1 MiB artwork cap) and, from its header alone, before any
+held it to the 1 MiB artwork cap) and, from its header and markers, before any
 decode, refuses it with the app's image refusals, storing nothing and
 answering 422 `upload_refused`: not a PNG, JPEG, GIF or WebP whose size
-reads, or past `imagecheck.MaxSide` on a side (Epo 2026-12-14). As the app's
+reads, a JPEG of over 24 passes, or past `imagecheck.MaxSide` on a side (Epo
+2026-12-14, 2026-12-28). As the app's
 picker does, a banner's cover takes the image's alpha-weighted average
 colour, sampled as the picker reads it off one canvas pixel, and the centre
 focal point; an icon past 256 px on a side (the app's icon size) is shrunk to

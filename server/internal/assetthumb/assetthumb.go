@@ -13,7 +13,6 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -27,7 +26,6 @@ import (
 	_ "golang.org/x/image/webp"
 
 	"github.com/samyung0/capy-notebook/server/internal/blob"
-	"github.com/samyung0/capy-notebook/server/internal/imagecheck"
 )
 
 const (
@@ -42,20 +40,13 @@ const (
 )
 
 // Make returns the thumbnail of a PNG, JPEG, GIF (its first frame) or WebP
-// image whose sides are within the editors' limit (imagecheck.MaxSide), the
-// way up a JPEG's EXIF orientation says.
-func Make(data []byte) ([]byte, error) {
-	config, _, err := image.DecodeConfig(bytes.NewReader(data))
+// image, the way up a JPEG's EXIF orientation says. It holds a slot (Open).
+func Make(ctx context.Context, data []byte) ([]byte, error) {
+	src, format, done, err := Open(ctx, data)
 	if err != nil {
 		return nil, err
 	}
-	if config.Width < 1 || config.Height < 1 || config.Width > imagecheck.MaxSide || config.Height > imagecheck.MaxSide {
-		return nil, fmt.Errorf("image is %dx%d", config.Width, config.Height)
-	}
-	src, format, err := image.Decode(bytes.NewReader(data))
-	if err != nil {
-		return nil, err
-	}
+	defer done()
 	b := src.Bounds()
 	var dst *image.RGBA
 	if o := jpegOrientation(data); o > 1 {
@@ -265,12 +256,12 @@ func Store(ctx context.Context, objects blob.Store, rec Recorder, assetID string
 	if objects == nil {
 		return errors.New("blob store not configured")
 	}
-	thumb, err := Make(data)
+	ctx = context.WithoutCancel(ctx)
+	thumb, err := Make(ctx, data)
 	if err != nil {
 		return err
 	}
 	key := Key(assetID, thumb)
-	ctx = context.WithoutCancel(ctx)
 	putCtx, cancel := context.WithTimeout(ctx, PutWindow)
 	_, err = objects.PutObjectOnce(putCtx, key, bytes.NewReader(thumb), "image/jpeg", cacheControl)
 	cancel()

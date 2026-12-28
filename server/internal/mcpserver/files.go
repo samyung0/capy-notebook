@@ -336,7 +336,7 @@ func (t *tools) viewAssets(ctx context.Context, c *call, ids []string) (map[stri
 		raw, err := t.readBlob(ctx, asset.ObjectPath, figureReadMax)
 		var data []byte
 		if err == nil {
-			data, err = assetthumb.Fit(raw, figureEdge, figureQuality)
+			data, err = assetthumb.Fit(ctx, raw, figureEdge, figureQuality)
 		}
 		if err != nil {
 			obs.Log(ctx).Warn("mcp asset image unreadable", "asset", asset.ID, "error", obs.ScrubText(err.Error()))

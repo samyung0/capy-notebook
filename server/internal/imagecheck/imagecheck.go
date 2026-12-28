@@ -1,12 +1,13 @@
-// Package imagecheck reads image sizes from headers only, never decoding
-// pixels, for the upload checks of Epo's 2026-10-24 image lines (Q285, Q286,
-// Q344, Q348): an editor image at most MaxSide on either side, an image file
-// uploaded as a source at most SourceMaxPixels, and an Office file holding
-// only PNG, JPEG or GIF pictures within the plan image cap and MaxSide, no
-// EMF, WMF or SVG, inside bounded zip packages. The browser compresses to
-// these limits first (src/lib/fitImage.ts, src/lib/officeImages.ts) and the
-// import worker does the same (pipeline/pipeline/ingest/image_check.py), so a
-// refusal is final.
+// Package imagecheck reads image sizes from headers and counts a JPEG's
+// passes, never decoding pixels, for the upload checks of Epo's 2026-10-24
+// image lines (Q285, Q286, Q344, Q348): an editor image at most MaxSide on
+// either side, an image file uploaded as a source at most SourceMaxPixels, a
+// JPEG of either at most MaxPasses, and an Office file holding only PNG, JPEG
+// or GIF pictures within the plan image cap and MaxSide, no EMF, WMF or SVG,
+// inside bounded zip packages. The browser compresses to the size limits
+// first (src/lib/fitImage.ts, src/lib/officeImages.ts) and the import worker
+// does the same (pipeline/pipeline/ingest/image_check.py), so a refusal is
+// final.
 package imagecheck
 
 import (
@@ -37,6 +38,11 @@ const MaxSide = 2400
 // SourceMaxPixels is the area of an image file uploaded as a source (Epo
 // 2026-10-24, replacing Q286's 40 megapixels).
 const SourceMaxPixels = 5_000_000
+
+// MaxPasses bounds the passes (scans) of a JPEG uploaded as an editor image, a
+// source or a drawing's picture (Epo 2026-12-28). A plain JPEG has one and a
+// progressive one about ten.
+const MaxPasses = 24
 
 // MaxEntries and MaxInflated bound an Office package (Q348), as the browser
 // and the import worker do: more entries, or more bytes inflated across its
@@ -129,6 +135,69 @@ func Size(r io.Reader) (format string, width, height int, err error) {
 		return format, 0, 0, ErrUnreadable
 	}
 	return format, width, height, nil
+}
+
+// DecodableSize is Size for an image the app will decode, read from its
+// start: a JPEG of more than MaxPasses passes is ErrUnreadable too.
+func DecodableSize(r io.ReadSeeker) (format string, width, height int, err error) {
+	format, width, height, err = Size(r)
+	if err != nil || format != "jpeg" {
+		return format, width, height, err
+	}
+	if _, err := r.Seek(0, io.SeekStart); err != nil {
+		return format, 0, 0, ErrUnreadable
+	}
+	if passes, err := jpegPasses(r); err != nil || passes > MaxPasses {
+		return format, 0, 0, ErrUnreadable
+	}
+	return format, width, height, nil
+}
+
+// jpegPasses counts a JPEG's passes, stopping past MaxPasses, at its end
+// marker or where the file is cut short. It walks the markers as image/jpeg
+// and libjpeg do: a segment is skipped by its length, so a thumbnail inside
+// the metadata is not counted, nor is anything after the end marker.
+func jpegPasses(r io.Reader) (int, error) {
+	reader := bufio.NewReaderSize(r, 64<<10)
+	passes := 0
+	for passes <= MaxPasses {
+		marker, err := nextSegment(reader)
+		if err == io.EOF || marker == 0xd9 {
+			break
+		}
+		if err != nil {
+			return 0, err
+		}
+		if marker == 0xda {
+			passes++
+		}
+		var length [2]byte
+		// A length cut short ends the file, which the next read reports.
+		if _, err := io.ReadFull(reader, length[:]); err == nil {
+			_, _ = reader.Discard(max(0, int(binary.BigEndian.Uint16(length[:]))-2))
+		}
+	}
+	return passes, nil
+}
+
+// nextSegment reads past compressed data to the next marker that has a
+// segment, or the end marker. Stuffed zeros, fill bytes, restart and start
+// markers have none.
+func nextSegment(r *bufio.Reader) (byte, error) {
+	for {
+		if _, err := r.ReadSlice(0xff); err == bufio.ErrBufferFull {
+			continue
+		} else if err != nil {
+			return 0, err
+		}
+		marker, err := r.ReadByte()
+		for err == nil && marker == 0xff {
+			marker, err = r.ReadByte()
+		}
+		if err != nil || marker >= 0xc0 && (marker < 0xd0 || marker > 0xd8) {
+			return marker, err
+		}
+	}
 }
 
 // gifSize reads a GIF's logical screen and its first image descriptor, and
@@ -276,10 +345,10 @@ func SVG(name string, head []byte) bool {
 }
 
 // CheckEditorImage refuses an editor image wider or taller than MaxSide, or
-// one whose format the reservation does not take or whose size its header
-// does not give.
-func CheckEditorImage(r io.Reader) error {
-	format, width, height, err := Size(r)
+// one whose format the reservation does not take or which DecodableSize does
+// not read.
+func CheckEditorImage(r io.ReadSeeker) error {
+	format, width, height, err := DecodableSize(r)
 	if err != nil || !slices.Contains(editorFormats, format) {
 		return Unreadable()
 	}
@@ -296,10 +365,10 @@ func Unreadable() *Refusal {
 }
 
 // CheckSourceImage refuses an image file uploaded as a source over
-// SourceMaxPixels, or anything but a PNG, JPEG, GIF or WebP whose header
-// gives its size: the browser re-saves every other format (Q344).
-func CheckSourceImage(r io.Reader) error {
-	format, width, height, err := Size(r)
+// SourceMaxPixels, or anything but a PNG, JPEG, GIF or WebP DecodableSize
+// reads: the browser re-saves every other format (Q344).
+func CheckSourceImage(r io.ReadSeeker) error {
+	format, width, height, err := DecodableSize(r)
 	if err != nil || !slices.Contains(sourceFormats, format) {
 		return Unreadable()
 	}

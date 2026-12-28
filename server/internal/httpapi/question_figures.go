@@ -77,7 +77,7 @@ func (a *api) questionFigures(ctx context.Context, owner sampleOwner, figures []
 		if err != nil {
 			return nil, err
 		}
-		fitted, err := assetthumb.Fit(data, figureEdge, figureQuality)
+		fitted, err := assetthumb.Fit(ctx, data, figureEdge, figureQuality)
 		if err != nil {
 			return nil, fmt.Errorf("question image %s: %w", key, err)
 		}
