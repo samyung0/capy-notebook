@@ -3431,6 +3431,46 @@ flags a fixed OS advisory, then dispatch the workflow at that commit.
    Revoke access with `DELETE FROM operators WHERE user_id='user_2abc...'`.
    There is no operator membership API by design.
 
+   **The Internal plan** gives a developer's own account larger limits
+   ([backend-storage-quota.md](backend-storage-quota.md#product-plan-limits)),
+   by SQL only. Set it up once per environment, in this order, and grant it to
+   nobody before the last step:
+
+   1. Run Deploy UAT (or the promotion), then Deploy Ops, then Deploy ingest,
+      all from a commit with migration `0230`. An older release of any of them
+      refuses to start once the plan's row exists. Ops also needs `0230` on each
+      secondary database it reads (`OPS_INGEST_*_DATABASE_URL`).
+   2. Add the row as the database owner, from a checkout:
+
+      ```bash
+      ssh <app-host> "docker exec -i capy-db-1 psql -v ON_ERROR_STOP=1 -U capy -d capy" < deploy/internal-plan.sql
+      ```
+
+   3. Restart what reads `plan_limits` only at startup. On the app host:
+
+      ```bash
+      docker restart capy-server-1 capy-ops-ops-1
+      ```
+
+      On the ingest host, for UAT (production's project is `capy-ingest`, with
+      no `-uat` on the services):
+
+      ```bash
+      docker restart capy-ingest-nonprod-worker-uat-1 capy-ingest-nonprod-import-worker-uat-1 capy-ingest-nonprod-parse-coordinator-uat-1
+      ```
+
+   Then `pnpm uat:internal-plan user_2abc...` puts an account on the plan and
+   `pnpm uat:internal-plan user_2abc... revoke` takes it off. Elsewhere, run
+   `UPDATE users SET plan_override = 'internal' WHERE id = 'user_2abc...';`
+   (`NULL` to revoke). Cancel a paid subscription first: the Subscription tab
+   offers no Manage on this plan. Revoking puts the account's own plan's limits
+   back at once, so one over them is full, or frozen if its Pro lapsed over 14
+   days ago.
+
+   After changing one of Pro's limits, run step 2 again before the restart: the
+   row copies them. To roll any of the three back past `0230`, revoke every
+   account and delete the `internal` row first.
+
 3. Create two roles with independent random passwords. `pnpm uat:ops-roles`
    applies `deploy/ops-roles.sql` for UAT, taking both passwords from the
    configured DSNs so they match by construction; edit those DSNs first and
@@ -4144,8 +4184,8 @@ environment, **before** the deploy that restarts the API and the ingest worker:
 both read `plan_limits` once at startup (or restart them after the change).
 
 There is no Team product in any environment and no `STRIPE_PRICE_TEAM`
-setting: `plan_limits` restricts `plan_tier` to `free` and `pro`
-(`server/migrations/0001_init.sql`). Add the price and the variable together
+setting: `plan_limits` restricts `plan_tier` to `free`, `pro` and the
+developers' `internal`, which has no price (`server/migrations/0230_internal_plan.sql`). Add the price and the variable together
 when the schema grows a tier to hold one.
 
 Exercise one successful subscription, update, cancellation, failed payment,

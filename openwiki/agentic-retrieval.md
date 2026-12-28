@@ -2458,7 +2458,11 @@ Descriptors are shared by identical files. Moving a file between topics
 does **not** re-describe it. There is no topic or workspace rollup: at a
 100-file workspace cap, `list_sources` can put every name and ~50-word
 descriptor into one tool result (~7k tokens), and the model has the question
-that an embedding index would not. There is no detailed tier; the model reads
+that an embedding index would not. Only the developers' Internal plan goes past
+that cap (500 files, 500 workspaces): there `list_sources` and
+`list_workspaces` stop at the 8,192-token result limit, at roughly 115 files,
+while search still covers everything, and an account chat's first message
+carries every workspace's name. There is no detailed tier; the model reads
 passages with `read_document` or `search_workspace` (`describe_documents` was
 removed on 2026-09-25). Descriptors are never embedded or cited — citations
 always point at document passages.

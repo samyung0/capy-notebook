@@ -19,9 +19,11 @@ import threading
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import pytest
 
+from pipeline import plan_limits
 from pipeline.config import cfg
 from pipeline.retrieval import store, tools, workflows
 from pipeline.retrieval.chunking import search_query_terms, tokenize_for_search
@@ -4621,3 +4623,43 @@ def test_effective_plan_tier_keeps_pro_through_renewal_tolerance(
         )
         with conn.cursor() as cur:
             assert db.effective_plan_tier(cur, user_id) == tier
+
+
+_INTERNAL_PLAN_SQL = Path(__file__).parents[2] / "deploy" / "internal-plan.sql"
+
+
+def test_the_internal_plan_wins_over_a_lapsed_subscription(
+    workspace, monkeypatch
+) -> None:
+    """users.plan_override decides an account's limits in the worker too."""
+    import psycopg
+
+    user_id = f"u_{secrets.token_hex(6)}"
+    with psycopg.connect(workspace.dsn) as conn, conn.cursor() as cur:
+        cur.execute(_INTERNAL_PLAN_SQL.read_text())
+        cur.execute(
+            "SELECT plan_tier, storage_limit_bytes, credit_limit_micros, "
+            "source_file_max_bytes, owned_workspace_limit, files_per_workspace, "
+            "files_per_upload FROM plan_limits"
+        )
+        catalog = plan_limits._catalog_from_rows(cur.fetchall())
+        monkeypatch.setattr(plan_limits, "_catalog", catalog)
+        cur.execute(
+            "INSERT INTO users (id, name, email, plan_override) "
+            "VALUES (%s,'Developer',%s,'internal')",
+            (user_id, f"{user_id}@example.com"),
+        )
+        cur.execute(
+            "INSERT INTO user_subscriptions "
+            "(stripe_subscription_id, user_id, status, plan_tier, current_period_end) "
+            "VALUES (%s,%s,'canceled','pro',now() - interval '30 days')",
+            (f"sub_{user_id}", user_id),
+        )
+        cur.execute(
+            "INSERT INTO user_storage (user_id, used_bytes) VALUES (%s,%s) "
+            "ON CONFLICT (user_id) DO UPDATE SET used_bytes=EXCLUDED.used_bytes",
+            (user_id, catalog.pro.storage_bytes + 1),
+        )
+        assert db.effective_plan_tier(cur, user_id) == "internal"
+        assert db.account_allows_ingest(cur, user_id)
+        conn.rollback()

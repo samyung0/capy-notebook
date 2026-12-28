@@ -65,6 +65,7 @@ BEGIN
     PERFORM 1 FROM user_storage WHERE user_id = owner_id FOR UPDATE;
     IF EXISTS (SELECT 1 FROM user_storage s JOIN users u ON u.id = s.user_id
       JOIN plan_limits p ON p.plan_tier = CASE
+        WHEN u.plan_override IS NOT NULL THEN u.plan_override
         WHEN NOT EXISTS (SELECT 1 FROM user_subscriptions WHERE user_id = owner_id) THEN u.plan_tier
         ELSE COALESCE((SELECT plan_tier FROM user_subscriptions WHERE user_id = owner_id
           AND status IN ('active', 'trialing', 'past_due') AND (current_period_end IS NULL OR current_period_end > now())

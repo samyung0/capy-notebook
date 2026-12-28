@@ -2644,6 +2644,7 @@ def account_allows_ingest(cur, user_id: str) -> bool:
     cur.execute(
         """
         SELECT CASE
+                 WHEN u.plan_override IS NOT NULL THEN u.plan_override
                  WHEN NOT EXISTS(SELECT 1 FROM user_subscriptions any_sub
                    WHERE any_sub.user_id=u.id) THEN u.plan_tier
                  ELSE COALESCE((SELECT live.plan_tier
@@ -2734,6 +2735,7 @@ def effective_plan_tier(cur, user_id: str) -> str:
     cur.execute(
         """
         SELECT CASE
+                 WHEN u.plan_override IS NOT NULL THEN u.plan_override
                  WHEN NOT EXISTS(SELECT 1 FROM user_subscriptions any_sub
                    WHERE any_sub.user_id=u.id) THEN u.plan_tier
                  ELSE COALESCE((SELECT live.plan_tier

@@ -41,7 +41,8 @@ const STATUS_LABEL: Record<Invoice['status'], () => string> = {
 };
 
 /** Current plan plus one way forward: Checkout for Free, the Stripe portal
- * for Pro. Plan comparison lives on the landing site. */
+ * for Pro, none for Internal, which only SQL grants. Plan comparison lives on
+ * the landing site. */
 export function SubscriptionTab() {
   const { data: billing } = useBilling();
   const { data: usage } = useUsage();
@@ -100,7 +101,7 @@ export function SubscriptionTab() {
             </p>
           )}
         </div>
-        {tier === 'pro' ? (
+        {tier === 'pro' && (
           <Button
             disabled={portalIsPending}
             onClick={() => openPortal()}
@@ -109,7 +110,8 @@ export function SubscriptionTab() {
           >
             {m.subscription_manage()}
           </Button>
-        ) : (
+        )}
+        {tier === 'free' && (
           <Button
             disabled={upgrading || !billing}
             onClick={() => void upgrade()}

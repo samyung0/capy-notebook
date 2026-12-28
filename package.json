@@ -251,6 +251,7 @@
     "typecheck:uat-inbox": "tsrs --noEmit -p workers/uat-inbox/tsconfig.json",
     "uat:seed": "python3 scripts/uat/seed.py",
     "uat:grant-operator": "scripts/uat/grant-operator.sh",
+    "uat:internal-plan": "scripts/uat/internal-plan.sh",
     "uat:ops-roles": "scripts/uat/apply-ops-roles.sh",
     "test:uat-seed": "python3 -m unittest discover -s scripts/uat -p test_*.py"
   },

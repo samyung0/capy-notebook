@@ -206,7 +206,7 @@ class ToolContext:
     # always sends it, in-process contexts (tests, playground) set their own.
     role: str = "owner"
     # The workspace's topics in order ({id, name}), loaded at turn start for
-    # the open file's topic and topic_id checks; at most 20 (the server's cap).
+    # the open file's topic and topic_id checks, within the owner's plan's cap.
     topics: list[dict[str, Any]] = field(default_factory=list)
     # Skills whose read_skill result is still in the request; the writes they
     # cover are refused until it is (skills.retained recomputes it per call).
@@ -965,7 +965,7 @@ async def _search_files_content(args: dict[str, Any], ctx: ToolContext) -> ToolR
 
 def workspaces_text(ctx: ToolContext) -> str:
     """The turn's workspaces with what the user may do in each, from Go's list
-    at the turn's start (at most 50, the workspace cap)."""
+    at the turn's start (all of them, within the user's plan's cap)."""
     assert isinstance(ctx.scope, AccountScope)
     if not ctx.scope.workspaces:
         return "The user has no workspaces; their files are outside workspaces."

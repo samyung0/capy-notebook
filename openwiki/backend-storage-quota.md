@@ -30,6 +30,18 @@ catalog for every numeric limit that may vary by subscription plan:
 | One text file                   |                      2 MiB |                      2 MiB |
 | Topics per workspace            |                         10 |                         20 |
 
+A third plan, **Internal**, is for developers' own accounts (Epo 2026-12-28):
+20 GB of storage, 500 owned and joined workspaces, 500 files and 100 topics per
+workspace, and 500 question banks. Everything else, credits included, is Pro's.
+It raises limits only: no access to other people's content or to Ops. Nothing in
+the product or Stripe grants it; an operator sets `users.plan_override` with
+`scripts/uat/internal-plan.sh` ([runbook §8](deployment-runbook.md#8-database)).
+While set, the override is the account's plan in the gateway, the ingest worker
+and the collaboration server whatever its subscriptions say, so the account
+never lapses or freezes, and Stripe's projection leaves it alone. Clearing it
+returns the account to its own plan. The Subscription tab names the plan and
+offers neither Upgrade nor Manage.
+
 Files per workspace counts nothing outside a workspace: a standalone file
 (no workspace, its uploader's alone) takes no count cap for now, only the
 storage, per-file and per-request limits (Epo 2026-10-27, to revisit once the
@@ -52,8 +64,9 @@ no-row stored-Pro history through support restoration. An active Stripe
 reconciliation whose provider snapshot is explicitly empty establishes Free
 provider truth and performs the irreversible prune.
 
-The Go gateway and ops process load and validate the complete two-row catalog
-once during startup. The Python ingest worker does the same before it starts its
+The Go gateway and ops process load and validate the whole catalog once during
+startup: Free and Pro are required, and Internal's row exists only where
+`deploy/internal-plan.sql` ran. The Python ingest worker does the same before it starts its
 model registry or claims a job. Request paths read only the immutable process
 snapshot; they do not query `plan_limits`, and a missing, unknown, or malformed
 plan makes startup fail.

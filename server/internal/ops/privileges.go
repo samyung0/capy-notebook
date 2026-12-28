@@ -146,6 +146,7 @@ var readRequiredPrivileges = []columnPrivilege{
 	{"users", "name", "SELECT"},
 	{"users", "email", "SELECT"},
 	{"users", "plan_tier", "SELECT"},
+	{"users", "plan_override", "SELECT"},
 	{"users", "subscription_status", "SELECT"},
 	{"users", "deletion_requested_at", "SELECT"},
 	{"users", "purge_after", "SELECT"},

@@ -174,16 +174,19 @@ func (GenerateQuestionType) Schema(r huma.Registry) *huma.Schema {
 	return enumRef(r, "GenerateQuestionType", "mcq", "boolean", "short", "open", "ordering", "matching")
 }
 
-// PlanTier is the account subscription tier.
+// PlanTier is the plan whose limits an account has.
 type PlanTier string
 
 const (
 	PlanFree PlanTier = "free"
 	PlanPro  PlanTier = "pro"
+	// PlanInternal is for developers' own accounts: SQL grants it
+	// (users.plan_override) and no subscription changes it (Epo 2026-12-28).
+	PlanInternal PlanTier = "internal"
 )
 
 func (PlanTier) Schema(r huma.Registry) *huma.Schema {
-	return enumRef(r, "PlanTier", "free", "pro")
+	return enumRef(r, "PlanTier", "free", "pro", "internal")
 }
 
 // SubscriptionStatus mirrors the Stripe subscription lifecycle.

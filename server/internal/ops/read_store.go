@@ -196,11 +196,12 @@ func (s *ReadStore) overview(ctx context.Context) (Overview, error) {
 		return out, err
 	}
 	rows, err := s.db.Query(ctx, `
-		SELECT d.actor_user_id, COALESCE(u.email, ''), u.name, u.plan_tier,
+		SELECT d.actor_user_id, COALESCE(u.email, ''), u.name,
+			COALESCE(u.plan_override, u.plan_tier),
 			sum(d.credit_micros)::bigint
 		FROM usage_events d JOIN users u ON u.id = d.actor_user_id
 		WHERE d.created_at >= date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
-		GROUP BY d.actor_user_id, u.email, u.name, u.plan_tier
+		GROUP BY d.actor_user_id, u.email, u.name, u.plan_override, u.plan_tier
 		ORDER BY sum(d.credit_micros) DESC LIMIT $1`, topUsersLimit)
 	if err != nil {
 		return out, err
@@ -953,7 +954,7 @@ func (s *ReadStore) SearchUsers(ctx context.Context, query string) ([]UserSearch
 		return nil, validation("user search must be at most %d characters", userSearchMaxLen)
 	}
 	rows, err := s.db.Query(ctx, `
-		SELECT id, name, COALESCE(email, ''), plan_tier
+		SELECT id, name, COALESCE(email, ''), COALESCE(plan_override, plan_tier)
 		FROM users
 		WHERE id = $1 OR email ILIKE '%' || $1 || '%' OR name ILIKE '%' || $1 || '%'
 		ORDER BY (id = $1) DESC, (lower(email) = lower($1)) DESC, email
@@ -986,7 +987,7 @@ func (s *ReadStore) User(ctx context.Context, userID string) (UserDetail, error)
 		DataAsOf:    time.Now().UTC(),
 	}
 	err := s.db.QueryRow(ctx, `
-		SELECT id, name, COALESCE(email, ''), plan_tier,
+		SELECT id, name, COALESCE(email, ''), COALESCE(plan_override, plan_tier),
 		       session_revoke_pending, session_revoke_attempts,
 		       session_revoke_not_before, session_revoke_last_error
 		FROM users WHERE id = $1`, userID).

@@ -310,6 +310,7 @@ const wsCols = `w.id, w.name, w.description, w.privacy, w.share_role,
 		WHERE et.workspace_id=w.id), '[]'::jsonb),
 	w.user_id, ` + authorNameSQL + `, ` + authorAvatarSQL + `,
 	CASE
+			WHEN owner.plan_override IS NOT NULL THEN owner.plan_override
 			WHEN NOT EXISTS (SELECT 1 FROM user_subscriptions s WHERE s.user_id=owner.id)
 				THEN owner.plan_tier
 			ELSE COALESCE((SELECT live.plan_tier FROM user_subscriptions live
