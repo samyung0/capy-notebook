@@ -879,8 +879,7 @@ Outside this directory, for BlockSuite:
       own tracked pop) or any tracked step of the store starts (align,
       `updateBlock`: `openNoteSizes` wraps the store's `transact`). Undoing the
       step or the gesture leaves the typed height. A plain write of the model
-      outside the store's steps (the arrow keys' nudge, untracked itself)
-      stores the size with it. A peer's or an Undo's write shows at once, the measured size
+      outside the store's steps stores the size with it. A peer's or an Undo's write shows at once, the measured size
       over it, and the save writes the measured size (before the note's scale)
       onto it.
     - **Every other tab** shows what it measures at once too, as a size only
@@ -912,9 +911,8 @@ Outside this directory, for BlockSuite:
       stored every shown size took a peer's move of such a
       note out of the peer's Undo, which undid the step before it instead,
       and rewrote every note the two tabs measure differently on every stroke.
-      A plain write of a note showing a size, which the stash keeps here (the
-      arrow keys' nudge, untracked itself), is stored as written, the size
-      shown with it (`passOn`); one inside a step that did not store it is
+      A plain write of a note showing a size, which the stash keeps here, is
+      stored as written, the size shown with it (`passOn`); one inside a step that did not store it is
       written with the stored size where it kept the shown one, so that
       step's Undo moves the note back alone. In a
       read-only tab such a local write never reaches the store: the size
@@ -1460,6 +1458,34 @@ Outside this directory, for BlockSuite:
     the same hook, including grouped shapes (`shapeMarksReach.resize`, local change 99, 2026-12-13).
 
 100. Connectors offer dotted strokes in the line picker and draw the same spacing in the canvas and DOM renderers. Shapes and note borders retain their existing options.
+
+101. An arrow key's nudge is a drag without a pointer (`framework/std`
+    `gfx/interactivity/manager.ts` `nudge` and `endNudge`, called by
+    `affine/blocks/root` `edgeless/edgeless-keyboard.ts` `_move`; marked `Capy
+    (local change 101)`; Epo 2026-12-29: "draw every frame on client side, but
+    only send after the input finishes + 200ms (sending the final position)").
+    Upstream wrote every selected element at every press, one update each: 200
+    shapes and half a second of a held key sent 6,000. The elements now move
+    through their views' drag handlers, so what a drag keeps this tab's (notes'
+    sizes, connectors' free ends, the labels of connectors hanging on them:
+    local changes 75, 80, 83) a nudge keeps too, and the elements are written as
+    one change 200 ms after the last arrow key is let go (`NUDGE_REST_MS`;
+    counted from the release, since a held key waits longer than that before it
+    repeats). The label of a connector hanging on one of them goes in an update
+    of its own beside it, as at a drag's end. It is written at once on any other
+    key (so an Undo takes the nudge back), a press on the page, a change of the
+    selection, the window losing focus, the page going hidden or closing, and by
+    the app as it saves, snapshots or locks the board (`drawingBoard.ts`);
+    closing the board writes it too, or drops it with the notes' sizes when the
+    room lost, refused or replaced the board. An arrow key does nothing while the
+    pointer holds a drag, a resize or a turn (the nudge's end would write what
+    that gesture still keeps), and a drag starting ends a nudge. One change is
+    one Undo step (joined, as any, with one made within 500 ms of it), a note's
+    move included, which upstream left out of Undo. Unlike a drag it neither
+    snaps nor leaves out a connector bound to an element that stays: its free
+    end moves, as before. An element a peer deletes meanwhile is left out. Pinned
+    by `src/features/blocksuite/nudge.test.ts` and "a held arrow key moves the
+    selection on this screen alone" in `e2e/editor/canvas-room-states.spec.ts`.
 
 Icons: `@blocksuite/icons/lit` is aliased in `vite.config.ts` to
 `src/features/blocksuite/blocksuiteIcons.ts`, which re-exports AFFiNE's set and

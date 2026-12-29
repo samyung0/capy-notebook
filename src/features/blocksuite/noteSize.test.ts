@@ -918,7 +918,7 @@ it('stores a plain write of a note showing a size with that size', () => {
   const { model, stored, writes, at } = typist(false);
   measureNoteSize(model, 'h', 60, false);
   const before = writes();
-  // The arrow keys' nudge, from the bound shown.
+  // From the bound shown.
   const bound = Bound.deserialize(model.xywh);
   bound.y += 10;
   model.xywh = bound.serialize();

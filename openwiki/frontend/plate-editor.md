@@ -8603,8 +8603,7 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
       never rounded): a box 105 characters (`[x,y,w,h]`, each number at most
       25 as JS writes it: a sign, `0.`, five zeros and 17 digits), a moved
       one its `x` and `y` alone, 25 each (one that may get shorter, a
-      peer's longer numbers, by nothing: an arrow key sends each element's
-      move as an update of its own; a drag sets `moveDelta`, the snap
+      peer's longer numbers, by nothing; a drag sets `moveDelta`, the snap
       shifts its delta, an arrow key its `x` and `y`; a mind map's nodes,
       laid out after a drag, and a note, whose measured size may go with its
       move, keep the whole box's bound), a number 9
@@ -8714,7 +8713,11 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
       place stored meanwhile stands; a 60-frame drag of a shape with two
       labelled connectors on it grew the board 2,607 B before, 46 B after) and an end dragged by its
       handle with its label (local change 85; a cancelled pointer ends it as
-      a release does) included. Left out: one
+      a release does) included. An arrow key's nudge is held the same way
+      (local change 101, Epo 2026-12-29): shown as the key repeats and written
+      as one change 200 ms after it is let go, or at once on whatever the person
+      does next, so 200 shapes and half a second of a held key are one update,
+      6,000 before (each label held adds one, as at a drag's end). Left out: one
       element's gesture of several values always goes, leaving a stub a value
       each time. With
       deletions since the last measure it encodes once and the exact size reaches
@@ -8986,10 +8989,9 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   the measure. It saves 500 ms after the last
   new measure, at most 2 s after the first unsaved one, and at once, untracked,
   when editing ends, the note's view goes, the page is hidden, the board is saved
-  or snapshotted (`saveNoteSizes`), a drag, resize or turn starts, or any tracked
+  or snapshotted (`saveNoteSizes`), a drag, a nudge, a resize or a turn starts, or any tracked
   step of the board's store starts (align, `updateBlock`), so undoing the step or
-  the gesture keeps the typed height; the arrow keys' nudge, a plain write of the
-  model, stores the size with it. Until then the size is that tab's alone
+  the gesture keeps the typed height. Until then the size is that tab's alone
   (`xywh` stashed), so its frame, selection box and connector paths follow the
   text at once while other tabs see the size up to 2 s later. A gesture's end
   measures the note again, so a size its own write left out still goes in. A
@@ -9008,8 +9010,7 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   drawn the note see it as shown. No other note is stored around a step: Yjs's
   Undo never writes over another client's later write, so a stroke that
   stored every shown size took a peer's move out of the peer's Undo. A step
-  that writes a note it did not store writes the stored size with it; the
-  arrow keys' nudge stores the size shown with the move. A read-only tab never writes
+  that writes a note it did not store writes the stored size with it. A read-only tab never writes
   one, a local write of the note included. Copy, Duplicate and an Alt-drag's
   clone take the size shown. Such a tab writes nothing per key: it writes what
   it measures only after 3 s of differing from the stored size, so a note no

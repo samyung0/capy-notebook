@@ -43,6 +43,7 @@ import type {
 } from './types/drag.js';
 import type {
   BoxSelectionContext,
+  DragStartContext,
   ResizeConstraint,
   RotateConstraint,
   SelectContext,
@@ -67,6 +68,17 @@ const managers = new WeakMap<Store, InteractivityManager>();
 export function activeInteractionOf(store: Store) {
   return managers.get(store)?.activeInteraction$ ?? null;
 }
+
+/* Capy (vendor/blocksuite/README.md, local change 101). */
+const NUDGE_KEYS = new Set(['ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowUp']);
+/** How long after an arrow key is let go its nudge is written. */
+export const NUDGE_REST_MS = 200;
+
+type Nudge = {
+  elements: DragStartContext['elements'];
+  /** Stops listening for its end. */
+  stop: () => void;
+};
 
 const DRAG_MOVE_RAF_THRESHOLD = 100;
 const DRAG_MOVE_HEAVY_COST_MS = 4;
@@ -104,6 +116,8 @@ export class InteractivityManager extends GfxExtension {
   } | null>(null);
 
   override unmounted(): void {
+    // Capy (local change 101).
+    this.endNudge();
     this._disposable.dispose();
     this.interactExtensions.forEach(ext => {
       ext.unmounted();
@@ -135,6 +149,8 @@ export class InteractivityManager extends GfxExtension {
    * @returns
    */
   dispatchEvent(eventName: ExtensionPointerHandler, evt: PointerEventState) {
+    // Capy (local change 101): a key pressed since the pointer went down.
+    if (eventName === 'dragstart') this.endNudge();
     if (this.activeInteraction$.peek()) {
       return;
     }
@@ -573,6 +589,129 @@ export class InteractivityManager extends GfxExtension {
 
     listenEvent();
     dragStart();
+  }
+
+  private _nudge: Nudge | null = null;
+
+  /**
+   * Capy (local change 101): an arrow key moves `models` by `dx` and `dy`, as
+   * a drag does: on this tab's screen at once, and written as one change when
+   * the nudge ends (`endNudge`), NUDGE_REST_MS after the last arrow key is let
+   * go. A press before that goes on with the nudge under way. None starts
+   * while the pointer holds a drag, a resize or a turn: its end would write
+   * what that gesture still keeps this tab's.
+   */
+  nudge(models: GfxModel[], dx: number, dy: number) {
+    if (!this._nudge) {
+      if (
+        !models.length ||
+        this.activeInteraction$.peek() ||
+        this.gfx.tool.dragging$.peek()
+      )
+        return;
+      this._nudge = this._startNudge(models);
+    }
+    const elements = this._nudged(this._nudge);
+    // Each press from where the last left it: a connector's box does not
+    // follow it while one of its ends is bound to a shape that stays (a drag
+    // leaves such a connector out).
+    elements.forEach(({ model, view }) =>
+      view.onDragMove({
+        currentBound: Bound.deserialize(model.xywh),
+        dx,
+        dy,
+        elements,
+      })
+    );
+  }
+
+  /** Ends the nudge under way, if any, writing where it left its elements.
+   * `drop` writes nothing: the board's room was lost, refused or replaced. */
+  endNudge(places: 'save' | 'drop' = 'save') {
+    const nudge = this._nudge;
+    if (!nudge) return;
+    this._nudge = null;
+    nudge.stop();
+    // Before the write, as a drag's end: it stores the labels held.
+    this.activeInteraction$.value = null;
+    if (places === 'drop') return;
+    const elements = this._nudged(nudge);
+    this.std.store.transact(() =>
+      elements.forEach(({ model, view }) =>
+        view.onDragEnd({
+          currentBound: Bound.deserialize(model.xywh),
+          dx: 0,
+          dy: 0,
+          elements,
+        })
+      )
+    );
+  }
+
+  /** What a nudge moves, less what a peer deleted since it started. */
+  private _nudged({ elements }: Nudge) {
+    return elements.filter(
+      ({ model }) => this.gfx.getElementById(model.id) === model
+    );
+  }
+
+  private _startNudge(models: GfxModel[]): Nudge {
+    const elements = models.map(model => ({
+      model,
+      originalBound: Bound.deserialize(model.xywh),
+      view: this.gfx.view.get(model)!,
+    }));
+    this.activeInteraction$.value = { type: 'move', elements: models };
+    elements.forEach(({ originalBound, view }) =>
+      view.onDragStart({ currentBound: originalBound, elements })
+    );
+
+    // It ends on anything else the person does, before that is acted on: a
+    // press elsewhere, another key (an Undo's too), leaving the page.
+    const listening = new AbortController();
+    const options = { capture: true, signal: listening.signal };
+    let rest: ReturnType<typeof setTimeout> | undefined;
+    const end = () => this.endNudge();
+    window.addEventListener(
+      'keydown',
+      ({ altKey, ctrlKey, key, metaKey }) => {
+        if (key === 'Shift') return;
+        if (!NUDGE_KEYS.has(key) || altKey || ctrlKey || metaKey) end();
+        else clearTimeout(rest);
+      },
+      options
+    );
+    // Counted from the key's release: a held key waits before it repeats,
+    // longer than this on some systems.
+    window.addEventListener(
+      'keyup',
+      ({ key }) => {
+        if (!NUDGE_KEYS.has(key)) return;
+        clearTimeout(rest);
+        rest = setTimeout(end, NUDGE_REST_MS);
+      },
+      options
+    );
+    for (const type of ['pagehide', 'pointerdown'])
+      window.addEventListener(type, end, options);
+    // The window's own: a key let go elsewhere is not heard here.
+    window.addEventListener(
+      'blur',
+      ({ target }) => {
+        if (target === window) end();
+      },
+      options
+    );
+    document.addEventListener('visibilitychange', end, options);
+    const selected = this.gfx.selection.slots.updated.subscribe(end);
+    return {
+      elements,
+      stop: () => {
+        clearTimeout(rest);
+        listening.abort();
+        selected.unsubscribe();
+      },
+    };
   }
 
   handleElementRotate(

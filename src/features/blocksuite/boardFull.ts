@@ -237,9 +237,8 @@ const boxGrowth = (model: GfxModel) =>
  * box (the snap shifting its delta alone), an arrow key its `x` and `y`. So
  * only `x` and `y` may grow, to 25 characters each, the width and height
  * written again as JS writes their numbers. A box that does not read falls
- * back to `boxGrowth`; one that may get shorter grows by nothing (an arrow
- * key sends each element's move as its own update, so one box's shrinking
- * may come after another's growth). */
+ * back to `boxGrowth`; one that may get shorter grows by nothing, so its
+ * shrinking pays for no other's growth. */
 const moveGrowth = (model: GfxModel) => {
   const xywh = String(stored(model, 'xywh') ?? '');
   let box: unknown;
@@ -587,8 +586,8 @@ const NUDGES = new Set(['ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowUp']);
 export const TYPING = 'input, textarea, [contenteditable="true"], math-field';
 
 /** An arrow key nudges the selection, writing what it moves (`written`: null
- * when it moves nothing) at every press: on a full board the key is stopped
- * before the board hears it unless that fits (`refusesWrites`). A key typed
+ * when it moves nothing) once the nudge ends: on a full board each press is
+ * stopped before the board hears it unless that fits (`refusesWrites`). A key typed
  * into a field (`TYPING`) is the field's. Listens on `target` as it
  * captures; returns the stop. */
 export function gateNudges(

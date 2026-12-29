@@ -423,8 +423,8 @@ it("counts a group's elements, a mind map's nodes, each value written and the la
     values: 5,
   });
   // A box stored with numbers longer than JS writes them (a peer's) may get
-  // shorter when moved: it grows by nothing, never less, since an arrow key
-  // sends each element's move as an update of its own.
+  // shorter when moved: it grows by nothing, never less, so its shrinking
+  // pays for no other's growth.
   const digits = `0.${'1'.repeat(36)}`;
   const long = b.add({
     shapeType: 'rect',

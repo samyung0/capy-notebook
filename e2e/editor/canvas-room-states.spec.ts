@@ -330,6 +330,8 @@ async function nudgeAll(page: Page) {
   );
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('Shift+ArrowDown');
+  // Written 200 ms after the keys are let go.
+  await page.waitForTimeout(400);
   return selected;
 }
 
@@ -367,6 +369,57 @@ async function dragElement(
     () => (window as Shown).__board?.presence.selected() ?? []
   );
 }
+
+// Epo 2026-12-29: a held arrow key is drawn as it goes and sent once the key
+// is let go and 200 ms pass. Fails if a press is sent as it is made, or an
+// Undo right after leaves the shapes where the key put them.
+test('a held arrow key moves the selection on this screen alone until it is let go, then reaches the others as one change', async ({
+  page,
+}) => {
+  test.slow();
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await openCanvas(page);
+  await joinPeer(page, CANVAS);
+  await peerSquares(page);
+  await expect.poll(() => drawn(page)).toEqual(['shape', 'shape']);
+  const theirs = () =>
+    page.evaluate(() => {
+      const elements = (window as Shown).peer?.elements();
+      return [elements?.from.xywh, elements?.to.xywh];
+    });
+  const start = await theirs();
+  const left = () =>
+    page.evaluate(
+      () => (window as Shown).__board?.presence.boxOf(['from'])?.x ?? null
+    );
+  const from = (await left()) ?? 0;
+
+  await page.locator('.capy-board').click({ position: { x: 300, y: 200 } });
+  await page.keyboard.press('ControlOrMeta+a');
+  for (let press = 0; press < 10; press++) {
+    await page.keyboard.down('ArrowRight');
+    // The wait before a held key repeats is longer than the 200 ms.
+    await page.waitForTimeout(press ? 30 : 500);
+  }
+  expect(await left()).toBe(from + 10);
+  expect(await theirs()).toEqual(start);
+  await page.keyboard.up('ArrowRight');
+  await expect.poll(theirs).toEqual(
+    start.map((xywh) => {
+      const [x, ...rest] = JSON.parse(String(xywh));
+      return JSON.stringify([x + 10, ...rest]);
+    })
+  );
+
+  // An Undo before the 200 ms pass takes that nudge back, and it alone: one
+  // made within 500 ms of the last would join its step.
+  await page.waitForTimeout(600);
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(left).toBe(from + 10);
+  expect(errors).toEqual([]);
+});
 
 test('the keyboard and a drag move nothing on a board that takes no edits', async ({
   page,

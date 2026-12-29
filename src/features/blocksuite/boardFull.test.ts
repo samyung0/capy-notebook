@@ -224,8 +224,8 @@ it('takes a write that fits the size as it stands unmeasured, and measures one t
   expect(userToast).toHaveBeenCalledOnce();
 });
 
-// Epo 2026-11-25: an arrow key nudges the selection, writing each element at
-// every press; on a full board it is stopped before the board hears it when
+// Epo 2026-11-25: an arrow key nudges the selection, writing each element as
+// the nudge ends; on a full board it is stopped before the board hears it when
 // the stubs would pass the cap. Review of 8d813a7cc, finding 8: a key typed
 // into a field on the board (the toolbar's inputs, a colour's, the menu's,
 // the symbols panel's) is the field's. Fails if a nudge past the cap reaches

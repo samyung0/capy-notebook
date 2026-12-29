@@ -104,8 +104,8 @@ export function mountDrawingBoard(
   ) => Promise<CanvasCopy>;
   addCopy: (copy: CanvasCopy, files: Map<string, Blob>) => void;
   closeEditor: () => void;
-  /** A note's waiting size saved or dropped, every wait stopped, before a
-   * host's last write or its document's end. */
+  /** A note's waiting size and an arrow key's nudge saved or dropped, every
+   * wait stopped, before a host's last write or its document's end. */
   closeNoteSizes: (sizes: 'save' | 'drop') => void;
   fit: (padding: [number, number, number, number]) => void;
   has: (id: string) => boolean;

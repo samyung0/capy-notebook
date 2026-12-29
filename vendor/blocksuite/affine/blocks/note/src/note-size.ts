@@ -25,8 +25,8 @@ import type { Store } from '@blocksuite/store';
  *   page is hidden, the board is saved, a drag, resize or turn starts (the
  *   gesture then has its own stash and its own tracked pop), or any tracked
  *   step of the store starts (align, `updateBlock`): the step's Undo keeps the
- *   size. A plain write of the model (the arrow keys' nudge) stores it with
- *   it, untracked as the write is. A peer's or an Undo's write shows at once,
+ *   size. A plain write of the model stores it with it, untracked as the
+ *   write is. A peer's or an Undo's write shows at once,
  *   the measured size over it. Connector labels move at the save, inside its
  *   transaction.
  * - Every other tab shows what it measures at once too, as a size only it shows
@@ -43,9 +43,9 @@ import type { Store } from '@blocksuite/store';
  *   it shows, and the step's Undo keeps the size. No other note: a step
  *   elsewhere writing a note would stop another tab's Undo of it (Yjs never
  *   undoes over a later write). A step that writes a note it did not store
- *   writes the stored size where it kept the one shown; a plain write (the
- *   arrow keys' nudge) is stored as written, the size shown with it. A peer's
- *   or an Undo's write shows at once, what this tab measures over it.
+ *   writes the stored size where it kept the one shown; a plain write is
+ *   stored as written, the size shown with it. A peer's or an Undo's write
+ *   shows at once, what this tab measures over it.
  * - A read-only store writes nothing: a waiting size is dropped, what this tab
  *   measures still shown, and a local write of a note showing a size stays out
  *   of the store. Unlocked, the board measures its notes again; a size
@@ -474,8 +474,8 @@ function storeShown(note: NoteBlockModel) {
 
 /** A write of the model while the note shows what this tab measures, which
  * the stash keeps here. Read-only, it stays out of the store, and the size
- * shows again. A plain write (the arrow keys' nudge, untracked itself) is
- * stored as written, the size shown with it. Inside a step that began
+ * shows again. A plain write is stored as written, the size shown with it.
+ * Inside a step that began
  * without storing the size (one that does not act on the note), it is written
  * in that step with the stored size where it kept the one shown, so the
  * step's Undo moves the note back alone. */

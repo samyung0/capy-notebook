@@ -56,6 +56,7 @@ import {
   GfxBlockElementModel,
   GfxControllerIdentifier,
   type GfxPrimitiveElementModel,
+  InteractivityIdentifier,
   isGfxGroupCompatibleModel,
   type ToolOptions,
   type ToolType,
@@ -69,7 +70,6 @@ import {
   DEFAULT_NOTE_TIP,
 } from './utils/consts.js';
 import { deleteElements } from './utils/crud.js';
-import { isCanvasElement } from './utils/query.js';
 
 export class EdgelessPageKeyboardManager extends PageKeyboardManager {
   get gfx() {
@@ -577,7 +577,10 @@ export class EdgelessPageKeyboardManager extends PageKeyboardManager {
     }
   }
 
-  private _move(key: string, shift = false) {
+  private _move(
+    key: 'ArrowDown' | 'ArrowLeft' | 'ArrowRight' | 'ArrowUp',
+    shift = false
+  ) {
     const edgeless = this.rootComponent;
 
     if (edgeless.service.locked) return;
@@ -664,33 +667,15 @@ export class EdgelessPageKeyboardManager extends PageKeyboardManager {
       ),
     ]);
 
-    movedElements.forEach(element => {
-      const bound = Bound.deserialize(element.xywh).clone();
-
-      switch (key) {
-        case 'ArrowUp':
-          bound.y -= inc;
-          break;
-        case 'ArrowLeft':
-          bound.x -= inc;
-          break;
-        case 'ArrowRight':
-          bound.x += inc;
-          break;
-        case 'ArrowDown':
-          bound.y += inc;
-          break;
-      }
-
-      if (isCanvasElement(element)) {
-        if (element instanceof ConnectorElementModel) {
-          element.moveTo(bound);
-        }
-        element['xywh'] = bound.serialize();
-      } else {
-        element['xywh'] = bound.serialize();
-      }
-    });
+    // Capy (local change 101): shown at once and written once, when the keys
+    // are let go. Upstream wrote each element at every press.
+    const [x, y] = {
+      ArrowDown: [0, inc],
+      ArrowLeft: [-inc, 0],
+      ArrowRight: [inc, 0],
+      ArrowUp: [0, -inc],
+    }[key];
+    this.std.get(InteractivityIdentifier).nudge([...movedElements], x, y);
   }
 
   private _setEdgelessTool<T extends BaseTool>(

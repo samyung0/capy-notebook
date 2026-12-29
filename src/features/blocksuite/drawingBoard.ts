@@ -107,6 +107,7 @@ import {
   type GfxController,
   GfxControllerIdentifier,
   type GfxModel,
+  InteractivityIdentifier,
   ZOOM_MAX,
   ZOOM_MIN,
   ZOOM_STEP,
@@ -854,6 +855,7 @@ export function mountDrawingBoard(
     ? followTextEditors(board, options.room.doc)
     : null;
   const gfx = std.get(GfxControllerIdentifier);
+  const interactivity = std.get(InteractivityIdentifier);
   // A step stores the sizes its selected notes show (an align's), no others.
   selectNoteSizes(store, () => gfx.selection.selectedElements);
   const dropStatistics =
@@ -1286,6 +1288,11 @@ export function mountDrawingBoard(
     }
   };
 
+  const endWaits = (sizes: 'save' | 'drop') => {
+    interactivity.endNudge(sizes);
+    closeNoteSizes(store, sizes);
+  };
+
   // An open plane writes its view on closing, and nothing else is in progress.
   const finishPlot = () => {
     closeBoardEditor(gfx);
@@ -1450,11 +1457,12 @@ export function mountDrawingBoard(
     },
     /** Leaves the open plane or chart, writing it as Done does. */
     closeEditor: () => closeBoardEditor(gfx),
-    /** Saves a note's size waiting on a pause in typing, or drops it when the
-     * room lost, refused or replaced the board, and stops every wait: nothing
-     * more is measured or written (local change 75). For a host whose last
-     * write, or whose document's end, comes before `unmount`. */
-    closeNoteSizes: (sizes: 'save' | 'drop') => closeNoteSizes(store, sizes),
+    /** Saves a note's size waiting on a pause in typing and an arrow key's
+     * nudge under way, or drops them when the room lost, refused or replaced
+     * the board, and stops every wait: nothing more is measured or written
+     * (local changes 75 and 101). For a host whose last write, or whose
+     * document's end, comes before `unmount`. */
+    closeNoteSizes: endWaits,
     /** The first view again, with this room around it: a board mounted ahead, shown
      * at the screen's width then (a tablet turned since). Before the first view, it
      * only sets that view's room. */
@@ -1582,6 +1590,7 @@ export function mountDrawingBoard(
      * what the server keeps. */
     save: () => {
       finishPlot();
+      interactivity.endNudge();
       // A note's size waiting on a pause in typing goes in (local change 75).
       saveNoteSizes(store);
       const update = savedCopy(store.spaceDoc, options.board);
@@ -1593,7 +1602,8 @@ export function mountDrawingBoard(
     /** Stops an editor's board taking edits, or lets it take them again, in
      * place: its view, its history and its tools stay mounted (a room that is
      * sending stored steps, offline past its bound, outdated or lost). An open
-     * plane or chart is written as Done does before the board stops. A
+     * plane or chart is written as Done does, and an arrow key's nudge where it
+     * stands, before the board stops. A
      * view-only board (`readOnly`) has no tools to give back and stays as it
      * is. */
     setLocked: (locked: boolean) => {
@@ -1604,6 +1614,7 @@ export function mountDrawingBoard(
         // (local change 75).
         dropNoteSizes(store);
         finishPlot();
+        interactivity.endNudge();
         gfx.selection.clear();
       }
       readOnly = locked;
@@ -1642,8 +1653,9 @@ export function mountDrawingBoard(
         );
     },
     /** The board as it is, leaving a tool in use alone; a note's size waiting
-     * on a pause in typing goes in. */
+     * on a pause in typing goes in, and an arrow key's nudge under way. */
     snapshot: () => {
+      interactivity.endNudge();
       saveNoteSizes(store);
       return toBase64(Y.encodeStateAsUpdate(store.spaceDoc));
     },
@@ -1677,12 +1689,10 @@ export function mountDrawingBoard(
         { quality: 0.75 }
       );
     },
-    /** `sizes`: a note's size waiting on a pause in typing is saved, or
-     * dropped when the room lost, refused or replaced the board (local change
-     * 75); every wait stops either way. */
+    /** `sizes`: what `closeNoteSizes` saves or drops. */
     unmount: (sizes: 'save' | 'drop') => {
       // While `onChange` still hears it.
-      closeNoteSizes(store, sizes);
+      endWaits(sizes);
       blobs.close();
       cancelAnimationFrame(frame);
       subscription.unsubscribe();
