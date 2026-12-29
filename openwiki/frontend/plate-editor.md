@@ -1901,8 +1901,9 @@ no access: by decision (Epo, 2026-10-14) the app never tells a user whether
 something they can't reach is blocked or gone.
 
 **Update allowance and pieces** (Epo 2026-10-18, 2026-10-19). Each user
-may send messages of every kind (Epo 2026-12-29) at a burst of 10,000 messages or 8 MiB, then 200
-messages and 2 MiB a second (`rate.rs`, `COLLABORATION_UPDATE_BURST`,
+may send messages of every kind (Epo 2026-12-29) at a burst of 1,000 messages (Epo
+2026-12-29, 10,000 before; a tab paces from 900, so one that arrives late never
+puts it over) or 8 MiB, then 200 messages and 2 MiB a second (`rate.rs`, `COLLABORATION_UPDATE_BURST`,
 `COLLABORATION_UPDATE_BURST_BYTES`, `COLLABORATION_UPDATES_PER_SECOND`,
 `COLLABORATION_UPDATE_BYTES_PER_SECOND`, the same in every environment; test
 and stress stacks raise them; a lower value makes every tab time out, since

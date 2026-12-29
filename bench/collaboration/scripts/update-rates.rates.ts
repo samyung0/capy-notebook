@@ -58,7 +58,7 @@ async function save(scenario: string, summary: object) {
  */
 const ALLOWANCE = {
   burstBytes: 8 * 1024 * 1024,
-  burstUpdates: 10_000,
+  burstUpdates: 1_000,
   bytesPerSecond: 2 * 1024 * 1024,
   updatesPerSecond: 200,
 };
@@ -148,6 +148,7 @@ async function record(page: Page, scenario: string, extra: object = {}) {
   const summary = {
     ...summarize(sent.filter((event) => event.kind === 'update')),
     awareness: summarize(sent.filter((event) => event.kind === 'awareness')),
+    burstNeeded: burstNeeded(sent),
     ...extra,
   };
   await save(scenario, summary);
@@ -255,6 +256,21 @@ function headroom(events: Sent[]) {
   };
 }
 
+/** The smallest burst, in messages, that lets every message of `events`
+ * (updates and awareness, both counted) go at once at the sustained rate. */
+function burstNeeded(events: Sent[]) {
+  let held = 0;
+  let most = 0;
+  let last = 0;
+  for (const { at } of [...events].sort((a, b) => a.at - b.at)) {
+    held =
+      Math.max(0, held - ((at - last) / 1000) * ALLOWANCE.updatesPerSecond) + 1;
+    last = at;
+    most = Math.max(most, held);
+  }
+  return Math.ceil(most);
+}
+
 async function openNote(page: Page, note: { id: string; readyText: string }) {
   await page.goto(
     `/workspaces/${PERF_WORKSPACE_ID}?material=${encodeURIComponent(note.id)}`
@@ -300,12 +316,17 @@ async function pasteInto(
 /**
  * Presses `keys` one every `every` ms on the clock, so the cadence holds
  * while each press takes a round trip (about 10 ms); 0 presses them as fast
- * as the page takes them.
+ * as the page takes them. `press`: how one goes.
  */
-async function paced(page: Page, keys: string[], every: number) {
+async function paced(
+  page: Page,
+  keys: string[],
+  every: number,
+  press = (key: string) => page.keyboard.press(key)
+) {
   const start = Date.now();
   for (const [index, key] of keys.entries()) {
-    await page.keyboard.press(key);
+    await press(key);
     const wait = start + (index + 1) * every - Date.now();
     if (wait > 0) await page.waitForTimeout(wait);
   }
@@ -422,6 +443,164 @@ test('note: a session replayed as one update (drafts)', async ({ page }) => {
     updateBytes: updates.reduce((sum, update) => sum + update.byteLength, 0),
     updates: updates.length,
   });
+});
+
+// ------------------------------------------------------------------ Canvas
+
+/** What the board's root element holds, as far as the bench uses it. */
+type BoardRoot = HTMLElement & {
+  gfx: {
+    layer: { blocks: unknown[]; canvasElements: unknown[] };
+    selection: { selectedElements: unknown[] };
+    surface: { addElement(props: object): string };
+    viewport: { setViewport(zoom: number, center: [number, number]): void };
+  };
+  std: { store: { transact(work: () => void): void } };
+};
+
+/** Between pointer moves: a 120 Hz screen or pen. */
+const MOVE_MS = 8;
+/** Shapes on the board the group scenarios select, 25 a row. */
+const SHAPES = 200;
+
+/** A press at the first point, a move to each next one on the clock, and a
+ * release. Points are fractions of the board. */
+async function draw(page: Page, points: [number, number][]) {
+  const box = await page.locator('affine-edgeless-root').boundingBox();
+  if (!box) throw new Error('No board');
+  const move = ([x, y]: [number, number]) =>
+    page.mouse.move(box.x + box.width * x, box.y + box.height * y);
+  await move(points[0]);
+  await page.mouse.down();
+  const start = Date.now();
+  for (const [index, point] of points.slice(1).entries()) {
+    await move(point);
+    const wait = start + (index + 1) * MOVE_MS - Date.now();
+    if (wait > 0) await page.waitForTimeout(wait);
+  }
+  await page.mouse.up();
+}
+
+/** `count` points from `from` to `to`, waving by `wave`. */
+const along = (
+  from: [number, number],
+  to: [number, number],
+  count: number,
+  wave = 0
+) =>
+  Array.from({ length: count + 1 }, (_, index): [number, number] => [
+    from[0] + ((to[0] - from[0]) * index) / count,
+    from[1] + ((to[1] - from[1]) * index) / count + Math.sin(index / 3) * wave,
+  ]);
+
+async function openCanvas(page: Page) {
+  await page.goto('/workspaces/ws_bio?view=canvas');
+  await page.waitForFunction(() => '__board' in window && window.__board, null, {
+    timeout: 180_000,
+  });
+  // The dev scenario panel sits over the toolbar's right end.
+  await page.addStyleTag({
+    content: '[data-testid="mock-scenario-panel"] { display: none; }',
+  });
+  await installCounter(page);
+  await page.waitForTimeout(1500);
+  return page.locator('affine-edgeless-root');
+}
+
+test('canvas: pen, eraser, a group moved, pasted and deleted', async ({
+  page,
+}) => {
+  const root = await openCanvas(page);
+  const tool = (name: 'default' | 'eraser' | 'pen') =>
+    page.locator(`edgeless-${name}-tool-button`).first().click();
+  const count = () =>
+    root.evaluate(({ gfx }: BoardRoot) => gfx.layer.canvasElements.length);
+
+  await tool('pen');
+  await reset(page);
+  // Handwriting: short strokes one after another.
+  for (let index = 0; index < 40; index++) {
+    const x = 0.2 + (index % 20) * 0.03;
+    const y = index < 20 ? 0.3 : 0.45;
+    await draw(page, along([x, y], [x + 0.02, y + 0.06], 12, 0.01));
+  }
+  await record(page, 'canvas handwriting, 40 short strokes');
+  await reset(page);
+  await draw(page, along([0.15, 0.6], [0.85, 0.6], 600, 0.08));
+  await record(page, 'canvas one 5 s stroke');
+  await reset(page);
+  await tool('eraser');
+  await draw(page, along([0.15, 0.33], [0.85, 0.33], 120));
+  await draw(page, along([0.85, 0.48], [0.15, 0.48], 120));
+  await record(page, 'canvas erasing across 40 strokes');
+  await reset(page);
+  await hold(page, 'ControlOrMeta+z', 60, 15);
+  await record(page, 'canvas held undo 66/s');
+
+  await tool('default');
+  await root.evaluate((element: BoardRoot, shapes) => {
+    const { gfx, std } = element;
+    std.store.transact(() => {
+      for (let index = 0; index < shapes; index++)
+        gfx.surface.addElement({
+          filled: true,
+          shapeType: 'rect',
+          type: 'shape',
+          xywh: JSON.stringify([
+            (index % 25) * 40,
+            Math.floor(index / 25) * 30,
+            30,
+            20,
+          ]),
+        });
+    });
+    // A shape's middle at the board's middle, where the drag takes hold.
+    gfx.viewport.setViewport(0.6, [495, 10 + Math.floor(shapes / 50) * 30]);
+  }, SHAPES);
+  await page.waitForTimeout(500);
+  await root.click({ position: { x: 5, y: 200 } });
+  await page.keyboard.press('ControlOrMeta+a');
+  const selected = () =>
+    root.evaluate(({ gfx }: BoardRoot) => gfx.selection.selectedElements.length);
+  expect(await selected()).toBeGreaterThanOrEqual(SHAPES);
+
+  await reset(page);
+  // Down again and again and let go once, as a held key is: the board sends
+  // the move after its release.
+  await paced(page, new Array<string>(30).fill('ArrowRight'), 15, (key) =>
+    page.keyboard.down(key)
+  );
+  await page.keyboard.up('ArrowRight');
+  await record(page, `canvas held arrow, ${SHAPES} shapes`);
+  await reset(page);
+  for (let press = 0; press < 10; press++) {
+    await page.keyboard.press('ArrowRight');
+    await page.waitForTimeout(300);
+  }
+  await record(page, `canvas 10 arrow taps, 3 a second, ${SHAPES} shapes`);
+  await reset(page);
+  await draw(page, along([0.5, 0.5], [0.6, 0.6], 250, 0.02));
+  await record(page, `canvas dragging ${SHAPES} shapes for 2 s`);
+  expect(await selected()).toBeGreaterThanOrEqual(SHAPES);
+
+  const before = await count();
+  await page.keyboard.press('ControlOrMeta+c');
+  await page.waitForTimeout(1000);
+  await reset(page);
+  await page.keyboard.press('ControlOrMeta+v');
+  await page.waitForTimeout(5000);
+  await record(page, `canvas pasting ${SHAPES} shapes`, {
+    added: (await count()) - before,
+  });
+  await page.keyboard.press('ControlOrMeta+a');
+  await reset(page);
+  await page.keyboard.press('Delete');
+  await page.waitForTimeout(2000);
+  await record(page, 'canvas select all, Delete', { left: await count() });
+  await reset(page);
+  await hold(page, 'ControlOrMeta+z', 60, 15);
+  await page.waitForTimeout(2000);
+  await record(page, 'canvas held undo over all of it', { back: await count() });
 });
 
 // ------------------------------------------------------------------ Office

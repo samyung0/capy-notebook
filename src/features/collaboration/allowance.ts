@@ -1,7 +1,7 @@
 /**
  * The collaboration server's update allowance per user (Epo 2026-10-18;
  * its defaults in collaboration-rs/crates/server/src/config.rs): a burst of
- * 10,000 messages or 8 MiB, then 200 messages and 2 MiB a second, shared by
+ * 1,000 messages or 8 MiB, then 200 messages and 2 MiB a second, shared by
  * the user's sockets and draft sends; every message takes from it (a JOIN, a
  * LEAVE and a token none of their bytes), and the tab's socket reserves each
  * before sending it (full-document answers draw on a separate open budget the
@@ -11,8 +11,13 @@
  * Another tab of the same user draws from the same server allowance unseen
  * here; going over puts the user in a timeout, after which every tab starts
  * again from a full allowance.
+ *
+ * `BURST.messages` stays 100 under the server's: after a burst the tab sends
+ * as fast as the server refills, so a first message that arrives later than
+ * the ones behind it would otherwise put the user over (half a second later
+ * at 200 a second is the 100).
  */
-const BURST = { bytes: 8 * 1024 * 1024, messages: 10_000 };
+const BURST = { bytes: 8 * 1024 * 1024, messages: 900 };
 const PER_SECOND = { bytes: 2 * 1024 * 1024, messages: 200 };
 
 export class Allowance {

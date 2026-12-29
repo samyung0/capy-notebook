@@ -240,7 +240,7 @@ impl Config {
         }
         let port = positive(env, "PORT", 1234)?;
         let update_limits = crate::rate::Limits {
-            burst_updates: positive(env, "COLLABORATION_UPDATE_BURST", 10_000)?,
+            burst_updates: positive(env, "COLLABORATION_UPDATE_BURST", 1_000)?,
             burst_bytes: positive(env, "COLLABORATION_UPDATE_BURST_BYTES", 8 << 20)?,
             updates_per_second: positive(env, "COLLABORATION_UPDATES_PER_SECOND", 200)?,
             bytes_per_second: positive(env, "COLLABORATION_UPDATE_BYTES_PER_SECOND", 2 << 20)?,
@@ -460,7 +460,7 @@ mod tests {
         assert_eq!(
             config.update_limits,
             crate::rate::Limits {
-                burst_updates: 10_000,
+                burst_updates: 1_000,
                 burst_bytes: 8 << 20,
                 updates_per_second: 200,
                 bytes_per_second: 2 << 20,

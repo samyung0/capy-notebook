@@ -1108,7 +1108,7 @@ and draft sends, have an allowance kept in the process (Epo 2026-10-18,
 a burst of `COLLABORATION_UPDATE_BURST` messages or
 `COLLABORATION_UPDATE_BURST_BYTES`, then
 `COLLABORATION_UPDATES_PER_SECOND` and
-`COLLABORATION_UPDATE_BYTES_PER_SECOND`. They default to 10,000 messages
+`COLLABORATION_UPDATE_BYTES_PER_SECOND`. They default to 1,000 messages
 or 8 MiB, then 200 and 2 MiB a second, the same in every environment, so
 nothing renders or sets them. The byte burst may not be set below 8 MiB,
 the largest update a room takes (the server refuses to start). A user

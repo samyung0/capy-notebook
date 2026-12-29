@@ -338,14 +338,17 @@ editors, and a counter on the mock rooms, which see each update before the
 room provider cuts it into pieces. Per scenario (typing at 15 keys a second,
 keys held at 33 and 66 a second, undo and redo, pastes, photos, DOCX pastes
 of 100 to 2,500 paragraphs with their undo, redo, Replace All and select all
-with bold, a replayed session) it
+with bold, a replayed session, and on a canvas pen strokes, the eraser, undo
+and 200 shapes nudged, dragged, pasted and deleted) it
 reports the most updates and bytes in any 1 s, the 99th percentile of 1 s
 windows, the most in 100 ms, the largest update and how the server's
 allowance as shipped scores it (unpaced, and the paced socket's longest
-wait), into the gitignored `collaboration/.results/rates.jsonl`. It sized the
+wait) and the smallest burst it needs, into the gitignored `collaboration/.results/rates.jsonl`. It sized the
 collaboration server's per-user update allowance
 ([2026-10-18 report](collaboration/reports/2026-10-18-update-rates.md), its
-record in `collaboration/reports/2026-10-18-windows-pc/rates.jsonl`).
+record in `collaboration/reports/2026-10-18-windows-pc/rates.jsonl`; the canvas
+and reconnects in the
+[2026-12-29 report](collaboration/reports/2026-12-29-message-burst.md)).
 
 `bench/collaboration/scripts/board-growth.growth.ts` (`pnpm bench:growth`,
 `playwright.growth.config.ts`) measures how a board's Yjs state grows: the

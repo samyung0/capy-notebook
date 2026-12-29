@@ -8070,7 +8070,7 @@ mod pace_tests {
     }
 
     const LIMITS: crate::rate::Limits = crate::rate::Limits {
-        burst_updates: 10_000,
+        burst_updates: 1_000,
         burst_bytes: 8 << 20,
         updates_per_second: 200,
         bytes_per_second: 2 << 20,

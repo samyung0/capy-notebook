@@ -3718,6 +3718,24 @@ Older and queued apart (Q626): Undo of concurrent row operations can lose a tabl
 `grid`, and when both people delete a DOCX table and both undo, the body holds it
 twice.
 
+### Before files are editable again
+
+Files are view-only (`sourceupload.FilesEditable`, Q853 A). Before that is
+turned on, revisit the message burst (Epo 2026-12-29): a user may send 1,000
+collaboration messages at once, then 200 a second
+([plate-editor](plate-editor.md#connection-lifetime-and-refusals)), a value
+picked while no Office file can be edited. Two Word actions send far more
+([2026-10-18 report](../../bench/collaboration/reports/2026-10-18-update-rates.md)):
+
+- a paste sends two updates a paragraph: 4,999 for 2,500 lines, the last of
+  them about 20 s late at this burst;
+- Replace All sends one update a replacement: 2,500 for 2,500, about 8 s.
+
+Nothing is lost meanwhile (the tab waits), but others see the change arrive
+slowly. Either make each one update, or raise the burst on the server (`COLLABORATION_UPDATE_BURST`'s
+default in `config.rs`) and in the tab (`allowance.ts`, 100 under it)
+together, then measure again with `pnpm bench:rates`.
+
 ## Maintenance window
 
 An engine upgrade that changes seed output runs in a maintenance window; the
