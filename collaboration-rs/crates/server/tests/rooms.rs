@@ -4038,6 +4038,13 @@ impl Client {
         assert_eq!(keys, ["remainingMs", "type"], "{notice}");
         notice["remainingMs"].as_u64().expect("the time left")
     }
+
+    /// Whether an `update-timeout` notice waits in the inbox.
+    fn timed_out(&self) -> bool {
+        self.inbox.iter().any(|message| {
+            message.kind == 9 && text_payload(&message.payload).contains("update-timeout")
+        })
+    }
 }
 
 /// Security regression (Epo 2026-10-18): a user past their allowance is put
@@ -5197,6 +5204,189 @@ async fn a_join_costs_one_message_of_the_users_allowance() {
     assert!(timed_out, "a hundred JOINs went uncounted");
 }
 
+/// Security regression: a JOIN counts before its lookup, so one a later JOIN
+/// on its channel replaces counts too, and so does a token refresh. Past the
+/// user's joins a JOIN is refused for the client's backoff, with no timeout:
+/// their other channel goes on editing, and a join goes again as the joins
+/// refill. Fails if either goes uncounted.
+#[tokio::test]
+async fn joins_and_tokens_past_the_users_joins_are_refused() {
+    let Some(env) = env() else { return };
+    let limits = [
+        ("COLLABORATION_JOIN_BURST", "20"),
+        ("COLLABORATION_JOINS_PER_SECOND", "1"),
+    ];
+    let server = start_configured(&env, env.api.as_deref(), &limits).await;
+    for kind in [0, 11] {
+        let (user, room, mut client) = writer(&env, server.port, "joins").await;
+        let write = token(&room, &user, "write");
+        // One frame: thirty JOINs on one channel, each replacing the last, or
+        // refreshes of the joined one, then a JOIN on another.
+        let mut flood = Vec::new();
+        for _ in 0..30 {
+            flood.extend(if kind == 0 {
+                frame(
+                    9,
+                    kind,
+                    &join_payload(&room, &write, Some(client_protocol())),
+                )
+            } else {
+                let mut payload = Vec::new();
+                varbytes(&mut payload, write.as_bytes());
+                frame(client.channel, kind, &payload)
+            });
+        }
+        flood.extend(frame(
+            10,
+            0,
+            &join_payload(&room, &write, Some(client_protocol())),
+        ));
+        client
+            .ws
+            .send(Ws::Binary(flood.into()))
+            .await
+            .expect("send");
+        let refused = client.until(2).await.expect("a refusal");
+        assert_eq!(text_payload(&refused), "permission-denied");
+        client.type_text("!").await;
+        assert!(client.until(6).await.is_some(), "still editing");
+        assert!(!client.timed_out(), "timed out");
+        tokio::time::sleep(Duration::from_millis(1200)).await;
+        client.drain().await;
+        client.remount(&room, &write).await;
+    }
+    let metrics = metrics_text(server.port).await;
+    let refusals: u32 = metrics
+        .lines()
+        .find_map(|line| line.strip_prefix("capy_collaboration_join_refusals_total "))
+        .and_then(|count| count.parse().ok())
+        .expect("the count");
+    // Nineteen of each thirty-one went on after the writer's own join, and
+    // one more for each second it took.
+    assert!((18..=24).contains(&refusals), "{refusals}");
+}
+
+/// A LEAVE counts like any message and is carried out in a timeout too: its
+/// session leaves the room. Fails if LEAVEs go uncounted (the rounds below
+/// pass) or a timeout drops one (its presence stays).
+#[tokio::test]
+async fn a_leave_counts_and_goes_through_in_a_timeout() {
+    let Some(env) = env() else { return };
+    let server = start_configured(&env, env.api.as_deref(), &SLOW_ALLOWANCE).await;
+    let (owner, editor, room) = shared_note(&env, "leave").await;
+    let mut reader = Client::open(server.port).await;
+    reader.joined(&room, &token(&room, &owner, "write")).await;
+    // Its own state: a room with none answers no query.
+    let own = awareness_update(reader.id(), 1, "{\"s\":\"reads\"}");
+    reader.send(7, &own).await;
+    let mut leaver = Client::open(server.port).await;
+    leaver.joined(&room, &token(&room, &editor, "write")).await;
+    assert!(leaver.settle(|c| c.block_text() == "leave").await);
+    let id = leaver.id();
+    leaver
+        .send(7, &awareness_update(id, 1, "{\"s\":\"here\"}"))
+        .await;
+    let present = |states: &[(u64, String)]| {
+        states
+            .iter()
+            .any(|(client, state)| *client == id && state != "null")
+    };
+    wait_presence(&mut reader, |states| present(states)).await;
+    leaver.flood(60).await;
+    assert!(leaver.timeout_notice().await > 0);
+    leaver.leave(true).await;
+    wait_presence(&mut reader, |states| !present(states)).await;
+    // JOIN, step 1, its step 2 and LEAVE, twelve times: past the forty and
+    // what refills meanwhile, and under it without the LEAVEs.
+    let (user, room, mut rounds) = writer(&env, server.port, "rounds").await;
+    let write = token(&room, &user, "write");
+    let mut timed_out = false;
+    for _ in 0..11 {
+        rounds.leave(false).await;
+        rounds.join(&room, &write).await;
+        let vector = rounds.doc.transact().state_vector().encode_v1();
+        rounds.send(5, &sync(0, &vector)).await;
+        rounds
+            .settle(|c| c.timed_out() || c.inbox.iter().any(|m| m.kind == 1))
+            .await;
+        timed_out = rounds.timed_out();
+        if timed_out {
+            break;
+        }
+    }
+    assert!(timed_out, "never timed out");
+}
+
+/// `client`'s channel's awareness states, until `check` holds.
+async fn wait_presence(client: &mut Client, check: impl Fn(&[(u64, String)]) -> bool) {
+    let mut states = Vec::new();
+    for _ in 0..10 {
+        states = client.awareness_states(client.channel).await;
+        if check(&states) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(300)).await;
+    }
+    panic!("the presence never settled: {states:?}");
+}
+
+/// A repeated LEAVE is a no-op: the first takes the channel off the socket
+/// and the rest find none, so their user is not timed out and the socket goes
+/// on, joining and editing again.
+#[tokio::test]
+async fn a_repeated_leave_is_a_no_op() {
+    let Some(env) = env() else { return };
+    let server = start_configured(&env, env.api.as_deref(), &SLOW_ALLOWANCE).await;
+    let (user, room, mut client) = writer(&env, server.port, "close").await;
+    client.type_text("!").await;
+    client.until(6).await.expect("ack");
+    let mut leave = vec![0];
+    var(&mut leave, client.id());
+    let frame = frame(client.channel, 3, &leave).repeat(64);
+    for _ in 0..200 {
+        client
+            .ws
+            .send(Ws::Binary(frame.clone().into()))
+            .await
+            .expect("send");
+    }
+    client.remount(&room, &token(&room, &user, "write")).await;
+    assert!(client.settle(|c| c.block_text() == "close!").await);
+    client.type_text("?").await;
+    client.until(6).await.expect("ack");
+    assert!(!client.timed_out(), "timed out");
+}
+
+/// Security regression: a socket closes after ten invalid tokens in a row; a
+/// valid one starts the count again.
+#[tokio::test]
+async fn a_socket_closes_after_ten_invalid_tokens_in_a_row() {
+    let Some(env) = env() else { return };
+    let server = start(&env).await;
+    let (user, room, mut client) = writer(&env, server.port, "tokens").await;
+    let write = token(&room, &user, "write");
+    let invalid = join_payload(&room, "not.a.token", Some(client_protocol()));
+    for _ in 0..2 {
+        for channel in 0..9 {
+            client.send_on(20 + channel, 0, &invalid).await;
+            assert!(client.until(2).await.is_some(), "refused");
+        }
+        client.leave(false).await;
+        client.remount(&room, &write).await;
+    }
+    for channel in 0..10 {
+        client.send_on(20 + channel, 0, &invalid).await;
+    }
+    let closed = tokio::time::timeout(Duration::from_secs(5), async {
+        while let Some(Ok(message)) = client.ws.next().await {
+            if matches!(message, Ws::Close(_)) {
+                break;
+            }
+        }
+    });
+    assert!(closed.await.is_ok(), "the socket stayed open");
+}
+
 /// A note in a workspace of `owner`'s that `editor` edits too: (owner,
 /// editor, room).
 async fn shared_note(env: &Env, text: &str) -> (String, String, String) {
@@ -6308,14 +6498,15 @@ async fn reserved_copy_ids_are_refused_until_override_seeds_exist() {
 #[tokio::test]
 async fn a_room_keeps_at_most_256_awareness_client_ids() {
     let Some(env) = env() else { return };
-    // One user's 258 channels, past the 22 joined documents a user holds and
-    // the 4 connections to one document.
+    // One user's 258 channels, past the 22 joined documents a user holds,
+    // the 4 connections to one document and the 240 joins at once.
     let server = start_configured(
         &env,
         env.api.as_deref(),
         &[
             ("COLLABORATION_JOINED_PER_USER", "300"),
             ("COLLABORATION_CONNECTIONS_PER_DOCUMENT", "300"),
+            ("COLLABORATION_JOIN_BURST", "300"),
         ],
     )
     .await;
@@ -7330,16 +7521,24 @@ async fn a_join_with_a_bad_token_is_refused_before_any_lookup() {
         (status, &answer["class"]),
         (403, &serde_json::json!("permission"))
     );
-    // Junk JOINs every half second do not hold the deadline open.
+    // Junk JOINs now and then (ten in a row would close it on their own) do
+    // not hold the deadline open.
     let deadline = tokio::time::Instant::now() + Duration::from_secs(14);
     let closed = loop {
         socket.send(0, &junk).await;
-        match tokio::time::timeout(Duration::from_millis(500), socket.ws.next()).await {
-            Ok(Some(Ok(Ws::Close(frame)))) => {
-                break frame.map(|frame| u16::from(frame.code));
+        let next = tokio::time::Instant::now() + Duration::from_millis(1500);
+        let close = loop {
+            match tokio::time::timeout_at(next, socket.ws.next()).await {
+                Ok(Some(Ok(Ws::Close(frame)))) => {
+                    break Some(frame.map(|frame| u16::from(frame.code)));
+                }
+                Ok(Some(Ok(_))) => {}
+                Ok(_) => break Some(None),
+                Err(_) => break None,
             }
-            Ok(Some(Ok(_))) | Err(_) => {}
-            Ok(_) => break None,
+        };
+        if let Some(code) = close {
+            break code;
         }
         assert!(tokio::time::Instant::now() < deadline, "still open");
     };

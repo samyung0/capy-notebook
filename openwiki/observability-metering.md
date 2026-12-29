@@ -427,8 +427,9 @@ answers `too_fast`, logged as `draft send refused` and counted in
 `capy_collaboration_draft_refusals_total{class="too_fast"}`. Capy's tab
 paces its own messages under the allowance and splits updates into 2 MiB
 pieces, so a count that keeps growing means a runaway or hostile client (or
-one user's several busy tabs), and the warn lines name it. A JOIN costs one
-message of the allowance, so a join loop is a timeout too. A socket refused
+one user's several busy tabs), and the warn lines name it. A JOIN or token
+refresh past its user's joins (240, then 4 a second) is refused and counted in
+`capy_collaboration_join_refusals_total`, and not logged. A socket refused
 for its client address's socket cap is logged at warn (`client address over
 its socket cap`) and counted in
 `capy_collaboration_seat_refusals_total{seat="address"}`; a channel closed as

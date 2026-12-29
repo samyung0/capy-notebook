@@ -155,8 +155,8 @@ export class CollabSocket {
     channel: number;
   }[] = [];
   /** Frames waiting for the allowance (`reserve`), in order, each with the
-   * time it may go, its channel and what it reserved (bytes; none for a free
-   * frame); a frame sent behind them waits its turn. */
+   * time it may go, its channel and what it reserved (bytes); a frame sent
+   * behind them waits its turn. */
   private outbox: {
     at: number;
     bytes: Uint8Array<ArrayBuffer>;
@@ -164,7 +164,7 @@ export class CollabSocket {
     charged: boolean;
     /** It went right behind its channel's JOIN (`join`'s `after`). */
     joining: boolean;
-    reserved: number | null;
+    reserved: number;
   }[] = [];
   /** Channels a frame sent behind their JOIN was dropped for (a timeout, a
    * dropped group) before it went: their room sends it again at JOINED
@@ -285,21 +285,20 @@ export class CollabSocket {
   }
 
   /**
-   * Sends a frame now, or after the frames waiting before it. A frame the
-   * server charges (`charged`: SYNC, awareness; `stateless`) takes its share
-   * of the user's update allowance first and waits while the allowance is
-   * spent;
-   * nothing overtakes it, so a checkpoint request still follows the updates
-   * it covers. In a timeout a charged frame is not sent (the server would
-   * drop it; the rooms resync after). A stateless one stays when its room's
-   * charged frames are dropped. A JOIN (`join`) costs the server one
-   * message and none of its bytes; it goes in a timeout too (the server
-   * answers it with the notice). `channel`: the room's, so its waiting
-   * frames can be dropped (`dropQueued`).
+   * Sends a frame now, or after the frames waiting before it. It takes its
+   * share of the user's update allowance first, as the server counts it, and
+   * waits while the allowance is spent; nothing overtakes it, so a checkpoint
+   * request still follows the updates it covers. In a timeout a `charged`
+   * frame (SYNC, awareness) is not sent (the server would drop it; the rooms
+   * resync after). A stateless one stays when its room's charged frames are
+   * dropped. A JOIN, a LEAVE and a token (`message`) cost one message and none
+   * of their bytes, and go in a timeout too (the server answers a JOIN with
+   * the notice and carries out the others). `channel`: the room's, so its
+   * waiting frames can be dropped (`dropQueued`).
    */
   send(
     bytes: Uint8Array<ArrayBuffer>,
-    cost: 'free' | 'charged' | 'join' | 'stateless' = 'free',
+    cost: 'charged' | 'message' | 'stateless',
     channel?: number,
     joining = false
   ) {
@@ -310,10 +309,11 @@ export class CollabSocket {
       return;
     }
     const now = performance.now();
-    const reserved =
-      cost === 'free' ? null : cost === 'join' ? 0 : bytes.byteLength;
-    const wait = reserved === null ? 0 : this.reserve(reserved);
-    const at = Math.max(now + wait, this.outbox.at(-1)?.at ?? 0);
+    const reserved = cost === 'message' ? 0 : bytes.byteLength;
+    const at = Math.max(
+      now + this.reserve(reserved),
+      this.outbox.at(-1)?.at ?? 0
+    );
     if (at <= now && !this.outbox.length) {
       this.ws.send(bytes);
       return;
@@ -341,15 +341,13 @@ export class CollabSocket {
     if (!this.outbox.some(dropped)) return;
     this.markUnsent(this.outbox.filter(dropped));
     const allowance = this.allowance ?? tabAllowance;
-    for (const frame of this.outbox)
-      if (frame.reserved !== null) allowance.refund(frame.reserved);
+    for (const frame of this.outbox) allowance.refund(frame.reserved);
     const now = performance.now();
     let last = now;
     this.outbox = this.outbox
       .filter((frame) => !dropped(frame))
       .map((frame) => {
-        const wait = frame.reserved === null ? 0 : this.reserve(frame.reserved);
-        last = Math.max(now + wait, last);
+        last = Math.max(now + this.reserve(frame.reserved), last);
         return { ...frame, at: last };
       });
     clearTimeout(this.draining);
@@ -492,7 +490,7 @@ export class CollabSocket {
     after: readonly Uint8Array<ArrayBuffer>[]
   ) {
     this.unsent.delete(channel);
-    this.send(bytes, 'join');
+    this.send(bytes, 'message');
     for (const frame of after) this.send(frame, 'charged', channel, true);
   }
 

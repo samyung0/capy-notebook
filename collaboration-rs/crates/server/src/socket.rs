@@ -9,8 +9,12 @@
 //! joined channel of theirs hears it (on join too) with only the time left
 //! (`update-timeout`); their editors pause, then join again on the same
 //! socket and resync, and a channel's messages are dropped until it does. A
-//! JOIN costs one message of the allowance. A large
-//! step 1 answer or an awareness query waits in its room while its user's
+//! LEAVE and a token refresh count too, and are carried out all the same. A
+//! JOIN counts once its token is verified, before any lookup; it and a token
+//! refresh also take from their user's joins (`rate.rs`), and one past them is
+//! refused, to be joined again on the client's backoff. A socket closes after
+//! [MAX_INVALID_TOKENS] JOINs in a row with an invalid token. A large step 1
+//! answer or an awareness query waits in its room while its user's
 //! open budget is spent (`room.rs`). A socket must join a room within
 //! [JOIN_DEADLINE]; a client address holds a capped number of sockets, and a
 //! user's join past their cap closes their oldest joined channel
@@ -75,6 +79,9 @@ const MAX_TOKEN: usize = PRE_JOIN_MAX_FRAME;
 const MAX_QUEUED_BYTES: usize = 512 * 1024;
 /// Channels authenticating at once per socket.
 const MAX_PENDING_JOINS: usize = 8;
+/// JOINs in a row whose token is invalid before the socket closes. A tab asks
+/// for a fresh token for every JOIN, so it stays far below this.
+const MAX_INVALID_TOKENS: usize = 10;
 /// The reason a refusal without its own carries; the client retries.
 pub const DEFAULT_REFUSAL: &str = "permission-denied";
 /// A client protocol its room family no longer (or not yet) accepts: the
@@ -188,6 +195,14 @@ impl Refusal {
             class: Class::Unavailable,
             authentication: true,
             remaining: None,
+        }
+    }
+
+    /// Past the user's joins (`rate.rs`): counted in a metric, not logged.
+    fn too_many_joins() -> Self {
+        Refusal {
+            authentication: false,
+            ..Refusal::plain("the user joins too often")
         }
     }
 
@@ -554,6 +569,8 @@ struct Connection {
     auth_tx: mpsc::UnboundedSender<AuthResult>,
     join_tx: mpsc::UnboundedSender<JoinResult>,
     attempts: u64,
+    /// JOINs in a row whose token was invalid ([MAX_INVALID_TOKENS]).
+    invalid_tokens: usize,
     /// One of this socket's rooms joined (frames may grow past a JOIN's).
     joined_once: bool,
     /// Token deadlines: (when, channel, expiry instead of refresh).
@@ -587,6 +604,7 @@ pub async fn serve(app: Shared, socket: WebSocket, _address: Seat, traffic: Arc<
         auth_tx,
         join_tx,
         attempts: 0,
+        invalid_tokens: 0,
         joined_once: false,
         timers: BTreeMap::new(),
         join_deadline: Some(Instant::now() + JOIN_DEADLINE),
@@ -962,9 +980,27 @@ impl Connection {
                     Ok(claims) => claims.sub,
                     Err(error) => {
                         self.refuse(channel, &Refusal::token(&error), &room, None);
-                        return true;
+                        self.invalid_tokens += 1;
+                        return self.invalid_tokens < MAX_INVALID_TOKENS;
                     }
                 };
+            self.invalid_tokens = 0;
+            // Counted before any lookup, so a JOIN that is refused or
+            // replaced by a later one counts like one that joins.
+            let verdict = self.app.allowances.take(&user, 0, Instant::now());
+            if let Some((remaining, _)) = self.timed_out_by(verdict, &user, &room) {
+                self.send_timeout(channel, remaining);
+                return true;
+            }
+            if !self.take_join(&user) {
+                self.refuse(
+                    channel,
+                    &Refusal::too_many_joins(),
+                    &room,
+                    Some(user.as_str()),
+                );
+                return true;
+            }
             let pending = self
                 .channels
                 .values()
@@ -1043,10 +1079,43 @@ impl Connection {
         }
     }
 
+    /// Whether a JOIN or a token refresh of `user`'s goes on to its lookup.
+    fn take_join(&self, user: &str) -> bool {
+        let taken = self.app.allowances.take_join(user, Instant::now());
+        if !taken {
+            self.app.stats.join_refusals.fetch_add(1, Ordering::Relaxed);
+        }
+        taken
+    }
+
+    /// The time left when the message `verdict` answers met its user's
+    /// timeout, and whether it started it (then counted and logged).
+    fn timed_out_by(
+        &self,
+        verdict: Verdict,
+        user: &str,
+        room: &impl std::fmt::Display,
+    ) -> Option<(Duration, bool)> {
+        let Verdict::TimedOut { remaining, started } = verdict else {
+            return None;
+        };
+        if started {
+            self.app.stats.timeouts.fetch_add(1, Ordering::Relaxed);
+            // Expected only from a runaway or hostile client: logged, not reported.
+            log(
+                Level::Warn,
+                "user timed out",
+                json!({ "room": room.to_string(), "socket_id": self.socket_id, "user_id": user }),
+            );
+        }
+        Some((remaining, started))
+    }
+
     /// A joined channel's message goes to its room, after the writer recheck
-    /// for updates. SYNC, awareness, query and stateless messages take from
-    /// the user's allowance, and in a timeout they are dropped, as they are
-    /// after it until the channel joins again.
+    /// for updates. Each takes from the user's allowance (one that waited for
+    /// its JOIN as it goes on), and in a timeout they are dropped, as they are
+    /// after it until the channel joins again; a LEAVE and a token refresh are
+    /// carried out all the same.
     async fn forward(&mut self, message: Message) {
         let channel = message.channel;
         let Some(Channel::Joined {
@@ -1077,39 +1146,30 @@ impl Connection {
         let verdict = match message.kind {
             Kind::Sync => match decoded {
                 Some((_, body)) if body.len() > ydoc::MAX_UPDATE_BYTES => {
-                    Some(allowances.time_out(user, now))
+                    allowances.time_out(user, now)
                 }
                 // An update is charged by its body, which the cap bounds, so
                 // every update fits a full allowance.
-                Some((_, body)) => Some(allowances.take(user, body.len(), now)),
-                None => Some(allowances.take(user, message.payload.len(), now)),
+                Some((_, body)) => allowances.take(user, body.len(), now),
+                None => allowances.take(user, message.payload.len(), now),
             },
-            Kind::Awareness => Some(allowances.take(user, message.payload.len(), now)),
-            Kind::QueryAwareness => Some(allowances.take(user, 0, now)),
             Kind::Stateless if message.payload.len() > MAX_STATELESS => {
-                Some(allowances.time_out(user, now))
+                allowances.time_out(user, now)
             }
-            Kind::Stateless => Some(allowances.take(user, message.payload.len(), now)),
-            _ => None,
+            Kind::Awareness | Kind::Stateless => allowances.take(user, message.payload.len(), now),
+            _ => allowances.take(user, 0, now),
         };
-        if let Some(Verdict::TimedOut { remaining, started }) = verdict {
-            if started {
-                self.app.stats.timeouts.fetch_add(1, Ordering::Relaxed);
-                // Expected only from a runaway or hostile client: logged, not reported.
-                log(
-                    Level::Warn,
-                    "user timed out",
-                    json!({ "room": name.to_string(), "socket_id": self.socket_id, "user_id": context.user_id }),
-                );
-            } else if !paused {
-                // The announcement comes behind this message.
-                self.pause(channel, remaining);
-            }
-            return;
+        let timeout = self.timed_out_by(verdict, user, &name);
+        if let Some((remaining, false)) = timeout
+            && !paused
+        {
+            // The announcement comes behind this message.
+            self.pause(channel, remaining);
         }
-        // Sent before the client heard of the timeout, arrived after its end:
-        // a checkpoint request's receipt would claim updates it dropped.
-        if paused && verdict.is_some() {
+        // Also one sent before the client heard of the timeout that arrived
+        // after its end: a checkpoint request's receipt would claim updates
+        // the timeout dropped.
+        if (paused || timeout.is_some()) && !matches!(message.kind, Kind::Leave | Kind::Token) {
             return;
         }
         let step1 = decoded.is_some_and(|(kind, _)| kind == protocol::sync::STEP1);
@@ -1402,25 +1462,6 @@ impl Connection {
                 return;
             }
         }
-        // A JOIN costs one message of the allowance (Epo 2026-10-19), so a
-        // join loop runs into a timeout like any other.
-        let verdict = self
-            .app
-            .allowances
-            .take(&context.user_id, 0, Instant::now());
-        if let Verdict::TimedOut { remaining, started } = verdict {
-            if started {
-                self.app.stats.timeouts.fetch_add(1, Ordering::Relaxed);
-                log(
-                    Level::Warn,
-                    "user timed out",
-                    json!({ "room": name.to_string(), "socket_id": self.socket_id, "user_id": context.user_id }),
-                );
-            }
-            self.send_timeout(channel, remaining);
-            self.forget(channel);
-            return;
-        }
         let key = (self.id, channel);
         let Some(Channel::Authenticating(queue, _, parent, signal)) =
             self.channels.get_mut(&channel)
@@ -1631,7 +1672,9 @@ impl Connection {
             return;
         };
         let (room, name, user) = (room.clone(), name.clone(), joined.user_id.clone());
-        if payload.len() > MAX_TOKEN {
+        // One dropped here leaves the channel to close at expiry, as one
+        // refused below does.
+        if payload.len() > MAX_TOKEN || !self.take_join(&user) {
             return;
         }
         let Ok(token) = protocol::decode_text(payload) else {

@@ -244,6 +244,8 @@ impl Config {
             burst_bytes: positive(env, "COLLABORATION_UPDATE_BURST_BYTES", 8 << 20)?,
             updates_per_second: positive(env, "COLLABORATION_UPDATES_PER_SECOND", 200)?,
             bytes_per_second: positive(env, "COLLABORATION_UPDATE_BYTES_PER_SECOND", 2 << 20)?,
+            burst_joins: positive(env, "COLLABORATION_JOIN_BURST", 240)?,
+            joins_per_second: positive(env, "COLLABORATION_JOINS_PER_SECOND", 4)?,
             open_bytes: positive(env, "COLLABORATION_OPEN_BYTES", crate::rate::OPEN_BYTES)?,
             open_refill_seconds: positive(
                 env,
@@ -462,6 +464,8 @@ mod tests {
                 burst_bytes: 8 << 20,
                 updates_per_second: 200,
                 bytes_per_second: 2 << 20,
+                burst_joins: 240,
+                joins_per_second: 4,
                 open_bytes: 80 << 20,
                 open_refill_seconds: 300,
             }

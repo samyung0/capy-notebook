@@ -1102,7 +1102,7 @@ When peers leave, the process keeps the small allocations they freed and
 reuses them for later joins, so RSS stays near its peak instead of falling
 back.
 
-Each user's SYNC, awareness and query messages, over all their sockets
+Each user's messages, over all their sockets
 and draft sends, have an allowance kept in the process (Epo 2026-10-18,
 [plate-editor](frontend/plate-editor.md#connection-lifetime-and-refusals)):
 a burst of `COLLABORATION_UPDATE_BURST` messages or
@@ -1117,7 +1117,10 @@ over it is timed out (3 s to 5 minutes) and shows as
 warn line naming the room, socket and user. A count from many users means
 real editing reaches it: measure with `pnpm bench:rates` before raising a
 value in the compose environment. Never lower one: the client paces by
-the defaults, so every tab would time out. Each user's open budget for
+the defaults, so every tab would time out. JOINs and token refreshes also
+have a limit per user, `COLLABORATION_JOIN_BURST` (240) at once, then
+`COLLABORATION_JOINS_PER_SECOND` (4), left unset too: one past it is refused
+and counted in `capy_collaboration_join_refusals_total`. Each user's open budget for
 full-document answers (`COLLABORATION_OPEN_BYTES`, 80 MiB, refilled over
 `COLLABORATION_OPEN_REFILL_SECONDS`, 300) slows opens past it and is also
 left unset.
@@ -1140,6 +1143,7 @@ A load test whose peers share one user or one address (the local stress
 stack's `u_owner` from one machine, `docker-compose.stress.yml`) shares
 one allowance and one address cap: its compose file raises
 `COLLABORATION_UPDATE_BURST`, `COLLABORATION_UPDATES_PER_SECOND`,
+`COLLABORATION_JOIN_BURST`, `COLLABORATION_JOINS_PER_SECOND`,
 `COLLABORATION_OPEN_BYTES`, `COLLABORATION_SOCKETS_PER_ADDRESS`,
 `COLLABORATION_JOINED_PER_USER` and
 `COLLABORATION_CONNECTIONS_PER_DOCUMENT`.

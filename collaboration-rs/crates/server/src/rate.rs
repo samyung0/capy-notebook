@@ -1,9 +1,9 @@
 //! A user's update allowance (Epo 2026-10-18): a burst plus a sustained
 //! rate, in messages and in their bytes, far above what a person typing or
 //! pasting sends. It belongs to the user: their sockets and draft sends all
-//! take from it (SYNC, awareness, awareness queries, stateless messages and
-//! JOINs), and it is kept a minute after its last use, so a reconnect gets no
-//! fresh burst.
+//! take from it (every message of theirs; a JOIN, a LEAVE and a token refresh
+//! none of their bytes), and it is kept a minute after its last use, so a
+//! reconnect gets no fresh burst.
 //!
 //! Beside it, the user's open budget (Epo 2026-10-19): the full-document
 //! answers their opens receive (a step 1's, an awareness query's, the
@@ -26,6 +26,12 @@
 //! [REPEAT_WINDOW] of the last one's end, at most [TIMEOUT_MAX]. No update
 //! may be larger than the byte burst, so every update fits a full allowance.
 //!
+//! Beside it too, the user's joins: a JOIN and a token refresh each look the
+//! user's access up, so they take from a burst and a rate of their own
+//! ([Allowances::take_join]), above what the gateway's own limit hands a user
+//! in tokens (180 at once, then 3 a second; each needs a fresh one). One over
+//! it is refused before the lookup, with no timeout.
+//!
 //! Apart from all of it, the user's draft sends (`POST /drafts`): at most
 //! [DRAFT_REQUESTS] a minute (Epo 2026-10-25, Q360), since a send of a group
 //! the room holds is charged nothing (Q321). One over it is refused, with no
@@ -37,14 +43,17 @@ use std::time::{Duration, Instant};
 
 use tokio::sync::broadcast;
 
-/// The allowance's sizes (`COLLABORATION_UPDATE_*`) and the open budget's
-/// (`COLLABORATION_OPEN_*`, `config.rs`).
+/// The allowance's sizes (`COLLABORATION_UPDATE_*`), the joins'
+/// (`COLLABORATION_JOIN*`) and the open budget's (`COLLABORATION_OPEN_*`,
+/// `config.rs`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
     pub burst_updates: u64,
     pub burst_bytes: u64,
     pub updates_per_second: u64,
     pub bytes_per_second: u64,
+    pub burst_joins: u64,
+    pub joins_per_second: u64,
     pub open_bytes: u64,
     /// Seconds the open budget takes to refill from empty.
     pub open_refill_seconds: u64,
@@ -109,6 +118,7 @@ pub struct TimedOut {
 struct Allowance {
     updates: f64,
     bytes: f64,
+    joins: f64,
     open: f64,
     /// The user's draft sends of the last [DRAFT_WINDOW], oldest first.
     drafts: VecDeque<Instant>,
@@ -126,6 +136,7 @@ impl Allowance {
         Allowance {
             updates: limits.burst_updates as f64,
             bytes: limits.burst_bytes as f64,
+            joins: limits.burst_joins as f64,
             open: limits.open_bytes as f64,
             drafts: VecDeque::new(),
             at: now,
@@ -154,6 +165,8 @@ impl Allowance {
             .min(limits.burst_updates as f64);
         self.bytes =
             (self.bytes + elapsed * limits.bytes_per_second as f64).min(limits.burst_bytes as f64);
+        self.joins =
+            (self.joins + elapsed * limits.joins_per_second as f64).min(limits.burst_joins as f64);
         self.open = (self.open + elapsed * limits.open_per_second()).min(limits.open_bytes as f64);
     }
 
@@ -206,6 +219,7 @@ impl Allowance {
             && self.updates + seconds * limits.updates_per_second as f64
                 >= limits.burst_updates as f64
             && self.bytes + seconds * limits.bytes_per_second as f64 >= limits.burst_bytes as f64
+            && self.joins + seconds * limits.joins_per_second as f64 >= limits.burst_joins as f64
             && self.open + seconds * limits.open_per_second() >= limits.open_bytes as f64
             && self
                 .drafts
@@ -283,6 +297,18 @@ impl Allowances {
             allowance.take(&self.limits, bytes, now)
         });
         self.announce(user, verdict, now)
+    }
+
+    /// One JOIN or token refresh of `user`'s, unless their joins are spent.
+    pub fn take_join(&self, user: &str, now: Instant) -> bool {
+        self.with(user, now, |allowance| {
+            allowance.refill(&self.limits, now);
+            let taken = allowance.joins >= 1.0;
+            if taken {
+                allowance.joins -= 1.0;
+            }
+            taken
+        })
     }
 
     /// One draft send of `user`'s, unless they sent [DRAFT_REQUESTS] in the
@@ -402,6 +428,8 @@ mod tests {
         burst_bytes: 8 << 20,
         updates_per_second: 60,
         bytes_per_second: 2 << 20,
+        burst_joins: 240,
+        joins_per_second: 4,
         open_bytes: OPEN_BYTES,
         open_refill_seconds: OPEN_REFILL.as_secs(),
     };
@@ -454,6 +482,26 @@ mod tests {
             "the first came back"
         );
         assert_eq!(allowances.remaining("a", start + secs(60.0)), None);
+    }
+
+    /// Joins take from a burst and a rate of their own: one over it is
+    /// refused and times nobody out, and the rest of the allowance is
+    /// untouched. A user back after a minute gets no fresh burst.
+    #[test]
+    fn joins_go_at_their_own_burst_then_their_own_rate() {
+        let start = Instant::now();
+        let allowances = Allowances::new(LIMITS, start);
+        let taken =
+            |at: Instant, count: u32| (0..count).filter(|_| allowances.take_join("a", at)).count();
+        assert_eq!(taken(start, 300), 240);
+        assert_eq!(taken(start + secs(1.0), 300), 4);
+        assert_eq!(allowances.remaining("a", start + secs(1.0)), None);
+        assert_eq!(
+            passed(&allowances, "a", start + secs(1.0), secs(0.0), 0, 300),
+            300
+        );
+        assert!(allowances.take_join("b", start), "another user's own");
+        assert_eq!(taken(start + secs(31.0), 300), 120);
     }
 
     #[test]

@@ -334,6 +334,9 @@ pub struct Stats {
     /// Timeouts begun: a user over their allowance or sending an update
     /// over the cap (`rate.rs`).
     pub timeouts: AtomicU64,
+    /// JOINs and token refreshes refused past their user's joins
+    /// (`rate.rs`).
+    pub join_refusals: AtomicU64,
     /// Sockets refused for their client address's cap (`seats.rs`).
     pub seat_refusals: AtomicU64,
     /// Channels closed as their user's oldest when a join passed the user's

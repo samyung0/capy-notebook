@@ -1947,13 +1947,23 @@ it('waits after closing as the user’s oldest until the tab shows again or an e
   expect(socket.take(MessageKind.Join)).toHaveLength(1);
 });
 
-/** A JOIN costs the server one message of the user's allowance and none of
- * its bytes (rate-limit review r4 N-b): the tab reserves it like the rest. */
-it('reserves one message of the allowance for each JOIN', async () => {
+/** The server counts one message of the user's allowance, and none of its
+ * bytes, for each: the tab reserves them like the rest. */
+it('reserves one message of the allowance for each JOIN, token and LEAVE', async () => {
+  const { join, provider, socket } = await joined();
+  socket.deliver(message(join.channel, MessageKind.Joined, Uint8Array.of(1)));
   const reserve = vi.spyOn(tabAllowance, 'reserve');
-  await joined();
-  expect(reserve).toHaveBeenCalledWith(0);
+  socket.deliver(message(join.channel, MessageKind.TokenRequest));
+  await flush();
+  expect(socket.take(MessageKind.Token)).toHaveLength(1);
+  provider.disconnect();
+  expect(socket.take(MessageKind.Leave)).toHaveLength(1);
+  provider.connect();
+  await flush();
+  expect(socket.take(MessageKind.Join)).toHaveLength(1);
+  expect(reserve.mock.calls.filter(([bytes]) => bytes === 0)).toHaveLength(3);
   reserve.mockRestore();
+  provider.destroy();
 });
 
 /** The server counts a stateless message by its bytes (Epo 2026-12-28). */

@@ -1901,20 +1901,27 @@ no access: by decision (Epo, 2026-10-14) the app never tells a user whether
 something they can't reach is blocked or gone.
 
 **Update allowance and pieces** (Epo 2026-10-18, 2026-10-19). Each user
-may send SYNC messages (updates, step 2 replies, step 1s), awareness updates,
-awareness queries, stateless messages (Epo 2026-12-28) and JOINs at a burst of 10,000 messages or 8 MiB, then 200
+may send messages of every kind (Epo 2026-12-29) at a burst of 10,000 messages or 8 MiB, then 200
 messages and 2 MiB a second (`rate.rs`, `COLLABORATION_UPDATE_BURST`,
 `COLLABORATION_UPDATE_BURST_BYTES`, `COLLABORATION_UPDATES_PER_SECOND`,
 `COLLABORATION_UPDATE_BYTES_PER_SECOND`, the same in every environment; test
 and stress stacks raise them; a lower value makes every tab time out, since
 the client paces by the defaults). An update costs its body's bytes, an
-awareness update or a stateless message its payload's, a JOIN one message (after its token and
-access checks), so a JOIN/LEAVE loop runs into a timeout. The allowance is
+awareness update or a stateless message its payload's, and a JOIN (once its token is
+verified, before any lookup), a LEAVE and a token refresh one message and no bytes. A LEAVE and a
+token refresh are carried out in a timeout too: a LEAVE only takes its channel
+off, from memory, and one on a channel not joined does nothing. The allowance is
 the user's: every socket of theirs and every draft send (`POST /drafts`)
 takes from one allowance in the server process, kept at least a minute
 after its last use and until it has refilled (ten minutes after a timeout
 ends), so a reconnect goes on from what was left rather than with a fresh
-burst. Token and LEAVE messages do not count. A JOIN over 16 KiB closes its
+burst. JOINs and token refreshes also take from a limit of the user's own, 240 at
+once, then 4 a second (Epo 2026-12-29, `Allowances::take_join`, `COLLABORATION_JOIN_BURST`,
+`COLLABORATION_JOINS_PER_SECOND`), since each looks access up; the gateway hands
+a user fewer tokens than that. A JOIN past it is refused before the lookup with the
+reason a tab retries on its backoff, with no timeout, and a refresh past it is dropped (the
+channel closes at expiry and joins again). A socket closes after ten JOINs in a row whose token is
+invalid (`MAX_INVALID_TOKENS`). A JOIN over 16 KiB closes its
 socket (`PRE_JOIN_MAX_FRAME`), and a token refresh over it is dropped
 (`MAX_TOKEN`). A stateless message over 4 KiB (`MAX_STATELESS`; an editor's
 largest are a few hundred bytes) puts its user in a timeout, and an awareness
@@ -2411,8 +2418,7 @@ joining again after a timeout) the server closes its embed channels
 (`collaboration-note-closed`) and the client ends them too, reporting no
 close; they join again once the note has joined. Each embed keeps its own
 document, storage, history, keys room and id; its own token refreshes and
-expiry apply as for any channel, and a JOIN costs one message of the
-allowance. With no note channel (an embedded set opened on its own study
+expiry apply as for any channel, and its JOIN counts as any does. With no note channel (an embedded set opened on its own study
 page, or under MSW) an item room joins as any document does; it keeps no
 awareness state ([presence payloads](#presence-payloads)). A room keeps at most 256 awareness
 client ids (`MAX_CLIENTS_PER_ROOM`); a new id past it is not kept. The room's

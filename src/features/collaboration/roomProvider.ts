@@ -664,7 +664,7 @@ export class RoomProvider implements ChannelHandler, SeatedRoom {
           ? 'charged'
           : kind === MessageKind.Stateless
             ? 'stateless'
-            : 'free',
+            : 'message',
         this.channel
       );
   }

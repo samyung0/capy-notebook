@@ -8074,6 +8074,8 @@ mod pace_tests {
         burst_bytes: 8 << 20,
         updates_per_second: 200,
         bytes_per_second: 2 << 20,
+        burst_joins: 240,
+        joins_per_second: 4,
         open_bytes: crate::rate::OPEN_BYTES,
         open_refill_seconds: 300,
     };
