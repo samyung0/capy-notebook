@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import 'fake-indexeddb/auto';
 import {
   afterAll,
@@ -2521,7 +2522,8 @@ describe('the draft sweep sending', () => {
       await sweepDrafts('u_fast', tokens(ROOM));
       // The send stops at the refused piece; the rows stay as they were.
       expect(requests).toHaveLength(2);
-      expect(await readDrafts(big)).toEqual(rows);
+      // Not toEqual, which takes 20 s in CI over the row's 5 MiB.
+      expect(isDeepStrictEqual(await readDrafts(big), rows)).toBe(true);
       expect(await rowsText(big)).toBe(text);
       const [id, , count] =
         requests[0].headers.get('x-capy-group')?.split(',') ?? [];
