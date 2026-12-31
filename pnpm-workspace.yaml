@@ -82,8 +82,9 @@ patchedDependencies:
 #   prototype pollution; it only does shallow `extend({}, ...)` merges, which
 #   3.0.2 (already in the tree) does the same way.
 # - xmlbuilder2 3.x (its last 3.x is 3.1.1, and @platejs/docx-io needs ^3.1.1)
-#   pins js-yaml 3.14.1, which has merge-key DoS and prototype-pollution
-#   fixes in 3.15.2; docx-io never converts YAML.
+#   pins js-yaml 3.14.1, which has merge-key DoS, prototype-pollution and
+#   resource-use (GHSA-2xrw-5p2q-h55j) fixes in 3.15.3; docx-io never converts
+#   YAML (3.15.3 on Epo 2026-12-31).
 # - argparse 1.x (under mammoth and js-yaml 3) pulls in sprintf-js, whose
 #   precision DoS (GHSA-hp3w-g68c-fv3c) has no fixed release; argparse 2 has
 #   no sprintf-js. Both packages load argparse only in their command-line tools
@@ -101,13 +102,16 @@ patchedDependencies:
 # - undici 7 below 7.30.1 (five advisories, GHSA-4w7w-5xrc-9h26 and others) under
 #   miniflare (wrangler's Workers tests) and @scalar/json-magic (API docs):
 #   both are dev tools, and a patch release within 7 changes nothing they call.
-# - minimatch 11 below 11.0.10 (GHSA-cf2h-pxjq-68xw quadratic wildcard compile,
-#   GHSA-c859-jr93-m5j4 escape() output, GHSA-3924-r96c-gp9w matcher cache keys)
-#   under vendored BlockSuite's store, which pins 11.0.1; a patch release within
-#   11.0 (Epo 2026-12-02, 11.0.10 on 2026-12-05).
-# - ws 8 below 8.23.0 (GHSA-37g9-w4hg-h9qr memory exhaustion from automatic
-#   pongs) under @hocuspocus/provider: its ^8.17.1 allows 8.23.0, but the
-#   lockfile kept 8.21 (Epo 2026-12-02).
+# - minimatch 11 below 11.0.25 (GHSA-cf2h-pxjq-68xw and GHSA-p9q2-3w37-w9wr slow
+#   pattern compiles, GHSA-c859-jr93-m5j4 escape() output, GHSA-3924-r96c-gp9w,
+#   GHSA-49wm-jrhm-7jr8 and GHSA-2mvf-44v5-7m6v matcher cache keys) under
+#   vendored BlockSuite's store, which pins 11.0.1 and matches only its own block
+#   names; a patch release within 11.0 (Epo 2026-12-02, 11.0.25 on 2026-12-31).
+# - ws 8 below 8.23.4 (GHSA-37g9-w4hg-h9qr and GHSA-rx28-c24h-x234 memory
+#   exhaustion, GHSA-w7p6-25gg-jppr uncaught error on a frame, GHSA-8862-65x6-997w
+#   and GHSA-25qv-j4h4-x525 slow frame reading) under @hocuspocus/provider: its
+#   ^8.17.1 allows 8.23.4, but the lockfile kept 8.21 (Epo 2026-12-02, 8.23.4 on
+#   2026-12-31).
 # - css-what below 8.1.0 (GHSA-4x64-245j-54h4 selector delimiters re-emitted,
 #   GHSA-2xp8-p559-r942 and a serializer stack overflow on deep nesting) under
 #   @platejs/docx-io and @platejs/juice via juice > cheerio > css-select 5 and 7,
@@ -132,15 +136,15 @@ overrides:
   # packages ask for ^13.6.27.
   yjs: 13.6.31
   "geopattern>extend": 3.0.2
-  "xmlbuilder2>js-yaml": 3.15.2
+  "xmlbuilder2>js-yaml": 3.15.3
   "argparse@<2": 2.0.1
   "katex@<0.18.2": 0.19.1
   "dompurify@<3.5.1": 3.5.1
   "fast-uri@<3.1.9": 3.1.9
   "seroval@<1.6.11": 1.6.12
   "undici@>=7 <7.30.1": 7.30.1
-  "minimatch@>=11 <11.0.10": 11.0.10
-  "ws@>=8 <8.23.0": 8.23.0
+  "minimatch@>=11 <11.0.25": 11.0.25
+  "ws@>=8 <8.23.4": 8.23.4
   "css-what@<8.1.0": 8.1.0
   "mammoth@<1.12.3": 1.12.3
   "es-toolkit@<1.53.1": 1.53.1
