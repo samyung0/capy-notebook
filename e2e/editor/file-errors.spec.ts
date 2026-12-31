@@ -252,6 +252,8 @@ test('User scenarios opens errors in the actual workspace', async ({
 test('User scenarios opens seeded material errors in the workspace and survives reload', async ({
   page,
 }) => {
+  // Three materials and a reload: 44 s on a usual CI machine, past 60 s on a slow one.
+  test.slow();
   await openWorkspace(page);
   const panel = page.getByTestId('mock-scenario-panel');
   // An editor's diagram opens in the split editor, which marks the blamed line
